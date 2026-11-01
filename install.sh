@@ -107,7 +107,7 @@ echo "wrote $BIN/phosphor"
 
 say "Config"
 # configs written by earlier installers and never edited get replaced quietly
-UNTOUCHED="1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff"
+UNTOUCHED="1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60"
 if [ -f "$CONF/config.toml" ]; then
     cur="$(sha256sum "$CONF/config.toml" | cut -d' ' -f1)"
     if cmp -s "$CONF/config.toml" "$SRC/config.example.toml"; then
@@ -127,8 +127,8 @@ if [ -f "$CONF/config.toml" ]; then
             echo "  added the [tools] section"
         }
         grep -q '^reasoning_effort' "$CONF/config.toml" || \
-            sed -i '/^\[strata\]/a reasoning_effort = "low"   # none, low, medium, high' "$CONF/config.toml"
-        echo "  speak_thoughts = false, reasoning_effort = low"
+            sed -i '/^\[strata\]/a reasoning_effort = "none"   # none, low, medium, high' "$CONF/config.toml"
+        echo "  speak_thoughts = false; reasoning_effort added (none) if it was missing"
         echo "  tip: set  command = \"auto\"  under [strata] to build the Strata command per machine"
     fi
 else

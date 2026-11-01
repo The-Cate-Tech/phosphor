@@ -12,8 +12,13 @@ model = ""   # empty = use whatever model the server reports
 # Or write your own full command here.
 command = "auto"
 stop_command = "strata launch --stop"
-reasoning_effort = "low"   # none, low, medium, high. Strata's own default is high (slow to talk)
-max_tokens = 900
+# How long the model thinks before it answers: none, low, medium, high.
+# none answers right away (best for voice). Thinking is shown in the transcript,
+# never spoken, and gets its own token budget on top of max_tokens. If thinking
+# ever uses up its budget, Phosphor asks again with thinking off, so you still get
+# an answer. Strata's own default is high.
+reasoning_effort = "none"
+max_tokens = 700           # length budget for the answer itself
 temperature = 0.7
 history_turns = 8          # how many back-and-forths the model remembers
 # system_prompt = "..."    # uncomment to change how the assistant talks

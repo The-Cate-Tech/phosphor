@@ -63,13 +63,17 @@ Strata itself needs NVIDIA driver 580+ for its CUDA 13 build. `--check` warns if
 | **◎ VOICE** | Hands-free mode. It listens, ends your turn after a pause, answers, then listens again. |
 | **● HOLD TO TALK** / hold **F9** | Push-to-talk |
 | **✕ HUSH** | Cuts off the answer, including generation, lookups and speech |
-| **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Voice works best on *low*. Strata's own default is *high*. |
+| **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
 | **⟲ FORGET** | Clears conversation memory |
 | SPEAK / WEB / BARGE-IN | Voice output, web lookups, interrupting by talking |
 
 The lamps follow each turn: LISTEN → HEAR → STT → THINK → WEB → SPEAK. **MIC** is your microphone and **VOICE** is the model's voice as it speaks.
 
 Only the **answer** is spoken. The model's reasoning shows in grey in the transcript but isn't read aloud. If you want it read too, set `speak_thoughts = true`.
+
+Thinking gets its own token budget on top of the answer's (`max_tokens`). Qwen can still think until the budget runs out, and before 0.2.2 that meant no answer at all. Now Phosphor notices, says so in the transcript, and asks again with thinking off, so you always get an answer.
+
+Each request includes today's date. Without it, the model assumed it was still 2024 and insisted Pope Leo XIV didn't exist. Phosphor also keeps the findings from your most recent lookup, so "read me what you found" works on the next turn.
 
 ## Web lookups
 
@@ -134,7 +138,7 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, 67 tests, plus offscreen screenshots):
+Tested in a Linux sandbox (`python -m pytest`, 74 tests, plus offscreen screenshots):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools

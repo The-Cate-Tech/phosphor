@@ -222,7 +222,7 @@ def test_engine_runs_tool_and_speaks_only_answers(style):
         second = handler.requests[-1]["messages"]
         assert second[-1]["role"] == "tool" and "42" in second[-1]["content"]
         assert second[-2]["tool_calls"][0]["function"]["name"] == "web_search"
-        assert handler.requests[0]["reasoning_effort"] == "low"
+        assert handler.requests[0]["reasoning_effort"] == "none"
         # thoughts shown but never spoken
         assert any(e[0] == "thought" for e in log)
         assert all(not thought for _, thought in tts.spoken)
@@ -282,3 +282,106 @@ def test_player_reports_frames_while_playing(tmp_path):
     assert len(frames) >= 8
     assert np.abs(frames[2]).max() > 1000  # real audio while playing
     assert np.abs(frames[-1]).max() == 0  # silence at the end so the display settles
+
+
+# ------------------------------------------------------------------ 0.2.2: missing answers
+
+def test_overthinking_is_retried_without_thinking():
+    srv, handler, url = mock_strata.serve("overthink")
+    tts = FakeTTS()
+    eng, log = _engine(url, tts, FakeToolbox())
+    eng.reasoning_effort = "medium"
+    try:
+        eng.send_text("a hard question")
+        assert _wait(lambda: ("done",) in log)
+        assert _wait(lambda: eng.state == IDLE)
+        first, second = handler.requests[0], handler.requests[1]
+        assert first["reasoning_effort"] == "medium"
+        assert first["max_tokens"] == 700 + 3000          # answer budget + thinking budget
+        assert second["reasoning_effort"] == "none"
+        assert second["chat_template_kwargs"] == {"enable_thinking": False}
+        assert any(e[0] == "info" and "thinking ran out of room" in e[1] for e in log)
+        spoken = " ".join(t for t, _ in tts.spoken)
+        assert spoken == mock_strata.OVERTHINK_ANSWER     # the answer, not the thinking
+        assert eng.history[-1]["content"] == mock_strata.OVERTHINK_ANSWER
+    finally:
+        eng.shutdown()
+        srv.shutdown()
+
+
+def test_no_thinking_default_sends_both_switches():
+    srv, handler, url = mock_strata.serve("overthink")
+    eng, log = _engine(url, FakeTTS(), FakeToolbox())
+    try:
+        assert eng.reasoning_effort == "none"
+        eng.send_text("hi")
+        assert _wait(lambda: ("done",) in log)
+        assert len(handler.requests) == 1                 # answered first time, no retry
+        assert handler.requests[0]["max_tokens"] == 700
+    finally:
+        eng.shutdown()
+        srv.shutdown()
+
+
+def test_system_prompt_knows_today_and_says_to_search():
+    from datetime import date
+    from phosphor.engine import date_prompt
+    assert "Sunday, 01 November 2026" in date_prompt(date(2026, 11, 1))
+    srv, handler, url = mock_strata.serve("field")
+    eng, log = _engine(url, FakeTTS(), FakeToolbox())
+    try:
+        eng.send_text("hi")
+        assert _wait(lambda: ("done",) in log)
+        system = handler.requests[0]["messages"][0]["content"]
+        assert date.today().strftime("%d %B %Y") in system
+        assert "search before answering" in system
+        assert "reads your reply aloud" in system
+    finally:
+        eng.shutdown()
+        srv.shutdown()
+
+
+def test_follow_up_keeps_last_findings():
+    srv, handler, url = mock_strata.serve("tool")
+    eng, log = _engine(url, FakeTTS(), FakeToolbox())
+    eng.max_tool_rounds = 3
+    try:
+        eng.send_text("search something")
+        assert _wait(lambda: log.count(("done",)) == 1)
+        n = len(handler.requests)
+        eng.tools_enabled = False   # the follow-up just talks
+        eng.send_text("read me what you found")
+        assert _wait(lambda: log.count(("done",)) == 2)
+        follow = handler.requests[n]["messages"]
+        roles = [m["role"] for m in follow]
+        assert roles == ["system", "user", "assistant", "tool", "assistant", "user"]
+        assert "42" in follow[3]["content"]               # the search result came along
+        # one more turn: the old findings are dropped to save context
+        eng.send_text("thanks")
+        assert _wait(lambda: log.count(("done",)) == 3)
+        assert "tool" not in [m["role"] for m in handler.requests[-1]["messages"]]
+    finally:
+        eng.shutdown()
+        srv.shutdown()
+
+
+def test_failed_turn_stays_in_history():
+    class Empty:
+        def stream_chat(self, messages, **kw):
+            yield ("done", {"finish_reason": "stop", "answer_chars": 0})
+
+        def ping(self):
+            return "x"
+
+    cfg = config.load(config.CONFIG_DIR / "nope.toml")
+    errors = []
+    eng = VoiceEngine(cfg, Reg(FakeSTT(), FakeTTS()), Callbacks(error=errors.append),
+                      client=Empty(), recorder_factory=FakeRecorder, player=FakePlayer(),
+                      toolbox=FakeToolbox())
+    try:
+        eng.send_text("hello?")
+        assert _wait(lambda: errors)
+        assert [m["role"] for m in eng.history] == ["user", "assistant"]
+        assert "did not manage" in eng.history[-1]["content"]
+    finally:
+        eng.shutdown()

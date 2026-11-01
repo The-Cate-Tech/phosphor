@@ -24,8 +24,8 @@ DEFAULTS: dict = {
         "command": "auto",  # auto: built for this machine's GPU and RAM
         "stop_command": "strata launch --stop",
         "system_prompt": SYSTEM_PROMPT,
-        "reasoning_effort": "low",  # none | low | medium | high (Strata's default is high)
-        "max_tokens": 900,
+        "reasoning_effort": "none",  # none | low | medium | high (Strata's default is high)
+        "max_tokens": 700,  # for the answer; thinking gets its own extra budget
         "temperature": 0.7,
         "history_turns": 8,
     },

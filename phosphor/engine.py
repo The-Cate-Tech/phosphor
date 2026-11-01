@@ -14,6 +14,7 @@ import queue
 import threading
 import time
 from dataclasses import dataclass
+from datetime import date
 from typing import Callable
 
 import numpy as np
@@ -34,9 +35,25 @@ TOOL_PROMPT = (
     " You can look things up with tools. Use web_search for current events or anything "
     "that may have changed, wikipedia for background facts, vatican_documents for official "
     "Catholic Church teaching such as encyclicals, the Catechism and council documents, and "
-    "read_page to read a link from earlier results. Only use a tool when you actually need "
-    "it, and say which source you used."
+    "read_page to read a link from earlier results. When a question involves recent events, "
+    "people in office, or documents from the last few years, or anything you are not sure "
+    "about, search before answering instead of saying it does not exist. Say which source "
+    "you used."
 )
+VOICE_PROMPT = (
+    " This app reads your reply aloud to the user after you finish thinking. If the user "
+    "says they did not hear an answer, your previous reply was cut off or empty, so simply "
+    "give the answer now."
+)
+
+# extra room for reasoning on top of the answer budget (strata.max_tokens)
+THINK_BUDGET = {"none": 0, "low": 1500, "medium": 3000, "high": 4500}
+
+
+def date_prompt(today: date | None = None) -> str:
+    today = today or date.today()
+    return (f" Today is {today.strftime('%A, %d %B %Y')}. Your training data ends before "
+            "today, so do not assume you know the latest popes, leaders, events or documents.")
 
 
 @dataclass
@@ -87,6 +104,10 @@ class VoiceEngine:
         self.stt = None
         self.tts = None
         self.history: list[dict] = []
+        # the tool calls and results behind the most recent answer, so a follow-up like
+        # "read me what you found" still has them; older turns keep only plain Q&A
+        self._last_tools: list[dict] = []
+        self._last_tools_answer: dict | None = None
         self.listening = False  # the VOICE switch
         self._state = IDLE
         self._lock = threading.RLock()
@@ -265,6 +286,7 @@ class VoiceEngine:
 
     def clear_history(self) -> None:
         self.history.clear()
+        self._last_tools, self._last_tools_answer = [], None
 
     # ---------------------------------------------------------------- worker
     def _current(self, turn: int) -> bool:
@@ -308,14 +330,23 @@ class VoiceEngine:
             return False
         return self._current(turn)
 
+    def _messages(self, system: str) -> list[dict]:
+        keep = int(self.cfg["strata"].get("history_turns", 8)) * 2
+        hist = self.history[-keep:]
+        out = [{"role": "system", "content": system}]
+        for msg in hist:
+            if msg is self._last_tools_answer:
+                out.extend(self._last_tools)
+            out.append(msg)
+        return out
+
     def _respond(self, turn: int, text: str) -> None:
         s = self.cfg["strata"]
-        keep = int(s.get("history_turns", 8)) * 2
         self.history.append({"role": "user", "content": text})
         use_tools = self.tools_enabled and self._tools_supported and bool(self.toolbox.tools)
-        system = s["system_prompt"] + (TOOL_PROMPT if use_tools else "")
-        # tool calls and results live only for this turn; history keeps plain Q&A
-        messages = [{"role": "system", "content": system}] + self.history[-keep:]
+        base = s["system_prompt"] + VOICE_PROMPT + date_prompt()
+        messages = self._messages(base + (TOOL_PROMPT if use_tools else ""))
+        tool_msgs: list[dict] = []
         self._set_state(THINKING)
         cancel = self._cancel
         speak = self.speak_replies and self.tts is not None
@@ -324,17 +355,22 @@ class VoiceEngine:
         thought_cut = False
         answer_parts: list[str] = []
         stats: dict = {}
+        effort = self.reasoning_effort or "high"
+        retried = False
 
-        for round_no in range(self.max_tool_rounds + 1):
+        round_no = 0
+        while round_no <= self.max_tool_rounds:
             offer = use_tools and round_no < self.max_tool_rounds
             round_text: list[str] = []
             calls: list[dict] = []
+            stats = {}
             try:
                 stream = self.client.stream_chat(
                     messages, cancel=cancel,
-                    max_tokens=int(s["max_tokens"]), temperature=float(s["temperature"]),
+                    max_tokens=int(s["max_tokens"]) + THINK_BUDGET.get(effort, 3000),
+                    temperature=float(s["temperature"]),
                     tools=self.toolbox.specs() if offer else None,
-                    reasoning_effort=self.reasoning_effort)
+                    reasoning_effort=effort)
                 for kind, payload in stream:
                     if not self._current(turn):
                         break
@@ -367,23 +403,39 @@ class VoiceEngine:
                 self._tools_supported = False
                 use_tools = False
                 self.cb.info(f"Strata refused the web tools, continuing without them ({exc}).")
-                messages[0] = {"role": "system", "content": s["system_prompt"]}
+                messages[0] = {"role": "system", "content": base}
                 continue
-            if not self._current(turn) or not calls:
+            if not self._current(turn):
+                break
+            if not calls and not "".join(round_text).strip():
+                # the reply ended with no answer: usually the thinking used up every token.
+                # Ask once more with thinking switched off so there is always an answer.
+                if not retried and effort != "none":
+                    retried = True
+                    effort = "none"
+                    why = ("thinking ran out of room" if stats.get("finish_reason") == "length"
+                           else "no answer came back")
+                    self.cb.info(f"The model's {why}; answering again without thinking.")
+                    self._set_state(THINKING)
+                    continue
+                break
+            if not calls:
                 break
 
             # the model asked for tools: run them, hand back the results, go again
             if speak:
                 for sentence in answer_chunker.flush():
                     self._speech.put((turn, sentence, False))
-            messages.append({
+            call_msg = {
                 "role": "assistant",
                 "content": "".join(round_text) or None,
                 "tool_calls": [{"id": c["id"], "type": "function", "function": {
                     "name": c["name"],
                     "arguments": c["arguments"] if isinstance(c["arguments"], str)
                     else json.dumps(c["arguments"])}} for c in calls],
-            })
+            }
+            messages.append(call_msg)
+            tool_msgs.append(call_msg)
             for call in calls:
                 if not self._current(turn):
                     break
@@ -399,9 +451,12 @@ class VoiceEngine:
                 self._set_state(SEARCHING)
                 result = self.toolbox.call(call["name"], args)
                 self.cb.tool_result(call["name"], result)
-                messages.append({"role": "tool", "tool_call_id": call["id"],
-                                 "name": call["name"], "content": result})
+                tool_msg = {"role": "tool", "tool_call_id": call["id"],
+                            "name": call["name"], "content": result}
+                messages.append(tool_msg)
+                tool_msgs.append(tool_msg)
             self._set_state(THINKING)
+            round_no += 1
             if answer_parts and not "".join(answer_parts).endswith((" ", "\n")):
                 answer_parts.append(" ")
 
@@ -411,10 +466,14 @@ class VoiceEngine:
                 self.history.pop()
             return
         answer = "".join(answer_parts).strip()
-        if answer:
-            self.history.append({"role": "assistant", "content": answer})
-        else:
-            self.history.pop()  # nothing came back; do not keep a dangling question
+        if not answer:
+            self.cb.error("No answer came back from the model. Try asking again, or set "
+                          "THINK to NONE.")
+        # keep the exchange paired even when it failed, so follow-ups make sense
+        reply = {"role": "assistant",
+                 "content": answer or "(I did not manage to answer that.)"}
+        self.history.append(reply)
+        self._last_tools, self._last_tools_answer = tool_msgs, reply
         self.cb.turn_done(stats)
         if speak:
             for sentence in answer_chunker.flush():

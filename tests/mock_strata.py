@@ -5,6 +5,8 @@ style="field":     reasoning arrives in delta.reasoning_content
 style="tool":      asks for web_search via native tool_calls, then answers from the result
 style="tooltext":  same, but the tool call is raw <tool_call>{...}</tool_call> text
 style="notools":   rejects any request that includes tools (HTTP 400)
+style="overthink": unless thinking is switched off, thinks until max_tokens runs out and
+                   never answers (finish_reason "length"), like Qwen on a hard question
 """
 
 from __future__ import annotations
@@ -40,6 +42,22 @@ def _tool_chunks(style: str, req: dict):
         text = f'<tool_call>{{"name": "web_search", "arguments": {args}}}</tool_call>'
         for i in range(0, len(text), 7):
             yield {"content": text[i:i + 7]}
+
+
+OVERTHINK_ANSWER = "Here is the short answer you asked for."
+
+
+def _overthink_chunks(req: dict):
+    off = (req.get("reasoning_effort") == "none"
+           and (req.get("chat_template_kwargs") or {}).get("enable_thinking") is False)
+    if off:
+        for i in range(0, len(OVERTHINK_ANSWER), 6):
+            yield {"content": OVERTHINK_ANSWER[i:i + 6]}
+        yield {"finish": "stop"}
+        return
+    for i in range(20):
+        yield {"reasoning_content": f"Step {i}: let me reconsider the question. "}
+    yield {"finish": "length"}
 
 
 def _chunks(style: str):
@@ -89,9 +107,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
-            source = (_tool_chunks(self.style, req) if self.style in ("tool", "tooltext")
-                      else _chunks("tags" if self.style == "notools" else self.style))
+            if self.style == "overthink":
+                source = _overthink_chunks(req)
+            elif self.style in ("tool", "tooltext"):
+                source = _tool_chunks(self.style, req)
+            else:
+                source = _chunks("tags" if self.style == "notools" else self.style)
             for delta in source:
+                if "finish" in delta:
+                    obj = {"choices": [{"index": 0, "delta": {},
+                                        "finish_reason": delta["finish"]}]}
+                    self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
+                    continue
                 obj = {"choices": [{"index": 0, "delta": delta}]}
                 self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
                 self.wfile.flush()

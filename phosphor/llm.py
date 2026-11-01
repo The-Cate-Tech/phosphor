@@ -62,6 +62,9 @@ class StrataClient:
             payload["tools"] = tools
         if reasoning_effort:
             payload["reasoning_effort"] = reasoning_effort
+            if reasoning_effort == "none":
+                # Strata documents both switches; send both so thinking is really off
+                payload["chat_template_kwargs"] = {"enable_thinking": False}
         req = urllib.request.Request(
             f"{self.base}/v1/chat/completions",
             data=json.dumps(payload).encode(),
@@ -73,6 +76,8 @@ class StrataClient:
         t0 = time.monotonic()
         first = None
         pieces = 0
+        answer_chars = 0
+        finish = None
         stopped = False
         try:
             resp = urllib.request.urlopen(req, timeout=self.timeout)
@@ -99,6 +104,7 @@ class StrataClient:
                 choices = obj.get("choices") or []
                 if not choices:
                     continue
+                finish = choices[0].get("finish_reason") or finish
                 delta = choices[0].get("delta") or {}
                 reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
                 content = delta.get("content") or ""
@@ -120,11 +126,13 @@ class StrataClient:
                         if kind == "tool":
                             tool_text.append(text)
                         else:
+                            answer_chars += len(text) if kind == "answer" else 0
                             yield (kind, text)
         for kind, text in splitter.flush():
             if kind == "tool":
                 tool_text.append(text)
             else:
+                answer_chars += len(text) if kind == "answer" else 0
                 yield (kind, text)
 
         n = 0
@@ -150,6 +158,9 @@ class StrataClient:
             # one streamed piece is usually one token, so this is an estimate
             "approx_tok_s": (pieces - 1) / gen_time if pieces > 1 and gen_time > 0 else None,
             "cancelled": stopped,
+            # "length" means max_tokens ran out; with no answer_chars that happened mid-thought
+            "finish_reason": finish,
+            "answer_chars": answer_chars,
         })
 
 
