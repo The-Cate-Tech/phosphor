@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, config
+from . import __version__, config, hardware
 from .audio import playback_command, record_command
 
 
@@ -61,10 +61,32 @@ def check(cfg: dict) -> int:
          f"online: {model}" if model is not None else f"offline at {cfg['strata']['url']} "
          "(fine: launch it from the app)")
 
-    if shutil.which("nvidia-smi"):
-        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total",
-                              "--format=csv,noheader"], capture_output=True, text=True)
-        line(None if cfg["stt"]["device"] == "cuda" else True, "gpu", out.stdout.strip())
+    hw = hardware.detect()
+    print("\nThis machine")
+    line(hw.avx2, "cpu", f"{hw.cpu_short}, {hw.physical_cores} cores / {hw.threads} threads, "
+         + ("AVX-512" if hw.avx512 else "AVX2" if hw.avx2 else "no AVX2 (Strata needs it)"))
+    line(True, "ram", f"{hw.ram_gb:.1f} GB")
+    if not hw.gpus:
+        line(None, "nvidia gpu", "none found (no nvidia-smi); Strata can still use AMD/Intel")
+    for g in hw.gpus:
+        major = int(g.driver.split(".")[0]) if g.driver[:1].isdigit() else 0
+        line(True if major >= 580 else None, f"gpu {g.index}",
+             f"{g.short}, {g.vram_mb / 1024:.0f} GB, {g.used_mb / 1024:.1f} GB in use, "
+             f"driver {g.driver}" + ("" if major >= 580 else " (Strata wants 580+ for CUDA 13)"))
+    try:
+        import ctranslate2
+        cuda = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        cuda = False
+    device, idx = hardware.whisper_placement(hw, str(cfg["stt"]["device"]), cuda_ok=cuda)
+    where = f"GPU {idx}" if device == "cuda" else \
+        f"CPU, {hardware.cpu_threads(hw, cfg['stt']['cpu_threads'])} threads"
+    line(True, "whisper runs on", where + ("" if cuda or not hw.gpus or len(hw.gpus) < 2
+                                           else "  (install.sh --gpu-whisper to use a spare GPU)"))
+    print(f"\nLAUNCH STRATA will run:\n  {config.strata_command(cfg, hw)}")
+    tools_on = [k for k in ("web_search", "wikipedia", "vatican", "read_page")
+                if cfg["tools"]["enabled"] and cfg["tools"].get(k, True)]
+    print(f"Web tools: {', '.join(tools_on) if tools_on else 'off'}")
     print("\nAll good." if ok else "\nFix the FAIL lines above, then run phosphor --check again.")
     return 0 if ok else 1
 
@@ -83,6 +105,7 @@ def main() -> int:
     ap.add_argument("--get-voice", metavar="NAME",
                     help="download a Piper voice, e.g. en_US-lessac-medium")
     ap.add_argument("--config", type=Path, help="use this config file instead of the default")
+    ap.add_argument("--launch", action="store_true", help="start Strata right away")
     ap.add_argument("--version", action="version", version=f"phosphor {__version__}")
     args = ap.parse_args()
 
@@ -101,7 +124,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Phosphor")
     app.setDesktopFileName("phosphor")
-    win = MainWindow(cfg, load_registry(config.CONFIG_DIR / "plugins"))
+    win = MainWindow(cfg, load_registry(config.CONFIG_DIR / "plugins"), launch=args.launch)
     win.show()
     return app.exec()
 

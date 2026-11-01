@@ -7,45 +7,61 @@ import re
 _SENTENCE_END = re.compile(r"([.!?;:])(\s+)|(\n\s*\n)")
 
 
-class ThinkSplitter:
-    """Separates <think>...</think> reasoning from the answer in a token stream.
+class TagSplitter:
+    """Separates tagged regions in a token stream: <think>...</think> becomes
+    'thought', <tool_call>...</tool_call> becomes 'tool', everything else 'answer'.
 
     Tags can arrive split across chunks ("<thi" + "nk>"), so a short tail is held
     back until it can be classified.
     """
 
-    OPEN, CLOSE = "<think>", "</think>"
+    TAGS = {"<think>": ("</think>", "thought"), "<tool_call>": ("</tool_call>", "tool")}
 
     def __init__(self) -> None:
-        self.in_think = False
+        self._close: str | None = None  # closing tag we are inside of
+        self._kind = "answer"
         self._buf = ""
+
+    def _emit(self, out, text):
+        if text:
+            out.append((self._kind, text))
 
     def feed(self, text: str) -> list[tuple[str, str]]:
         self._buf += text
         out: list[tuple[str, str]] = []
         while True:
-            tag = self.CLOSE if self.in_think else self.OPEN
-            idx = self._buf.find(tag)
-            if idx >= 0:
-                if idx:
-                    out.append(("thought" if self.in_think else "answer", self._buf[:idx]))
-                self._buf = self._buf[idx + len(tag):]
-                self.in_think = not self.in_think
-                continue
-            # keep a possible partial tag at the end
-            keep = 0
-            for n in range(1, len(tag)):
-                if self._buf.endswith(tag[:n]):
-                    keep = n
-            emit = self._buf[: len(self._buf) - keep]
-            if emit:
-                out.append(("thought" if self.in_think else "answer", emit))
+            if self._close:  # inside a tag: look for its end
+                idx = self._buf.find(self._close)
+                if idx >= 0:
+                    self._emit(out, self._buf[:idx])
+                    self._buf = self._buf[idx + len(self._close):]
+                    self._close, self._kind = None, "answer"
+                    continue
+                tags = [self._close]
+            else:
+                hits = [(self._buf.find(t), t) for t in self.TAGS if t in self._buf]
+                if hits:
+                    idx, tag = min(hits)
+                    self._emit(out, self._buf[:idx])
+                    self._buf = self._buf[idx + len(tag):]
+                    self._close, self._kind = self.TAGS[tag]
+                    continue
+                tags = list(self.TAGS)
+            keep = 0  # hold back a possible partial tag at the end
+            for tag in tags:
+                for n in range(1, len(tag)):
+                    if self._buf.endswith(tag[:n]):
+                        keep = max(keep, n)
+            self._emit(out, self._buf[: len(self._buf) - keep])
             self._buf = self._buf[len(self._buf) - keep:]
             return out
 
     def flush(self) -> list[tuple[str, str]]:
         rest, self._buf = self._buf, ""
-        return [("thought" if self.in_think else "answer", rest)] if rest else []
+        return [(self._kind, rest)] if rest else []
+
+
+ThinkSplitter = TagSplitter  # older name
 
 
 class SentenceChunker:

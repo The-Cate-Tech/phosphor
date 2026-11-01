@@ -9,6 +9,7 @@ Each turn gets an id; cancelling bumps the id and later stages drop stale work.
 
 from __future__ import annotations
 
+import json
 import queue
 import threading
 import time
@@ -18,13 +19,24 @@ from typing import Callable
 import numpy as np
 
 from .audio import Player, Recorder
-from .llm import StrataClient
+from .llm import StrataClient, ToolsUnsupported
 from .textproc import SentenceChunker, clean_for_speech
+from .tools import Toolbox
 from .vad import Endpointer, frame_rms
 
 # states shown on the panel lamps
-IDLE, LOADING, LISTENING, HEARING, TRANSCRIBING, THINKING, SPEAKING = (
-    "idle", "loading", "listening", "hearing", "transcribing", "thinking", "speaking")
+IDLE, LOADING, LISTENING, HEARING, TRANSCRIBING, THINKING, SEARCHING, SPEAKING = (
+    "idle", "loading", "listening", "hearing", "transcribing", "thinking", "searching",
+    "speaking")
+BUSY = (TRANSCRIBING, THINKING, SEARCHING, SPEAKING)
+
+TOOL_PROMPT = (
+    " You can look things up with tools. Use web_search for current events or anything "
+    "that may have changed, wikipedia for background facts, vatican_documents for official "
+    "Catholic Church teaching such as encyclicals, the Catechism and council documents, and "
+    "read_page to read a link from earlier results. Only use a tool when you actually need "
+    "it, and say which source you used."
+)
 
 
 @dataclass
@@ -38,12 +50,16 @@ class Callbacks:
     turn_done: Callable[[dict], None] = lambda stats: None
     error: Callable[[str], None] = lambda msg: None
     info: Callable[[str], None] = lambda msg: None
+    tool_call: Callable[[str, dict], None] = lambda name, args: None
+    tool_result: Callable[[str, str], None] = lambda name, result: None
+    speech_frame: Callable[[np.ndarray], None] = lambda f: None
 
 
 class VoiceEngine:
     def __init__(self, cfg: dict, registry, callbacks: Callbacks,
                  client: StrataClient | None = None,
-                 recorder_factory=Recorder, player: Player | None = None) -> None:
+                 recorder_factory=Recorder, player: Player | None = None,
+                 toolbox: Toolbox | None = None) -> None:
         self.cfg = cfg
         self.registry = registry
         self.cb = callbacks
@@ -60,6 +76,13 @@ class VoiceEngine:
         self.speak_thoughts = bool(v["speak_thoughts"])
         self.barge_in = bool(v["barge_in"])
         self.max_thought_chars = int(v["max_thought_chars"])
+        self.reasoning_effort = s.get("reasoning_effort") or None
+        t = cfg.get("tools", {})
+        self.tools_enabled = bool(t.get("enabled", True))
+        self.max_tool_rounds = int(t.get("max_rounds", 3))
+        self.announce_tools = bool(t.get("announce", True))
+        self.toolbox = toolbox or Toolbox(cfg, getattr(registry, "tools", None))
+        self._tools_supported = True
 
         self.stt = None
         self.tts = None
@@ -74,7 +97,8 @@ class VoiceEngine:
 
         self._recorder_factory = recorder_factory
         self._recorder = None
-        self.player = player or Player(v["playback_cmd"])
+        self.player = player or Player(v["playback_cmd"],
+                                       on_frame=lambda f: self.cb.speech_frame(f))
         self._jobs: queue.Queue = queue.Queue()
         self._speech: queue.Queue = queue.Queue()
         self._audio: queue.Queue = queue.Queue()
@@ -160,7 +184,7 @@ class VoiceEngine:
     def ptt_press(self) -> None:
         if not self._ensure_mic():
             return
-        if self._state in (THINKING, SPEAKING, TRANSCRIBING):
+        if self._state in BUSY:
             self.cancel()
         if self.stt is None:
             self.load_models()
@@ -183,7 +207,7 @@ class VoiceEngine:
             self._ptt_frames.append(frame)
             return
         state = self._state
-        busy = state in (TRANSCRIBING, THINKING, SPEAKING)
+        busy = state in BUSY
         if not self.listening or state == LOADING:
             return
         if busy and not self.barge_in:
@@ -203,7 +227,7 @@ class VoiceEngine:
         text = text.strip()
         if not text:
             return
-        if self._state in (THINKING, SPEAKING, TRANSCRIBING):
+        if self._state in BUSY:
             self.cancel()
         self._submit(("text", text))
 
@@ -264,49 +288,98 @@ class VoiceEngine:
         s = self.cfg["strata"]
         keep = int(s.get("history_turns", 8)) * 2
         self.history.append({"role": "user", "content": text})
-        messages = [{"role": "system", "content": s["system_prompt"]}] + self.history[-keep:]
+        use_tools = self.tools_enabled and self._tools_supported and bool(self.toolbox.tools)
+        system = s["system_prompt"] + (TOOL_PROMPT if use_tools else "")
+        # tool calls and results live only for this turn; history keeps plain Q&A
+        messages = [{"role": "system", "content": system}] + self.history[-keep:]
         self._set_state(THINKING)
         cancel = self._cancel
         speak = self.speak_replies and self.tts is not None
-        chunker = {"thought": SentenceChunker(), "answer": SentenceChunker()}
+        thought_chunker, answer_chunker = SentenceChunker(), SentenceChunker()
         thought_chars = 0
         thought_cut = False
         answer_parts: list[str] = []
         stats: dict = {}
 
-        for kind, payload in self.client.stream_chat(
-            messages, cancel=cancel,
-            max_tokens=int(s["max_tokens"]), temperature=float(s["temperature"]),
-        ):
-            if not self._current(turn):
-                break
-            if kind == "done":
-                stats = payload
-                break
-            text_piece = payload
-            if kind == "thought":
-                self.cb.thought(text_piece)
-            else:
-                answer_parts.append(text_piece)
-                self.cb.answer(text_piece)
-            if not speak:
-                continue
-            if kind == "thought":
-                if not self.speak_thoughts or thought_cut:
-                    continue
-                for sentence in chunker["thought"].feed(text_piece):
-                    thought_chars += len(sentence)
-                    if self.max_thought_chars and thought_chars > self.max_thought_chars:
-                        thought_cut = True
-                        self._speech.put((turn, "Skipping the rest of my thinking.", True))
+        for round_no in range(self.max_tool_rounds + 1):
+            offer = use_tools and round_no < self.max_tool_rounds
+            round_text: list[str] = []
+            calls: list[dict] = []
+            try:
+                stream = self.client.stream_chat(
+                    messages, cancel=cancel,
+                    max_tokens=int(s["max_tokens"]), temperature=float(s["temperature"]),
+                    tools=self.toolbox.specs() if offer else None,
+                    reasoning_effort=self.reasoning_effort)
+                for kind, payload in stream:
+                    if not self._current(turn):
                         break
-                    self._speech.put((turn, sentence, True))
-            else:
-                if not thought_cut and self.speak_thoughts:
-                    for sentence in chunker["thought"].flush():
-                        self._speech.put((turn, sentence, True))
-                for sentence in chunker["answer"].feed(text_piece):
+                    if kind == "done":
+                        stats = payload
+                        break
+                    if kind == "tool_call":
+                        calls.append(payload)
+                        continue
+                    if kind == "thought":
+                        self.cb.thought(payload)
+                        if speak and self.speak_thoughts and not thought_cut:
+                            for sentence in thought_chunker.feed(payload):
+                                thought_chars += len(sentence)
+                                if self.max_thought_chars and thought_chars > self.max_thought_chars:
+                                    thought_cut = True
+                                    break
+                                self._speech.put((turn, sentence, True))
+                        continue
+                    round_text.append(payload)
+                    answer_parts.append(payload)
+                    self.cb.answer(payload)
+                    if speak:
+                        if self.speak_thoughts and not thought_cut:
+                            for sentence in thought_chunker.flush():
+                                self._speech.put((turn, sentence, True))
+                        for sentence in answer_chunker.feed(payload):
+                            self._speech.put((turn, sentence, False))
+            except ToolsUnsupported as exc:
+                self._tools_supported = False
+                use_tools = False
+                self.cb.info(f"Strata refused the web tools, continuing without them ({exc}).")
+                messages[0] = {"role": "system", "content": s["system_prompt"]}
+                continue
+            if not self._current(turn) or not calls:
+                break
+
+            # the model asked for tools: run them, hand back the results, go again
+            if speak:
+                for sentence in answer_chunker.flush():
                     self._speech.put((turn, sentence, False))
+            messages.append({
+                "role": "assistant",
+                "content": "".join(round_text) or None,
+                "tool_calls": [{"id": c["id"], "type": "function", "function": {
+                    "name": c["name"],
+                    "arguments": c["arguments"] if isinstance(c["arguments"], str)
+                    else json.dumps(c["arguments"])}} for c in calls],
+            })
+            for call in calls:
+                if not self._current(turn):
+                    break
+                args = call["arguments"]
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args) if args.strip() else {}
+                    except ValueError:
+                        pass
+                self.cb.tool_call(call["name"], args if isinstance(args, dict) else {"raw": args})
+                if speak and self.announce_tools and self.toolbox.cue(call["name"]):
+                    self._speech.put((turn, self.toolbox.cue(call["name"]), False))
+                self._set_state(SEARCHING)
+                result = self.toolbox.call(call["name"], args)
+                self.cb.tool_result(call["name"], result)
+                messages.append({"role": "tool", "tool_call_id": call["id"],
+                                 "name": call["name"], "content": result})
+            self._set_state(THINKING)
+            if answer_parts and not "".join(answer_parts).endswith((" ", "\n")):
+                answer_parts.append(" ")
 
         if not self._current(turn):
             # interrupted: drop the unanswered question so the history stays paired
@@ -320,7 +393,7 @@ class VoiceEngine:
             self.history.pop()  # nothing came back; do not keep a dangling question
         self.cb.turn_done(stats)
         if speak:
-            for sentence in chunker["answer"].flush():
+            for sentence in answer_chunker.flush():
                 self._speech.put((turn, sentence, False))
             self._speech.put((turn, None, False))  # end-of-turn marker
         else:

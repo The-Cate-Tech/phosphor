@@ -2,6 +2,9 @@
 
 style="tags":      reasoning arrives as <think>...</think> inside content
 style="field":     reasoning arrives in delta.reasoning_content
+style="tool":      asks for web_search via native tool_calls, then answers from the result
+style="tooltext":  same, but the tool call is raw <tool_call>{...}</tool_call> text
+style="notools":   rejects any request that includes tools (HTTP 400)
 """
 
 from __future__ import annotations
@@ -14,6 +17,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MODEL = "qwen3.6-35b-a3b-ud-q4_k_xl"
 THOUGHT = "The user wants a short answer. I should keep it brief."
 ANSWER = "Mixture of experts models only wake up a few experts per word. That is why they are fast."
+
+
+TOOL_ANSWER = "According to the search, the answer is forty two."
+
+
+def _tool_chunks(style: str, req: dict):
+    answered = any(m.get("role") == "tool" for m in req["messages"])
+    if answered or not req.get("tools"):
+        for i in range(0, len(TOOL_ANSWER), 6):
+            yield {"content": TOOL_ANSWER[i:i + 6]}
+        return
+    yield {"reasoning_content": "I should look this up."}
+    yield {"content": "Let me check. "}
+    args = json.dumps({"query": "meaning of life"})
+    if style == "tool":
+        yield {"tool_calls": [{"index": 0, "id": "call_abc", "type": "function",
+                               "function": {"name": "web_search", "arguments": ""}}]}
+        for i in range(0, len(args), 5):
+            yield {"tool_calls": [{"index": 0, "function": {"arguments": args[i:i + 5]}}]}
+    else:
+        text = f'<tool_call>{{"name": "web_search", "arguments": {args}}}</tool_call>'
+        for i in range(0, len(text), 7):
+            yield {"content": text[i:i + 7]}
 
 
 def _chunks(style: str):
@@ -52,11 +78,20 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         req = json.loads(self.rfile.read(length))
         type(self).requests.append(req)
+        if self.style == "notools" and req.get("tools"):
+            body = b'{"error": "tools not supported"}'
+            self.send_response(400)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
-            for delta in _chunks(self.style):
+            source = (_tool_chunks(self.style, req) if self.style in ("tool", "tooltext")
+                      else _chunks("tags" if self.style == "notools" else self.style))
+            for delta in source:
                 obj = {"choices": [{"index": 0, "delta": delta}]}
                 self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
                 self.wfile.flush()

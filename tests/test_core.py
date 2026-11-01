@@ -386,7 +386,7 @@ def test_example_config_parses_and_matches_defaults():
     from pathlib import Path
     cfg = config.load(Path(__file__).parent.parent / "config.example.toml")
     d = config.DEFAULTS
-    for section in ("strata", "voice", "stt", "tts", "ui"):
+    for section in ("strata", "voice", "stt", "tts", "tools", "ui"):
         for key, value in cfg[section].items():
             if key in ("piper_voice", "system_prompt"):
                 continue

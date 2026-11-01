@@ -18,9 +18,25 @@ class PiperTTS:
                 "Download one with: phosphor --get-voice en_US-lessac-medium"
             )
         self.voice = PiperVoice.load(str(path))
+        self._limit_threads(path, int(t.get("threads", 2)))
         self.rate = self.voice.config.sample_rate
         self.normal = SynthesisConfig(length_scale=float(t.get("piper_length_scale", 1.0)))
         self.fast = SynthesisConfig(length_scale=float(t.get("thought_length_scale", 0.85)))
+
+    def _limit_threads(self, path: Path, threads: int) -> None:
+        """Piper talks while Strata is still generating on the CPU. By default ONNX
+        Runtime grabs every core, which slows Strata down, so keep the voice small."""
+        if threads <= 0:
+            return
+        try:
+            import onnxruntime
+            opts = onnxruntime.SessionOptions()
+            opts.intra_op_num_threads = threads
+            opts.inter_op_num_threads = 1
+            self.voice.session = onnxruntime.InferenceSession(
+                str(path), sess_options=opts, providers=["CPUExecutionProvider"])
+        except Exception:
+            pass  # keep Piper's own session
 
     def synthesize(self, text: str, thought: bool = False) -> tuple[bytes, int]:
         cfg = self.fast if thought else self.normal

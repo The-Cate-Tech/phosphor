@@ -21,21 +21,18 @@ DEFAULTS: dict = {
     "strata": {
         "url": "http://127.0.0.1:8081",
         "model": "",  # empty: ask the server which model it serves
-        "command": (
-            "systemd-run --user --scope -p MemoryMax=26G -p MemorySwapMax=0 "
-            "strata launch --family qwen36 --model ud-q4_k_xl --vision off --mtp off "
-            "--context 8k --port 8081"
-        ),
+        "command": "auto",  # auto: built for this machine's GPU and RAM
         "stop_command": "strata launch --stop",
         "system_prompt": SYSTEM_PROMPT,
-        "max_tokens": 700,
+        "reasoning_effort": "low",  # none | low | medium | high (Strata's default is high)
+        "max_tokens": 900,
         "temperature": 0.7,
         "history_turns": 8,
     },
     "voice": {
         "listen_on_start": False,
         "speak_replies": True,
-        "speak_thoughts": True,
+        "speak_thoughts": False,
         "max_thought_chars": 1200,  # 0 = read all of it
         "barge_in": False,  # interrupt the AI by talking; use headphones or echo cancel
         "end_silence_ms": 900,  # how long you must be quiet before your turn ends
@@ -48,10 +45,11 @@ DEFAULTS: dict = {
     "stt": {
         "backend": "faster-whisper",
         "model": "small.en",
-        "device": "cpu",  # the GPU is full of Strata on an 8 GB card
+        "device": "auto",  # auto | cpu | cuda | cuda:1
         "compute_type": "int8",
+        "cuda_compute_type": "float16",
         "language": "en",
-        "cpu_threads": 8,
+        "cpu_threads": "auto",
     },
     "tts": {
         "backend": "piper",  # piper | espeak | none
@@ -60,6 +58,18 @@ DEFAULTS: dict = {
         "thought_length_scale": 0.85,  # thoughts read a little faster
         "espeak_voice": "en-us",
         "espeak_speed": 165,
+        "threads": 2,  # keep the voice off Strata's CPU cores
+    },
+    "tools": {
+        "enabled": True,
+        "web_search": True,
+        "wikipedia": True,
+        "vatican": True,
+        "read_page": True,
+        "announce": True,  # say "Searching the web." while a tool runs
+        "max_rounds": 3,
+        "max_result_chars": 2500,
+        "timeout_s": 12,
     },
     "ui": {
         "phosphor": "color",  # color | green | amber
@@ -68,6 +78,7 @@ DEFAULTS: dict = {
         "boot_animation": True,
         "font_family": "",
         "font_size": 12,
+        "show_hardware": True,
     },
 }
 
@@ -92,3 +103,14 @@ def load(path: Path | None = None) -> dict:
     cfg["tts"]["piper_voice"] = os.path.expanduser(cfg["tts"]["piper_voice"])
     cfg["_path"] = str(path)
     return cfg
+
+
+def strata_command(cfg: dict, hw=None) -> str:
+    """The command LAUNCH STRATA runs: the config's, or one built for this machine."""
+    cmd = cfg["strata"]["command"]
+    if cmd and cmd != "auto":
+        return cmd
+    from . import hardware
+    from urllib.parse import urlsplit
+    port = urlsplit(cfg["strata"]["url"]).port or 8081
+    return hardware.strata_command(hw or hardware.detect(), port=port)

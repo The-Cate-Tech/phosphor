@@ -1,4 +1,9 @@
-"""Streaming client for Strata's OpenAI-compatible API (standard library only)."""
+"""Streaming client for Strata's OpenAI-compatible API (standard library only).
+
+Strata streams reasoning as `reasoning_content`, supports `reasoning_effort`
+(none/low/medium/high) and OpenAI-style tool calling. For servers that pass the
+model's raw text through instead, <think> and <tool_call> tags are handled too.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,11 @@ import urllib.error
 import urllib.request
 from typing import Iterator
 
-from .textproc import ThinkSplitter
+from .textproc import TagSplitter
+
+
+class ToolsUnsupported(Exception):
+    """The server rejected the request because of the tools parameter."""
 
 
 class StrataClient:
@@ -37,34 +46,42 @@ class StrataClient:
         cancel: threading.Event | None = None,
         max_tokens: int = 700,
         temperature: float = 0.7,
+        tools: list[dict] | None = None,
+        reasoning_effort: str | None = None,
     ) -> Iterator[tuple[str, object]]:
-        """Yield ('thought', text), ('answer', text) and finally ('done', stats).
+        """Yield ('thought', text), ('answer', text), ('tool_call', call) and
+        finally ('done', stats).
 
-        Reasoning is picked up from either a separate `reasoning_content` /
-        `reasoning` field or from <think> tags inside the content, whichever the
-        server uses.
+        A tool call is {'id', 'name', 'arguments'} with arguments as a JSON string
+        (native tool calls) or a dict (parsed from <tool_call> text).
         """
         model = self.model or self.ping() or "local"
-        body = json.dumps(
-            {
-                "model": model,
-                "messages": messages,
-                "stream": True,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-            }
-        ).encode()
+        payload = {"model": model, "messages": messages, "stream": True,
+                   "max_tokens": max_tokens, "temperature": temperature}
+        if tools:
+            payload["tools"] = tools
+        if reasoning_effort:
+            payload["reasoning_effort"] = reasoning_effort
         req = urllib.request.Request(
             f"{self.base}/v1/chat/completions",
-            data=body,
+            data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
         )
-        splitter = ThinkSplitter()
+        splitter = TagSplitter()
+        calls: dict[int, dict] = {}
+        tool_text: list[str] = []
         t0 = time.monotonic()
         first = None
         pieces = 0
         stopped = False
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+        try:
+            resp = urllib.request.urlopen(req, timeout=self.timeout)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+            if tools and exc.code in (400, 422, 501):
+                raise ToolsUnsupported(detail) from exc
+            raise RuntimeError(f"Strata answered HTTP {exc.code}: {detail}") from exc
+        with resp:
             for raw in resp:
                 if cancel is not None and cancel.is_set():
                     stopped = True
@@ -85,7 +102,14 @@ class StrataClient:
                 delta = choices[0].get("delta") or {}
                 reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
                 content = delta.get("content") or ""
-                if reasoning or content:
+                for tc in delta.get("tool_calls") or []:
+                    slot = calls.setdefault(tc.get("index", len(calls)),
+                                            {"id": "", "name": "", "arguments": ""})
+                    slot["id"] = tc.get("id") or slot["id"]
+                    fn = tc.get("function") or {}
+                    slot["name"] += fn.get("name") or ""
+                    slot["arguments"] += fn.get("arguments") or ""
+                if reasoning or content or delta.get("tool_calls"):
                     pieces += 1
                     if first is None:
                         first = time.monotonic()
@@ -93,20 +117,55 @@ class StrataClient:
                     yield ("thought", reasoning)
                 if content:
                     for kind, text in splitter.feed(content):
-                        yield (kind, text)
+                        if kind == "tool":
+                            tool_text.append(text)
+                        else:
+                            yield (kind, text)
         for kind, text in splitter.flush():
-            yield (kind, text)
+            if kind == "tool":
+                tool_text.append(text)
+            else:
+                yield (kind, text)
+
+        n = 0
+        for _, call in sorted(calls.items()):
+            if call["name"]:
+                n += 1
+                yield ("tool_call", {"id": call["id"] or f"call_{n}", "name": call["name"],
+                                     "arguments": call["arguments"]})
+        if tool_text and not stopped:
+            for blob in "".join(tool_text).split("</tool_call>"):
+                parsed = _parse_tool_text(blob)
+                if parsed:
+                    n += 1
+                    yield ("tool_call", {"id": f"call_{n}", **parsed})
+
         end = time.monotonic()
         gen_time = end - (first or end)
-        yield (
-            "done",
-            {
-                "model": model,
-                "pieces": pieces,
-                "seconds": end - t0,
-                "first_token_s": (first - t0) if first else None,
-                # one streamed piece is usually one token, so this is an estimate
-                "approx_tok_s": (pieces - 1) / gen_time if pieces > 1 and gen_time > 0 else None,
-                "cancelled": stopped,
-            },
-        )
+        yield ("done", {
+            "model": model,
+            "pieces": pieces,
+            "seconds": end - t0,
+            "first_token_s": (first - t0) if first else None,
+            # one streamed piece is usually one token, so this is an estimate
+            "approx_tok_s": (pieces - 1) / gen_time if pieces > 1 and gen_time > 0 else None,
+            "cancelled": stopped,
+        })
+
+
+def _parse_tool_text(blob: str) -> dict | None:
+    """Parse a raw <tool_call> body: {"name": ..., "arguments": {...}}."""
+    blob = blob.strip()
+    if not blob:
+        return None
+    start, end = blob.find("{"), blob.rfind("}")
+    if start < 0 or end < 0:
+        return None
+    try:
+        obj = json.loads(blob[start:end + 1])
+    except ValueError:
+        return None
+    name = obj.get("name")
+    if not name:
+        return None
+    return {"name": name, "arguments": obj.get("arguments") or obj.get("parameters") or {}}

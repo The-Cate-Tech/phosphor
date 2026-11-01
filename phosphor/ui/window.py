@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import threading
 
@@ -13,13 +12,16 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from .. import __version__
-from ..config import DATA_DIR
+from .. import __version__, hardware
+from ..config import DATA_DIR, strata_command
 from ..engine import Callbacks, VoiceEngine
 from ..llm import StrataClient
 from . import theme
-from .scope import Lamps, Oscilloscope
+from .gauges import HardwarePanel, HardwareSampler
+from .scope import Lamps, Oscilloscope, VoiceWave
 from .terminal import CRTTerminal
+
+EFFORTS = ["none", "low", "medium", "high"]
 
 
 class Bridge(QObject):
@@ -35,39 +37,33 @@ class Bridge(QObject):
     error = Signal(str)
     info = Signal(str)
     server = Signal(object)
+    tool_call = Signal(str, object)
+    tool_result = Signal(str, str)
+    speech_frame = Signal(object)
 
 
-def _system_info(cfg: dict) -> dict:
-    ram = "?"
-    try:
-        with open("/proc/meminfo") as fh:
-            kb = int(fh.readline().split()[1])
-        ram = f"{kb // 1024} MB"
-    except (OSError, ValueError, IndexError):
-        pass
-    gpu = "no nvidia-smi"
-    if shutil.which("nvidia-smi"):
-        try:
-            out = subprocess.run(
-                ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
-                capture_output=True, text=True, timeout=3)
-            gpu = out.stdout.strip().splitlines()[0] if out.stdout.strip() else gpu
-        except (OSError, subprocess.SubprocessError, IndexError):
-            pass
-    return {"version": __version__, "ram": ram, "gpu": gpu,
-            "stt": f"{cfg['stt']['model']} on {cfg['stt']['device']}",
-            "tts": cfg["tts"]["backend"], "url": cfg["strata"]["url"]}
+def _system_info(cfg: dict, hw: hardware.Hardware) -> dict:
+    isa = "AVX-512" if hw.avx512 else ("AVX2" if hw.avx2 else "no AVX2!")
+    gpu = " + ".join(f"{g.short} {g.vram_mb / 1024:.0f}GB" for g in hw.gpus) or "no NVIDIA GPU"
+    return {"version": __version__, "ram": f"{hw.ram_gb * 1024:.0f} MB",
+            "cpu": f"{hw.cpu_short} {hw.physical_cores}c/{hw.threads}t {isa}", "gpu": gpu,
+            "stt": f"{cfg['stt']['model']} ({cfg['stt']['device']})",
+            "tts": cfg["tts"]["backend"], "url": cfg["strata"]["url"],
+            "tools": "web, wikipedia, vatican" if cfg["tools"]["enabled"] else "off"}
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, cfg: dict, registry) -> None:
+    def __init__(self, cfg: dict, registry, hw: hardware.Hardware | None = None,
+                 launch: bool = False) -> None:
         super().__init__()
         self.cfg = cfg
+        self.hw = hw or hardware.detect()
         self.setWindowTitle("Phosphor")
-        icon = DATA_DIR / "phosphor.svg"
-        if icon.exists():
-            self.setWindowIcon(QIcon(str(icon)))
-        self.resize(1440, 860)
+        icon = QIcon.fromTheme("phosphor")
+        if icon.isNull() and (DATA_DIR / "phosphor.svg").exists():
+            icon = QIcon(str(DATA_DIR / "phosphor.svg"))
+        self.setWindowIcon(icon)
+        self.resize(1440, 900)
 
         self.bridge = Bridge()
         b = self.bridge
@@ -75,6 +71,8 @@ class MainWindow(QMainWindow):
             state=b.state.emit, level=b.level.emit, frame=b.frame.emit,
             user_text=b.user_text.emit, thought=b.thought.emit, answer=b.answer.emit,
             turn_done=b.turn_done.emit, error=b.error.emit, info=b.info.emit,
+            tool_call=b.tool_call.emit, tool_result=b.tool_result.emit,
+            speech_frame=b.speech_frame.emit,
         )
         self.client = StrataClient(cfg["strata"]["url"], cfg["strata"].get("model", ""))
         self.engine = VoiceEngine(cfg, registry, cb, client=self.client)
@@ -90,6 +88,9 @@ class MainWindow(QMainWindow):
         b.error.connect(lambda m: self._note(m, theme.RED))
         b.info.connect(lambda m: self._note(m, theme.DIM))
         b.server.connect(self._on_server)
+        b.tool_call.connect(self._on_tool_call)
+        b.tool_result.connect(self._on_tool_result)
+        b.speech_frame.connect(self.voice_wave.push)
 
         for err in registry.errors:
             self._note(f"plugin error: {err}", theme.RED)
@@ -101,11 +102,14 @@ class MainWindow(QMainWindow):
         self._poll_server()
         QApplication.instance().installEventFilter(self)
 
-        self.term.boot(_system_info(cfg), animate=bool(cfg["ui"].get("boot_animation", True)))
+        animate = bool(cfg["ui"].get("boot_animation", True))
+        self.term.boot(_system_info(cfg, self.hw), animate=animate)
         if cfg["voice"]["speak_replies"]:
             self.engine.load_models(need_stt=False)
         if cfg["voice"]["listen_on_start"]:
             self.voice_btn.setChecked(True)
+        if launch:
+            QTimer.singleShot(1500 if animate else 100, self._launch)
 
     # ---------------------------------------------------------------- layout
     def _build(self) -> None:
@@ -117,10 +121,23 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Horizontal)
         outer.addWidget(split)
 
+        left = QWidget()
+        lcol = QVBoxLayout(left)
+        lcol.setContentsMargins(0, 0, 0, 0)
+        lcol.setSpacing(6)
         self.term = CRTTerminal(self.cfg["ui"])
         self.term.process_started.connect(self._update_buttons)
         self.term.process_finished.connect(lambda _c: self._update_buttons())
-        split.addWidget(self.term)
+        lcol.addWidget(self.term, 1)
+        self.gauges = HardwarePanel(self.hw)
+        self.sampler = HardwareSampler(self.hw, self)
+        self.sampler.sampled.connect(self.gauges.update_data)
+        if self.cfg["ui"].get("show_hardware", True):
+            lcol.addWidget(self.gauges)
+            self.sampler.start()
+        else:
+            self.gauges.hide()
+        split.addWidget(left)
 
         panel = QWidget()
         panel.setMinimumWidth(400)
@@ -128,9 +145,13 @@ class MainWindow(QMainWindow):
         col.setContentsMargins(8, 0, 0, 0)
         col.setSpacing(8)
 
-        col.addWidget(QLabel("◉ SIGNAL", objectName="plate"))
+        col.addWidget(QLabel("◉ MIC", objectName="plate"))
         self.scope = Oscilloscope()
+        self.scope.setMinimumHeight(96)
         col.addWidget(self.scope, 2)
+        col.addWidget(QLabel("◉ VOICE", objectName="plate"))
+        self.voice_wave = VoiceWave()
+        col.addWidget(self.voice_wave, 2)
         self.lamps = Lamps()
         col.addWidget(self.lamps)
 
@@ -163,26 +184,34 @@ class MainWindow(QMainWindow):
         self.hush_btn.clicked.connect(self.engine.cancel)
         self.forget_btn = QPushButton("⟲ FORGET")
         self.forget_btn.clicked.connect(self._forget)
+        self.effort_btn = QPushButton()
+        self.effort_btn.setToolTip("How long the model thinks before answering "
+                                   "(Strata's reasoning effort). Click to change.")
+        self.effort_btn.clicked.connect(self._cycle_effort)
+        self._show_effort()
         grid.addWidget(self.launch_btn, 0, 0)
         grid.addWidget(self.shell_btn, 0, 1)
         grid.addWidget(self.stop_btn, 0, 2)
         grid.addWidget(self.voice_btn, 1, 0)
         grid.addWidget(self.ptt_btn, 1, 1, 1, 2)
         grid.addWidget(self.hush_btn, 2, 0)
-        grid.addWidget(self.forget_btn, 2, 1, 1, 2)
+        grid.addWidget(self.effort_btn, 2, 1)
+        grid.addWidget(self.forget_btn, 2, 2)
         col.addLayout(grid)
 
         checks = QHBoxLayout()
         v = self.cfg["voice"]
         self.speak_chk = QCheckBox("SPEAK", checked=bool(v["speak_replies"]))
         self.speak_chk.toggled.connect(self._toggle_speak)
-        self.thoughts_chk = QCheckBox("READ THOUGHTS", checked=bool(v["speak_thoughts"]))
-        self.thoughts_chk.toggled.connect(lambda on: setattr(self.engine, "speak_thoughts", on))
+        self.web_chk = QCheckBox("WEB", checked=bool(self.cfg["tools"]["enabled"]))
+        self.web_chk.setToolTip("Let the model search DuckDuckGo, Wikipedia and vatican.va. "
+                                "Off = nothing leaves this machine.")
+        self.web_chk.toggled.connect(lambda on: setattr(self.engine, "tools_enabled", on))
         self.barge_chk = QCheckBox("BARGE-IN", checked=bool(v["barge_in"]))
         self.barge_chk.setToolTip("Talk over the AI to interrupt it. Use headphones, "
                                   "or the speakers will interrupt it too.")
         self.barge_chk.toggled.connect(lambda on: setattr(self.engine, "barge_in", on))
-        for c in (self.speak_chk, self.thoughts_chk, self.barge_chk):
+        for c in (self.speak_chk, self.web_chk, self.barge_chk):
             checks.addWidget(c)
         col.addLayout(checks)
 
@@ -199,7 +228,9 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- strata
     def _launch(self) -> None:
-        self.term.run(self.cfg["strata"]["command"])
+        if self.term.running:
+            return
+        self.term.run(strata_command(self.cfg, self.hw))
         self.term.setFocus()
 
     def _stop_strata(self) -> None:
@@ -259,6 +290,16 @@ class MainWindow(QMainWindow):
             return
         self.engine.send_text(text)
 
+    def _show_effort(self) -> None:
+        effort = self.engine.reasoning_effort or "high"
+        self.effort_btn.setText(f"◐ THINK: {effort.upper()}")
+
+    def _cycle_effort(self) -> None:
+        cur = self.engine.reasoning_effort or "high"
+        nxt = EFFORTS[(EFFORTS.index(cur) + 1) % len(EFFORTS)] if cur in EFFORTS else "low"
+        self.engine.reasoning_effort = nxt
+        self._show_effort()
+
     def _forget(self) -> None:
         self.engine.clear_history()
         self._note("Conversation memory cleared.", theme.DIM)
@@ -315,6 +356,24 @@ class MainWindow(QMainWindow):
             self._append(text, "#6f8f76", italic=True)
         else:
             self._append(text, "#c8ffd8")
+
+    def _on_tool_call(self, name: str, args) -> None:
+        detail = " · ".join(str(v) for v in args.values()) if isinstance(args, dict) else str(args)
+        if self._section == "answer":
+            self._append("\n", theme.DIM)
+        self._append("WEB › ", "#7fd8ff", bold=True)
+        self._append(f"{name}: {detail}\n", "#9fdcf5")
+        self._section = None
+
+    def _on_tool_result(self, name: str, result: str) -> None:
+        first = next((ln.strip() for ln in result.splitlines() if ln.strip()), "")
+        n = sum(1 for ln in result.splitlines() if ln.startswith("["))
+        if result.startswith("Error"):
+            self._append(f"   ↳ {first}\n", theme.RED, italic=True)
+        else:
+            summary = f"{n} result{'s' if n != 1 else ''} · {first}" if n else first
+            self._append(f"   ↳ {summary[:110]}\n", theme.DIM, italic=True)
+        self._section = None
 
     def _on_turn_done(self, stats: dict) -> None:
         self._section = None

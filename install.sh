@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Phosphor installer for Rocky Linux 10 (user space; asks for sudo only if an
-# audio tool is missing). Safe to run again: it updates in place.
+# Phosphor installer. Works in your home folder; asks for sudo only to install a
+# missing audio tool. Safe to run again: it upgrades in place and keeps your settings.
+#
+#   ./install.sh                 normal install
+#   ./install.sh --gpu-whisper   also install CUDA libraries so Whisper can use a
+#                                spare NVIDIA GPU (about 1.5 GB download; only
+#                                useful on machines with two NVIDIA cards)
+#   PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh   skip the voice and Whisper downloads
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -8,20 +14,58 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}/phosphor"
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/phosphor"
 VENV="$DATA/venv"
 BIN="$HOME/.local/bin"
-APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
+APPS="$SHARE/applications"
+ICONS="$SHARE/icons/hicolor"
 VOICE="${PHOSPHOR_VOICE:-en_US-lessac-medium}"
 WHISPER="${PHOSPHOR_WHISPER:-small.en}"
+GPU_WHISPER=0
+for arg in "$@"; do
+    case "$arg" in
+        --gpu-whisper) GPU_WHISPER=1 ;;
+        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+        *) echo "unknown option: $arg"; exit 2 ;;
+    esac
+done
 export HF_HUB_DISABLE_TELEMETRY=1
 
 say() { printf '\n\033[32m==>\033[0m %s\n' "$*"; }
 
-say "Checking Python"
-python3 - <<'EOF'
-import sys
-if sys.version_info < (3, 11):
-    sys.exit(f"Python 3.11+ needed, found {sys.version.split()[0]}")
-print("python", sys.version.split()[0])
-EOF
+pkg_install() {  # pkg_install <dnf name> <apt name> <pacman name> <zypper name>
+    if command -v dnf >/dev/null; then sudo dnf install -y "$1"
+    elif command -v apt-get >/dev/null; then sudo apt-get install -y "$2"
+    elif command -v pacman >/dev/null; then sudo pacman -S --needed --noconfirm "$3"
+    elif command -v zypper >/dev/null; then sudo zypper install -y "$4"
+    else echo "Please install $1 with your package manager."; return 1
+    fi
+}
+
+say "Checking Python (3.11 or newer)"
+PY=""
+for cand in python3.13 python3.12 python3.11 python3; do
+    if command -v "$cand" >/dev/null && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+        PY="$(command -v "$cand")"; break
+    fi
+done
+if [ -z "$PY" ]; then
+    echo "No Python 3.11+ found. Installing python3.12."
+    pkg_install python3.12 python3.12-venv python python312
+    PY="$(command -v python3.12 || command -v python3)"
+fi
+"$PY" -c 'import venv' 2>/dev/null || pkg_install python3 python3-venv python python3
+echo "using $PY ($("$PY" --version))"
+
+say "Checking the machine"
+grep -m1 'model name' /proc/cpuinfo | sed 's/.*: /  cpu: /' || true
+grep -qw avx2 /proc/cpuinfo && echo "  AVX2: yes" || echo "  AVX2: NO (Strata needs it)"
+grep -qw avx512f /proc/cpuinfo && echo "  AVX-512: yes" || true
+awk '/MemTotal/ {printf "  ram: %.1f GB\n", $2/1048576}' /proc/meminfo
+if command -v nvidia-smi >/dev/null; then
+    nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader \
+        | sed 's/^/  gpu /' || true
+else
+    echo "  no NVIDIA GPU (fine: Whisper and the voice run on the CPU)"
+fi
 
 say "Checking audio tools"
 have_rec=0; have_play=0
@@ -30,37 +74,74 @@ for t in pw-cat paplay aplay; do command -v "$t" >/dev/null && have_play=1; done
 if [ "$have_rec$have_play" = 11 ]; then
     echo "found: $(command -v pw-cat parecord paplay arecord aplay 2>/dev/null | tr '\n' ' ')"
 else
-    echo "Missing a mic or speaker tool. Installing pipewire-utils (provides pw-cat)."
-    sudo dnf install -y pipewire-utils
+    echo "Missing a mic or speaker tool. Installing PipeWire's command-line tools."
+    pkg_install pipewire-utils pipewire-bin pipewire pipewire-tools || \
+        echo "Could not install them. Voice needs pw-cat (pipewire-utils); text chat still works."
 fi
 
 say "Creating the app environment in $VENV"
-mkdir -p "$DATA" "$CONF" "$BIN" "$APPS" "$DATA/voices"
-python3 -m venv "$VENV"
+mkdir -p "$DATA" "$CONF/plugins" "$BIN" "$APPS" "$DATA/voices"
+if [ -x "$VENV/bin/python" ] && ! "$VENV/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+    rm -rf "$VENV"  # built with an old Python: start fresh
+fi
+"$PY" -m venv "$VENV"
 "$VENV/bin/python" -m pip install --upgrade --quiet pip
 "$VENV/bin/python" -m pip install --upgrade --quiet "$SRC"
-ln -sfn "$VENV/bin/phosphor" "$BIN/phosphor"
+if [ "$GPU_WHISPER" = 1 ]; then
+    say "Installing CUDA libraries for Whisper on GPU"
+    "$VENV/bin/python" -m pip install --upgrade --quiet nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+fi
+
+say "Launcher"
+# a small wrapper: lets Whisper find pip-installed CUDA libraries, keeps HF telemetry off
+rm -f "$BIN/phosphor"
+cat > "$BIN/phosphor" <<EOF
+#!/usr/bin/env bash
+export HF_HUB_DISABLE_TELEMETRY=1
+libs=\$(ls -d "$VENV"/lib/python3*/site-packages/nvidia/*/lib 2>/dev/null | tr '\n' ':')
+[ -n "\$libs" ] && export LD_LIBRARY_PATH="\${libs}\${LD_LIBRARY_PATH:-}"
+exec "$VENV/bin/phosphor" "\$@"
+EOF
+chmod +x "$BIN/phosphor"
+echo "wrote $BIN/phosphor"
 
 say "Config"
+OLD_V01=1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10
 if [ -f "$CONF/config.toml" ]; then
-    echo "keeping your existing $CONF/config.toml"
+    if [ "$(sha256sum "$CONF/config.toml" | cut -d' ' -f1)" = "$OLD_V01" ]; then
+        cp "$CONF/config.toml" "$CONF/config.toml.v0.1.bak"
+        cp "$SRC/config.example.toml" "$CONF/config.toml"
+        echo "upgraded the untouched v0.1 config (old copy: config.toml.v0.1.bak)"
+    else
+        cp "$CONF/config.toml" "$CONF/config.toml.bak"
+        echo "keeping your edited config (backup: config.toml.bak). New in v0.2:"
+        # the one change you asked for: answers only, no reading of thoughts
+        sed -i 's/^speak_thoughts = true/speak_thoughts = false/' "$CONF/config.toml"
+        grep -q '^\[tools\]' "$CONF/config.toml" || {
+            printf '\n' >> "$CONF/config.toml"
+            sed -n '/^\[tools\]/,/^timeout_s/p' "$SRC/config.example.toml" >> "$CONF/config.toml"
+            echo "  added the [tools] section"
+        }
+        grep -q '^reasoning_effort' "$CONF/config.toml" || \
+            sed -i '/^\[strata\]/a reasoning_effort = "low"   # none, low, medium, high' "$CONF/config.toml"
+        echo "  speak_thoughts = false, reasoning_effort = low"
+        echo "  tip: set  command = \"auto\"  under [strata] to build the Strata command per machine"
+    fi
 else
     cp "$SRC/config.example.toml" "$CONF/config.toml"
     echo "wrote $CONF/config.toml"
 fi
-mkdir -p "$CONF/plugins"
 
 if [ "${PHOSPHOR_SKIP_DOWNLOADS:-0}" = 1 ]; then
     say "Skipping voice and Whisper downloads (PHOSPHOR_SKIP_DOWNLOADS=1)"
 else
-    say "Downloading Piper voice $VOICE (one time, from Hugging Face)"
+    say "Piper voice $VOICE (one-time download from Hugging Face)"
     if [ -f "$DATA/voices/$VOICE.onnx" ]; then
         echo "already have it"
     else
-        "$VENV/bin/phosphor" --get-voice "$VOICE"
+        "$BIN/phosphor" --get-voice "$VOICE"
     fi
-
-    say "Downloading Whisper model $WHISPER (one time, from Hugging Face)"
+    say "Whisper model $WHISPER (one-time download from Hugging Face)"
     "$VENV/bin/python" -c "
 import sys
 from faster_whisper import WhisperModel
@@ -69,24 +150,39 @@ print('whisper', sys.argv[1], 'ready')
 " "$WHISPER"
 fi
 
-say "Menu entry and icon"
+say "Menu entry and icons"
+mkdir -p "$ICONS/scalable/apps" "$ICONS/256x256/apps" "$ICONS/48x48/apps"
+cp "$SRC/data/phosphor.svg" "$ICONS/scalable/apps/phosphor.svg"
+cp "$SRC/data/phosphor-256.png" "$ICONS/256x256/apps/phosphor.png"
+cp "$SRC/data/phosphor-48.png" "$ICONS/48x48/apps/phosphor.png"
 cp "$SRC/data/phosphor.svg" "$DATA/phosphor.svg"
+[ -f "$ICONS/index.theme" ] || cp /usr/share/icons/hicolor/index.theme "$ICONS/" 2>/dev/null || true
 cat > "$APPS/phosphor.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Phosphor
 GenericName=Voice chat for local AI
-Comment=Retro voice front-end for the Strata local LLM engine
+Comment=Talk to your local Strata model through a retro terminal
 Exec=$BIN/phosphor
-Icon=$DATA/phosphor.svg
+Icon=phosphor
 Terminal=false
 Categories=Utility;Development;
-Keywords=AI;LLM;Strata;voice;whisper;
+Keywords=AI;LLM;Strata;voice;whisper;chat;
+StartupNotify=true
+StartupWMClass=phosphor
+Actions=launch;
+
+[Desktop Action launch]
+Name=Start with Strata
+Exec=$BIN/phosphor --launch
+
 EOF
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$ICONS" 2>/dev/null || true
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
+echo "Phosphor is in your app menu (search for Phosphor). Right-click it for 'Start with Strata'."
 
 say "Self-check"
-"$VENV/bin/phosphor" --check || true
+"$BIN/phosphor" --check || true
 
-say "Done. Start it from the menu (Phosphor) or run: phosphor"
+say "Done. Start it from the menu or run: phosphor   (or: phosphor --launch)"

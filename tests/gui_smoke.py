@@ -17,7 +17,7 @@ from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from mock_strata import serve  # noqa: E402
-from phosphor import config  # noqa: E402
+from phosphor import config, hardware  # noqa: E402
 from phosphor.plugins import load_registry  # noqa: E402
 from phosphor.ui.window import MainWindow  # noqa: E402
 
@@ -25,7 +25,8 @@ faulthandler.register(signal.SIGUSR1, all_threads=True)
 out_png = sys.argv[1] if len(sys.argv) > 1 else "screenshot.png"
 mode = sys.argv[2] if len(sys.argv) > 2 else "color"
 
-srv, _, url = serve("tags", delay=0.02)
+style = sys.argv[3] if len(sys.argv) > 3 else "tags"
+srv, _, url = serve(style, delay=0.02)
 cfg = config.load(Path("/nonexistent.toml"))
 cfg["strata"]["url"] = url
 cfg["strata"]["command"] = f"{sys.executable} {Path(__file__).parent / 'fake_monitor.py'} 30"
@@ -33,9 +34,34 @@ cfg["tts"]["backend"] = "none"
 cfg["ui"]["boot_animation"] = False
 cfg["ui"]["phosphor"] = mode
 
+hw = hardware.Hardware(
+    cpu_model="AMD Ryzen 7 7735HS with Radeon Graphics", physical_cores=8, threads=16,
+    avx2=True, ram_gb=30.6,
+    gpus=hardware.parse_nvidia_smi(
+        "0, NVIDIA GeForce RTX 4060 Laptop GPU, 8188, 7900, 87, 61, [N/A], [N/A], 615.71.10"))
+
+
+class FakeBox:
+    """Stand-in web tools so the screenshot shows a lookup without the internet."""
+    tools = {"web_search": 1}
+
+    def specs(self):
+        return [{"type": "function", "function": {"name": "web_search"}}]
+
+    def cue(self, name):
+        return "Searching the web."
+
+    def call(self, name, args):
+        return "[1] Laudato si' (24 May 2015) | Francis\n    https://www.vatican.va/..."
+
+
 app = QApplication(sys.argv)
-win = MainWindow(cfg, load_registry())
-win.resize(1440, 860)
+win = MainWindow(cfg, load_registry(), hw=hw)
+win.engine.toolbox = FakeBox()
+win.sampler._timer.stop()
+win.gauges.update_data({"cpu_util": 34.0, "cpu_temp": 71.5, "ram_used": 24.5,
+                        "gpus": hw.gpus})
+win.resize(1440, 900)
 win.show()
 errors = []
 win.bridge.error.connect(errors.append)
@@ -48,16 +74,28 @@ def wiggle():
     for _ in range(12):
         win.scope.push(frame)
         win.scope.set_level(0.07, 0.02)
+    # a few seconds of "speech" for the voice display: syllable-shaped bursts
+    rate = 22050
+    for k in range(70):
+        tt = (np.arange(882) + k * 882) / rate
+        env = abs(np.sin(2 * np.pi * 2.3 * tt)) * (0.4 + 0.6 * abs(np.sin(2 * np.pi * 0.7 * tt)))
+        voice = (env * 0.35 * (np.sin(2 * np.pi * 140 * tt) + 0.5 * np.sin(2 * np.pi * 420 * tt))
+                 * 32767).astype(np.int16)
+        win.voice_wave.push(voice)
     win.lamps.set_state("speaking")
 
 
 QTimer.singleShot(400, win._launch)
-QTimer.singleShot(1200, lambda: (win.input.setText("what is a mixture of experts model?"),
+QTimer.singleShot(1200, lambda: (win.input.setText(
+    "what does Laudato Si say about creation?" if style == "tool"
+    else "what is a mixture of experts model?"),
                                  win._send_typed()))
 QTimer.singleShot(3200, wiggle)
 
 
 def shoot():
+    win.gauges.update_data({"cpu_util": 34.0, "cpu_temp": 71.5, "ram_used": 24.5,
+                            "gpus": hw.gpus})
     win.grab().save(out_png)
     print("saved", out_png, "running:", win.term.running, "errors:", errors)
     print("transcript:", win.log.toPlainText()[:400].replace("\n", " | "))

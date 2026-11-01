@@ -1,0 +1,284 @@
+import time
+
+import pytest
+
+from phosphor import config, tools
+from phosphor.engine import IDLE, Callbacks, VoiceEngine
+from phosphor.llm import StrataClient
+from phosphor.textproc import TagSplitter
+
+import mock_strata
+import mock_web
+from test_core import FakePlayer, FakeRecorder, FakeSTT, FakeTTS, Reg, _wait
+
+
+@pytest.fixture
+def web(monkeypatch):
+    srv, base = mock_web.serve()
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE", True)
+    monkeypatch.setattr(tools, "DDG_HTML", f"{base}/ddg/html/")
+    monkeypatch.setattr(tools, "DDG_LITE", f"{base}/ddg/lite/")
+    monkeypatch.setattr(tools, "WIKI_API", f"{base}/wiki/api.php")
+    monkeypatch.setattr(tools, "VATICAN_HOSTS", ("127.0.0.1",))
+    yield base
+    srv.shutdown()
+
+
+# ------------------------------------------------------------------ parsing
+
+def test_parse_ddg_html_decodes_redirects_and_skips_ads():
+    html = mock_web.DDG_HTML.format(u1="https%3A%2F%2Fwww.vatican.va%2Fx_en.html",
+                                    u2="https%3A%2F%2Fa.org", u3="https%3A%2F%2Fb.org")
+    res = tools.parse_ddg(html)
+    assert [r.url for r in res] == ["https://www.vatican.va/x_en.html", "https://a.org",
+                                    "https://b.org"]
+    assert res[0].title == "Laudato si' (24 May 2015) | Francis"
+    assert res[0].snippet.startswith("Encyclical letter Laudato si'")
+
+
+def test_parse_ddg_lite():
+    res = tools.parse_ddg(mock_web.DDG_LITE)
+    assert [(r.title, r.url, r.snippet) for r in res] == [
+        ("Example A", "https://example.org/a", "Snippet for A."),
+        ("Example B", "https://example.org/b", "Snippet for B.")]
+
+
+def test_html_to_text_drops_scripts_and_nav():
+    title, text = tools.html_to_text(mock_web.VATICAN_DOC)
+    assert title.startswith("Laudato si")
+    assert "tracking" not in text and "Home | Archive" not in text and "Copyright" not in text
+    assert "common home is like a sister" in text
+
+
+def test_best_passages_finds_relevant_paragraph():
+    _, text = tools.html_to_text(mock_web.VATICAN_DOC)
+    out = tools.best_passages(text, "care for creation nature", n=1)
+    assert out.startswith("139.")
+
+
+def test_tag_splitter_routes_tool_calls():
+    sp = TagSplitter()
+    text = 'Let me check.<tool_call>{"name": "x"}</tool_call>Done.'
+    out = []
+    for i in range(0, len(text), 4):
+        out += sp.feed(text[i:i + 4])
+    out += sp.flush()
+    joined = {}
+    for kind, t in out:
+        joined[kind] = joined.get(kind, "") + t
+    assert joined == {"answer": "Let me check.Done.", "tool": '{"name": "x"}'}
+
+
+# ------------------------------------------------------------------ safety
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:8081/v1/models", "http://localhost/",
+                                 "http://192.168.1.1/", "http://10.0.0.5/x",
+                                 "http://169.254.169.254/latest/meta-data",
+                                 "file:///etc/passwd", "ftp://example.com/x"])
+def test_fetch_refuses_local_and_non_http(url):
+    with pytest.raises(tools.ToolError):
+        tools.fetch(url)
+
+
+def test_redirect_to_home_network_is_refused(web, monkeypatch):
+    # the first hop is allowed (test server), the redirect target is checked for real
+    real = tools._check_host
+
+    def check(url):
+        if "192.168." in url:
+            monkeypatch.setattr(tools, "ALLOW_PRIVATE", False)
+        return real(url)
+    monkeypatch.setattr(tools, "_check_host", check)
+    with pytest.raises(tools.ToolError):
+        tools.fetch(f"{web}/redirect-home")
+
+
+# ------------------------------------------------------------------ tools against mocks
+
+def test_web_search(web):
+    out = tools.web_search("laudato si")
+    assert "[1] Laudato si'" in out and "vatican/content/francesco/en" in out
+
+
+def test_web_search_reports_block(web):
+    with pytest.raises(tools.ToolError, match="unavailable"):
+        tools.ddg_search("blocked query")
+
+
+def test_web_search_falls_back_to_lite(web, monkeypatch):
+    monkeypatch.setattr(tools, "DDG_HTML", web + "/missing/")
+    assert [r.title for r in tools.ddg_search("anything")] == ["Example A", "Example B"]
+
+
+def test_wikipedia(web):
+    out = tools.wikipedia("mixture of experts")
+    assert out.startswith("Wikipedia: Mixture of experts")
+    assert "en.wikipedia.org/wiki/Mixture_of_experts" in out
+    assert "Ensemble learning" in out
+
+
+def test_vatican_prefers_english_and_reads_windows_1252(web):
+    out = tools.vatican_documents("Laudato si care for creation")
+    lines = out.splitlines()
+    assert "/en/" in lines[2]  # English document listed first
+    assert "/es/" not in out  # Spanish one dropped when English exists
+    assert "news.example.com" not in out  # off-site results dropped
+    assert "’" in out or "Praise be to you" in out or "139." in out
+    assert "�" not in out  # smart quotes decoded, no replacement chars
+
+
+def test_vatican_search_is_site_restricted(web):
+    tools.vatican_documents("divine mercy")
+    posts = [q for path, q in mock_web.Handler.hits if path.startswith("/ddg/")]
+    assert posts and posts[-1].startswith("site:vatican.va ")
+
+
+def test_toolbox_validates_arguments():
+    box = tools.Toolbox(config.load(config.CONFIG_DIR / "nope.toml"))
+    assert {t["function"]["name"] for t in box.specs()} == {
+        "web_search", "wikipedia", "vatican_documents", "read_page"}
+    assert box.call("nope", {}).startswith("Error: there is no tool")
+    assert box.call("web_search", "{not json").startswith("Error")
+    assert box.call("web_search", {}).startswith("Error: web_search needs query")
+    assert "Searching" in box.cue("web_search")
+
+
+def test_toolbox_respects_config_switches():
+    cfg = config.load(config.CONFIG_DIR / "nope.toml")
+    cfg["tools"]["vatican"] = False
+    cfg["tools"]["read_page"] = False
+    box = tools.Toolbox(cfg)
+    assert set(box.tools) == {"web_search", "wikipedia"}
+
+
+# ------------------------------------------------------------------ client + engine
+
+@pytest.mark.parametrize("style", ["tool", "tooltext"])
+def test_client_yields_tool_calls(style):
+    srv, _, url = mock_strata.serve(style)
+    try:
+        events = list(StrataClient(url).stream_chat(
+            [{"role": "user", "content": "q"}], tools=[{"type": "function"}],
+            reasoning_effort="low"))
+        calls = [p for k, p in events if k == "tool_call"]
+        assert len(calls) == 1 and calls[0]["name"] == "web_search"
+        args = calls[0]["arguments"]
+        assert (args if isinstance(args, dict) else __import__("json").loads(args)) == {
+            "query": "meaning of life"}
+        answer = "".join(p for k, p in events if k == "answer")
+        assert answer == "Let me check. " and "<tool_call>" not in answer
+    finally:
+        srv.shutdown()
+
+
+class FakeToolbox:
+    def __init__(self):
+        self.tools = {"web_search": object()}
+        self.calls = []
+
+    def specs(self):
+        return [{"type": "function", "function": {"name": "web_search"}}]
+
+    def cue(self, name):
+        return "Searching the web."
+
+    def call(self, name, args):
+        self.calls.append((name, args))
+        return "[1] The answer is 42\n    https://example.org"
+
+
+def _engine(url, tts, toolbox):
+    cfg = config.load(config.CONFIG_DIR / "nope.toml")
+    cfg["strata"]["url"] = url
+    log = []
+    cb = Callbacks(
+        state=lambda s: log.append(("state", s)),
+        thought=lambda t: log.append(("thought", t)),
+        answer=lambda t: log.append(("answer", t)),
+        tool_call=lambda n, a: log.append(("tool_call", n, a)),
+        tool_result=lambda n, r: log.append(("tool_result", n)),
+        turn_done=lambda s: log.append(("done",)),
+        info=lambda m: log.append(("info", m)),
+        error=lambda m: log.append(("error", m)),
+    )
+    eng = VoiceEngine(cfg, Reg(FakeSTT(), tts), cb, recorder_factory=FakeRecorder,
+                      player=FakePlayer(), toolbox=toolbox)
+    eng.tts = tts
+    return eng, log
+
+
+@pytest.mark.parametrize("style", ["tool", "tooltext"])
+def test_engine_runs_tool_and_speaks_only_answers(style):
+    srv, handler, url = mock_strata.serve(style)
+    tts, box = FakeTTS(), FakeToolbox()
+    eng, log = _engine(url, tts, box)
+    try:
+        eng.send_text("what is the meaning of life?")
+        assert _wait(lambda: ("done",) in log)
+        assert _wait(lambda: eng.state == IDLE)
+        assert box.calls == [("web_search", {"query": "meaning of life"})]
+        assert ("state", "searching") in log
+        # second request carried the tool result back to the model
+        second = handler.requests[-1]["messages"]
+        assert second[-1]["role"] == "tool" and "42" in second[-1]["content"]
+        assert second[-2]["tool_calls"][0]["function"]["name"] == "web_search"
+        assert handler.requests[0]["reasoning_effort"] == "low"
+        # thoughts shown but never spoken
+        assert any(e[0] == "thought" for e in log)
+        assert all(not thought for _, thought in tts.spoken)
+        spoken = " ".join(t for t, _ in tts.spoken)
+        assert spoken.startswith("Let me check.") and "Searching the web." in spoken
+        assert spoken.endswith(mock_strata.TOOL_ANSWER)
+        # history keeps the plain exchange, not the tool plumbing
+        assert [m["role"] for m in eng.history] == ["user", "assistant"]
+        assert eng.history[1]["content"] == "Let me check. " .strip() + " " + mock_strata.TOOL_ANSWER
+    finally:
+        eng.shutdown()
+        srv.shutdown()
+
+
+def test_engine_falls_back_when_server_rejects_tools():
+    srv, handler, url = mock_strata.serve("notools")
+    tts = FakeTTS()
+    eng, log = _engine(url, tts, FakeToolbox())
+    try:
+        eng.send_text("hi")
+        assert _wait(lambda: ("done",) in log)
+        assert any(e[0] == "info" and "refused the web tools" in e[1] for e in log)
+        assert "tools" not in handler.requests[-1]
+        assert eng.history[-1]["content"] == mock_strata.ANSWER
+        # remembered for the rest of the session
+        eng.send_text("again")
+        assert _wait(lambda: len([e for e in log if e == ("done",)]) == 2)
+        assert "tools" not in handler.requests[-1]
+    finally:
+        eng.shutdown()
+        srv.shutdown()
+
+
+def test_engine_without_tools_sends_none():
+    srv, handler, url = mock_strata.serve("field")
+    eng, log = _engine(url, FakeTTS(), FakeToolbox())
+    eng.tools_enabled = False
+    try:
+        eng.send_text("hi")
+        assert _wait(lambda: ("done",) in log)
+        assert "tools" not in handler.requests[-1]
+        assert "look things up" not in handler.requests[-1]["messages"][0]["content"]
+    finally:
+        eng.shutdown()
+        srv.shutdown()
+
+
+def test_player_reports_frames_while_playing(tmp_path):
+    import numpy as np
+    from phosphor.audio import Player
+    frames = []
+    player = Player("sleep 0.4", on_frame=frames.append)
+    pcm = (np.sin(np.arange(22050) / 10) * 10000).astype(np.int16).tobytes()
+    t0 = time.time()
+    player.play(pcm, 22050)
+    assert time.time() - t0 >= 0.35
+    assert len(frames) >= 8
+    assert np.abs(frames[2]).max() > 1000  # real audio while playing
+    assert np.abs(frames[-1]).max() == 0  # silence at the end so the display settles

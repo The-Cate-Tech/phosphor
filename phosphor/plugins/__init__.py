@@ -6,6 +6,7 @@ Your own: drop a .py file in ~/.config/phosphor/plugins/ that defines
 registry.add_tts(name, factory). A factory takes the config dict and returns an
 object with `transcribe(audio_int16) -> str` (STT) or
 `synthesize(text, thought=False) -> (pcm_bytes, sample_rate)` (TTS).
+Plugins can also give the model new tools with registry.add_tool(...).
 """
 
 from __future__ import annotations
@@ -20,7 +21,19 @@ class Registry:
     def __init__(self) -> None:
         self.stt: dict[str, Callable] = {}
         self.tts: dict[str, Callable] = {}
+        self.tools: list = []
         self.errors: list[str] = []
+
+    def add_tool(self, name: str, description: str, parameters: dict,
+                 func: Callable[..., str], cue: str = "") -> None:
+        """A tool the model may call. `func(**arguments)` returns text for the model.
+        `parameters` is a JSON schema object, e.g.
+        {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}"""
+        from ..tools import Tool
+
+        def run(limit: int = 2500, timeout: float = 12.0, **kwargs) -> str:
+            return str(func(**kwargs))[:limit]
+        self.tools.append(Tool(name, description, parameters, run, cue))
 
     def add_stt(self, name: str, factory: Callable) -> None:
         self.stt[name] = factory

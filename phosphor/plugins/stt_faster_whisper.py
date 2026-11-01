@@ -1,9 +1,24 @@
 """Whisper speech-to-text via faster-whisper (CTranslate2). Runs offline after the
-first model download."""
+first model download.
+
+device = "auto" picks the CPU, or a spare NVIDIA card on multi-GPU machines (see
+hardware.whisper_placement). If the GPU fails to load for any reason it falls
+back to the CPU instead of failing.
+"""
 
 from __future__ import annotations
 
 import numpy as np
+
+from .. import hardware
+
+
+def _cuda_ok() -> bool:
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
 
 
 class FasterWhisperSTT:
@@ -12,12 +27,26 @@ class FasterWhisperSTT:
 
         s = cfg["stt"]
         self.language = s.get("language") or None
-        self.model = WhisperModel(
-            s["model"],
-            device=s.get("device", "cpu"),
-            compute_type=s.get("compute_type", "int8"),
-            cpu_threads=int(s.get("cpu_threads", 0)),
-        )
+        hw = hardware.detect()
+        setting = str(s.get("device", "auto"))
+        device, index = hardware.whisper_placement(
+            hw, setting, cuda_ok=setting != "cpu" and _cuda_ok())
+        threads = hardware.cpu_threads(hw, s.get("cpu_threads", "auto"))
+        self.model = None
+        if device == "cuda":
+            try:
+                self.model = WhisperModel(s["model"], device="cuda", device_index=index,
+                                          compute_type=s.get("cuda_compute_type", "float16"))
+                name = next((g.short for g in hw.gpus if g.index == index), f"GPU {index}")
+                self.where = f"{name} (GPU {index})"
+            except Exception as exc:  # missing CUDA libraries, out of memory, ...
+                self.fallback_reason = str(exc)
+                self.model = None
+        if self.model is None:
+            self.model = WhisperModel(s["model"], device="cpu",
+                                      compute_type=s.get("compute_type", "int8"),
+                                      cpu_threads=threads)
+            self.where = f"CPU, {threads} threads"
 
     def transcribe(self, audio: np.ndarray) -> str:
         if audio.size == 0:

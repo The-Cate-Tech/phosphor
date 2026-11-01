@@ -1,12 +1,10 @@
 # Phosphor
 
-A retro voice front-end for the [Strata](https://github.com/Niko1221/Strata) local LLM engine. Strata's monitor runs in a real terminal drawn as a glowing CRT. Next to it is a comms panel: you talk, it works out when you've finished, Whisper writes down what you said, the model answers, and a free offline voice reads its thinking and then its answer back to you.
-
-Nothing leaves your machine. The only network use is a one-time download of the Whisper model and the Piper voice from Hugging Face during install.
+A retro voice front-end for the [Strata](https://github.com/Niko1221/Strata) local LLM engine. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a free offline voice reads the answer to you while a green soundwave moves with it.
 
 ![Phosphor running Strata's monitor](docs/screenshot.png)
 
-## Install (Rocky Linux 10)
+## Install
 
 ```bash
 tar xzf phosphor.tar.gz && cd phosphor && ./install.sh
@@ -14,102 +12,145 @@ tar xzf phosphor.tar.gz && cd phosphor && ./install.sh
 
 The installer works in your home folder, with no root needed. It:
 
-- creates a private Python environment in `~/.local/share/phosphor/venv`
-- installs the app and links `phosphor` into `~/.local/bin`
-- writes `~/.config/phosphor/config.toml`, keeping an existing one
-- downloads the Piper voice `en_US-lessac-medium` and the Whisper model `small.en`
-- adds **Phosphor** to the app menu
-- runs `phosphor --check`
+- finds Python 3.11 or newer
+- creates a private environment in `~/.local/share/phosphor/venv`
+- writes the `phosphor` launcher in `~/.local/bin`
+- downloads the Piper voice and Whisper `small.en` (once)
+- adds **Phosphor** to your app menu with its icon. Right-click it for **Start with Strata**.
+- finishes with `phosphor --check`
 
-It asks for sudo only if no microphone or speaker tool is found, and then only to install `pipewire-utils`.
+It asks for sudo only if no mic or speaker tool is found. Then it installs PipeWire's tools with dnf, apt, pacman or zypper. Running it again upgrades in place and keeps your settings.
 
-Run `phosphor --check` any time to see what's working.
+Options:
+
+- `./install.sh --gpu-whisper` adds the CUDA libraries (about 1.5 GB) so Whisper can run on a spare NVIDIA card. Only worth it on two-GPU machines (see below).
+- `PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh` skips the voice and Whisper downloads.
+
+### Upgrading from 0.1
+
+If you never edited `config.toml`, it's replaced with the new one and the old file is kept as `config.toml.v0.1.bak`. If you edited it, your file is kept. The installer then:
+
+- switches off reading thoughts aloud
+- adds `reasoning_effort = "low"`
+- adds the `[tools]` section
+- keeps a backup as `config.toml.bak`
+
+## Machines
+
+`phosphor --check` shows everything it detected and the exact Strata command it will run.
+
+| Hardware | What Phosphor does |
+|---|---|
+| **Any Ryzen** (or other x86-64 with AVX2) | Whisper uses every physical core between turns. Piper is limited to 2 threads so it doesn't slow Strata while it talks. The CPU temperature comes from the Ryzen sensor (`k10temp` Tctl). |
+| **AVX-512 Ryzen** (Zen 4 / Zen 5, e.g. 9900X) | Shown in the readout. Whisper's CPU engine uses it automatically. |
+| **NVIDIA card under 12 GB** (4060 laptop or desktop) | LAUNCH uses the laptop-proven flags: `--mtp off --context 8k`. |
+| **NVIDIA card 12 GB or more** (4070 Ti Super) | LAUNCH lets Strata pick context and keep its draft layer, which Strata measures as faster. |
+| **Two NVIDIA cards** (4070 Ti Super + 4060) | With `--gpu-whisper`, Whisper moves to whichever card Strata isn't using, if it has 3 GB free. |
+| **No NVIDIA card** | Everything still works. Gauges show CPU and RAM only. |
+| **RAM** | LAUNCH caps Strata at total RAM minus 4 GB, so a model that doesn't fit gets stopped instead of freezing the desktop. |
+
+Gauges show load, VRAM, temperature and power for every NVIDIA card. On laptops, power often reads N/A from the driver.
+
+Strata itself needs NVIDIA driver 580+ for its CUDA 13 build. `--check` warns if the driver is older.
 
 ## Using it
 
 | Control | What it does |
 |---|---|
-| **▶ LAUNCH STRATA** | Runs the `strata launch …` command from your config inside the CRT. Click the screen to type into it. |
-| **$ SHELL** | A normal bash prompt in the CRT, when Strata isn't running there |
-| **■ STOP STRATA** | Runs `strata launch --stop` |
+| **▶ LAUNCH STRATA** | Starts Strata in the CRT with the command built for this machine. Click the screen to type into it. |
+| **$ SHELL** | A normal bash prompt in the CRT |
+| **■ STOP STRATA** | `strata launch --stop` |
 | **◎ VOICE** | Hands-free mode. It listens, ends your turn after a pause, answers, then listens again. |
-| **● HOLD TO TALK** / hold **F9** | Push-to-talk. Your turn ends when you let go. |
-| **✕ HUSH** | Cuts off the current answer, including generation and speech |
-| **⟲ FORGET** | Clears the conversation memory |
-| Text box | Type instead of talking. Replies are still spoken if SPEAK is on. |
-| SPEAK / READ THOUGHTS / BARGE-IN | Voice output, reading the reasoning aloud, interrupting by talking |
+| **● HOLD TO TALK** / hold **F9** | Push-to-talk |
+| **✕ HUSH** | Cuts off the answer, including generation, lookups and speech |
+| **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Voice works best on *low*. Strata's own default is *high*. |
+| **⟲ FORGET** | Clears conversation memory |
+| SPEAK / WEB / BARGE-IN | Voice output, web lookups, interrupting by talking |
 
-The lamps show where you are in a turn: LISTEN → HEAR → STT → THINK → SPEAK. The oscilloscope shows your mic live. The amber dashed lines are how loud you have to be to count as speech.
+The lamps follow each turn: LISTEN → HEAR → STT → THINK → WEB → SPEAK. **MIC** is your microphone and **VOICE** is the model's voice as it speaks.
+
+Only the **answer** is spoken. The model's reasoning shows in grey in the transcript but isn't read aloud. If you want it read too, set `speak_thoughts = true`.
+
+## Web lookups
+
+The model decides when it needs to look something up, using Strata's tool calling:
+
+| Tool | Source | Used for |
+|---|---|---|
+| `web_search` | DuckDuckGo | current events, anything that may have changed |
+| `wikipedia` | English Wikipedia | background facts |
+| `vatican_documents` | vatican.va, English pages only | encyclicals, the Catechism, council documents. Returns the best matches and the most relevant passages. |
+| `read_page` | any public link | opening a result |
+
+While a lookup runs, the WEB lamp lights and it says "Searching the web.", "Checking Wikipedia." and so on.
+
+**What leaves your machine:** only those queries, to DuckDuckGo, Wikipedia and vatican.va. Every query is printed in the transcript (`WEB › …`). Untick **WEB**, or set `tools.enabled = false`, and nothing leaves the machine.
+
+Safety limits:
+
+- read-only GET requests
+- 12-second timeouts and a size cap
+- it refuses your own machine and home network, including through redirects (127.x, 192.168.x, 10.x and so on)
+- results are trimmed hard, because Strata re-reads the whole prompt every turn
+
+Web pages can contain text aimed at manipulating AI. Since these tools can only read, the worst case is a misleading answer, so treat web answers like any web source.
+
+DuckDuckGo has no official API. Phosphor reads its plain HTML page, so DuckDuckGo may sometimes refuse automated requests. When that happens the transcript says so, and the model answers without it. The Vatican search runs through DuckDuckGo with `site:vatican.va`.
 
 ## How "done speaking" works
 
-Phosphor reads your mic in 30 ms slices and keeps learning how loud the room is while you're quiet:
+Phosphor reads your mic in 30 ms slices and learns how loud the room is while you're quiet:
 
-- **Your turn starts** when the sound is several times louder than the room (`sensitivity`) for about 90 ms. Clicks don't count.
-- **Your turn ends** after `end_silence_ms` of quiet. The default is 900 ms, so a short pause mid-sentence doesn't cut you off.
-- **Too short:** anything under `min_speech_ms` (a cough, a bump) is thrown away.
-- **Too long:** speech longer than `max_utterance_s` is cut there.
+- **Your turn starts** when sound stays well above the room level (`sensitivity`) for about 90 ms.
+- **Your turn ends** after `end_silence_ms` of quiet (900 ms by default).
+- **Too short:** anything shorter than `min_speech_ms` is ignored.
 
 If it cuts you off, raise `end_silence_ms` to 1200–1500. If it triggers on background noise, raise `sensitivity`.
 
-The mic is **ignored while the AI is thinking or talking**, so it can't hear itself through the laptop speakers. Turn on **BARGE-IN** if you want to interrupt by talking. Use headphones for that, or the speakers will interrupt it too.
-
-## Reading the model's thoughts
-
-Some models stream their reasoning before the answer. Phosphor picks it up whether it arrives as a separate `reasoning_content` field or as `<think>…</think>` text. It's shown in grey italics and, with READ THOUGHTS on, read aloud a little faster than the answer. After `max_thought_chars` characters it says "Skipping the rest of my thinking." and moves on, so a long chain of reasoning doesn't hold up the answer.
+The mic is ignored while the AI is thinking, searching or talking, so it can't hear itself. **BARGE-IN** lets you interrupt by talking. Use headphones for that.
 
 ## Config
 
-`~/.config/phosphor/config.toml`. Every option is commented in `config.example.toml`. The ones you're most likely to change:
+`~/.config/phosphor/config.toml`. Every option is commented in `config.example.toml`. Most settings say `auto` and adapt to the machine. `phosphor --check` shows what each one became.
 
-- `strata.command`: what LAUNCH runs. The default has your `systemd-run` memory cap and last night's model and flags.
-- `stt.model`: `base.en` is faster, `medium.en` is more accurate.
-- `stt.device`: keep `cpu` on the laptop, because Strata fills the 8 GB GPU. On the workstation, `cuda` may have room.
-- `tts.backend`: `piper` sounds natural, `espeak` is a retro robot voice (`sudo dnf install espeak-ng`), `none` turns speech off.
-- `ui.phosphor`: `color`, `green` or `amber`
-
-Other Piper voices: `phosphor --get-voice en_GB-alan-medium`, then set `tts.piper_voice` to the new `.onnx` file in `~/.local/share/phosphor/voices/`. The full voice list is on Hugging Face under `rhasspy/piper-voices`.
+Other Piper voices: `phosphor --get-voice en_GB-alan-medium`, then set `tts.piper_voice` to the new `.onnx` file in `~/.local/share/phosphor/voices/`.
 
 ## Plugins
 
-Speech-to-text and text-to-speech backends are plugins. Whisper (faster-whisper), Piper and espeak are built in. To add your own, drop a `.py` file in `~/.config/phosphor/plugins/`:
+Drop a `.py` file in `~/.config/phosphor/plugins/` that defines `register(reg)`:
 
 ```python
-class MyTTS:
-    def __init__(self, cfg):
-        ...
-    def synthesize(self, text, thought=False):
-        return pcm_int16_mono_bytes, sample_rate
-
 def register(reg):
-    reg.add_tts("mine", MyTTS)   # or reg.add_stt(name, factory) with transcribe(audio) -> str
+    reg.add_tts("mine", MyTTS)        # synthesize(text, thought=False) -> (pcm, rate)
+    reg.add_stt("mine", MySTT)        # transcribe(int16_audio) -> str
+    reg.add_tool("dictionary", "Look up a word's meaning.",
+                 {"type": "object", "properties": {"word": {"type": "string"}},
+                  "required": ["word"]},
+                 lambda word: f"...definition of {word}...",
+                 cue="Looking it up.")
 ```
 
-Then set `tts.backend = "mine"`. A broken plugin shows an error in the transcript and doesn't stop the app. Plugins run as your user with full access, so only drop in code you trust.
-
-## Memory budget on the laptop
-
-Strata's cap (`MemoryMax=26G`) covers Strata only. Phosphor adds roughly 1–1.5 GB on top: Whisper `small.en` int8 is about 0.5–1 GB, Piper about 100 MB, and Qt a few hundred MB. With 30 GB usable that fits. If things get tight, switch to `stt.model = "base.en"`.
+Plugins run as your user with full access, so only use code you trust. A broken plugin shows an error in the transcript and doesn't stop the app.
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, 27 tests, plus offscreen GUI screenshots):
+Tested in a Linux sandbox (`python -m pytest`, 67 tests, plus offscreen screenshots):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
-- the streaming client against a mock Strata server, for both reasoning formats, plus cancelling mid-answer
-- the full voice loop with stand-in Whisper and voice: order of states, thoughts before the answer, mic ignored while speaking, HUSH, conversation memory
-- the CRT terminal: real programs in a pty, window size reported correctly, typing, exit codes, cursor-position queries, colors (16, 256 and truecolor), box drawing and bar characters
-- the mic and speaker plumbing, using stand-in commands
-- the installer, end to end in a throwaway home folder, with downloads skipped
+- the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
+- the full loop: tool call → lookup → result back to the model → spoken answer, with thoughts never spoken and history kept to plain Q&A
+- the web tools against mock DuckDuckGo (both page layouts), Wikipedia and vatican.va pages. That covers Windows-1252 encoding, English-only filtering, passage picking, captcha/refusal handling, and blocking of local addresses and redirects.
+- hardware parsing for the Ryzen 9 9900X, Ryzen 9 5900X, Ryzen 7 7735HS, RTX 4060 (laptop and desktop) and RTX 4070 Ti Super + 4060. Covers the per-machine Strata command and where Whisper goes.
+- the CRT terminal, the voice display timing, the audio plumbing (with stand-in commands), and the installer in throwaway home folders (fresh install, plus upgrades over untouched and edited 0.1 configs)
 
-**Not tested**, because there's no sound hardware, GPU, Strata or Hugging Face access in the sandbox:
+**Not tested**, because the sandbox has no sound hardware, GPU or real web access:
 
-- a real microphone and speakers (`pw-cat`)
-- real Whisper transcription
-- a real Piper voice
-- Strata's actual monitor inside the CRT
+- real DuckDuckGo, Wikipedia and vatican.va responses
+- Strata's real tool calling with Qwen3.6
+- Whisper on a GPU
+- the real hardware gauges on your machines
 
-The first run on your laptop is the real test. If something's off, `phosphor --check` and the transcript's red error lines are the place to start.
+The first run on each machine is the real test. `phosphor --check` is the place to start.
 
 ## Credits and licenses
 
@@ -117,4 +158,6 @@ The first run on your laptop is the real test. If something's off, `phosphor --c
 - [pyte](https://github.com/selectel/pyte) (LGPL-3.0)
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT), which runs OpenAI Whisper models (MIT)
 - [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0). Each Piper voice has its own license on its model card.
-- [Strata](https://github.com/Niko1221/Strata) (MIT) is a separate project. Phosphor only talks to its local API and runs its command.
+- [Strata](https://github.com/Niko1221/Strata) (MIT) is a separate project. Phosphor talks only to its local API.
+
+Search results come from DuckDuckGo, Wikipedia (CC BY-SA) and vatican.va. Their content belongs to them.

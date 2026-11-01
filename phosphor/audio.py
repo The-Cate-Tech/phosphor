@@ -10,6 +10,7 @@ import shlex
 import shutil
 import subprocess
 import threading
+import time
 from typing import Callable
 
 import numpy as np
@@ -104,10 +105,16 @@ class Recorder:
 
 
 class Player:
-    """Plays raw int16 mono audio; stop() cuts it off immediately."""
+    """Plays raw int16 mono audio; stop() cuts it off immediately.
 
-    def __init__(self, setting: str = "auto") -> None:
+    If `on_frame` is given it is called about 30 times a second with the slice of
+    audio being heard right now, so the GUI can draw the voice as it speaks.
+    """
+
+    def __init__(self, setting: str = "auto",
+                 on_frame: Callable[[np.ndarray], None] | None = None) -> None:
         self.setting = setting
+        self.on_frame = on_frame
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
         self._stopped = threading.Event()
@@ -122,12 +129,28 @@ class Player:
         with self._lock:
             self._proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
         proc = self._proc
-        try:
-            proc.stdin.write(pcm)
-            proc.stdin.close()
-        except (BrokenPipeError, OSError):
-            pass
+
+        def feed():
+            try:
+                proc.stdin.write(pcm)
+                proc.stdin.close()
+            except (BrokenPipeError, OSError, ValueError):
+                pass
+
+        writer = threading.Thread(target=feed, daemon=True)
+        writer.start()
+        if self.on_frame is not None:
+            samples = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype=np.int16)
+            window = max(1, int(rate * 0.04))
+            t0 = time.monotonic()
+            while proc.poll() is None and not self._stopped.is_set():
+                pos = int((time.monotonic() - t0) * rate)
+                self.on_frame(samples[pos:pos + window] if pos < len(samples)
+                              else np.zeros(window, np.int16))
+                time.sleep(1 / 30)
+            self.on_frame(np.zeros(window, np.int16))
         proc.wait()
+        writer.join(timeout=1)
         return not self._stopped.is_set()
 
     def stop(self) -> None:
