@@ -106,12 +106,16 @@ chmod +x "$BIN/phosphor"
 echo "wrote $BIN/phosphor"
 
 say "Config"
-OLD_V01=1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10
+# configs written by earlier installers and never edited get replaced quietly
+UNTOUCHED="1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff"
 if [ -f "$CONF/config.toml" ]; then
-    if [ "$(sha256sum "$CONF/config.toml" | cut -d' ' -f1)" = "$OLD_V01" ]; then
-        cp "$CONF/config.toml" "$CONF/config.toml.v0.1.bak"
+    cur="$(sha256sum "$CONF/config.toml" | cut -d' ' -f1)"
+    if cmp -s "$CONF/config.toml" "$SRC/config.example.toml"; then
+        echo "config is already current"
+    elif [[ " $UNTOUCHED " == *" $cur "* ]]; then
+        cp "$CONF/config.toml" "$CONF/config.toml.old.bak"
         cp "$SRC/config.example.toml" "$CONF/config.toml"
-        echo "upgraded the untouched v0.1 config (old copy: config.toml.v0.1.bak)"
+        echo "updated your unedited config (old copy: config.toml.old.bak)"
     else
         cp "$CONF/config.toml" "$CONF/config.toml.bak"
         echo "keeping your edited config (backup: config.toml.bak). New in v0.2:"

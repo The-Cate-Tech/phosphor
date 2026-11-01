@@ -416,3 +416,63 @@ def test_second_model_load_is_not_dropped():
         assert _wait(lambda: eng.stt is not None and eng.tts is not None)
     finally:
         eng.shutdown()
+
+
+def test_speech_waits_for_whisper_to_finish_loading():
+    class SlowSTT(FakeSTT):
+        def __init__(self):
+            time.sleep(0.6)
+            super().__init__("hello there")
+
+    class SlowReg:
+        def make_stt(self, cfg):
+            return SlowSTT()
+
+        def make_tts(self, cfg):
+            return FakeTTS()
+
+    srv, _, url = serve("field")
+    cfg = config.load(config.CONFIG_DIR / "does-not-exist.toml")
+    cfg["strata"]["url"] = url
+    events = []
+    cb = Callbacks(user_text=lambda t: events.append(("you", t)),
+                   turn_done=lambda s: events.append(("done",)),
+                   error=lambda m: events.append(("error", m)),
+                   info=lambda m: events.append(("info", m)))
+    eng = VoiceEngine(cfg, SlowReg(), cb, recorder_factory=FakeRecorder, player=FakePlayer())
+    try:
+        eng.ptt_press()                      # starts loading Whisper
+        rng = np.random.default_rng(5)
+        for f in _frames(_tone(800, 0.2, rng)):
+            FakeRecorder.instance.on_frame(f)
+        eng.ptt_release()                    # done talking before Whisper is ready
+        assert _wait(lambda: ("done",) in events, timeout=8)
+        assert ("you", "hello there") in events
+        assert not [e for e in events if e[0] == "error"]
+    finally:
+        eng.shutdown()
+        srv.shutdown()
+
+
+def test_whisper_load_failure_is_reported_with_the_reason():
+    class BrokenReg:
+        def make_stt(self, cfg):
+            raise RuntimeError("model file missing")
+
+        def make_tts(self, cfg):
+            return FakeTTS()
+
+    cfg = config.load(config.CONFIG_DIR / "does-not-exist.toml")
+    errors = []
+    eng = VoiceEngine(cfg, BrokenReg(), Callbacks(error=errors.append),
+                      recorder_factory=FakeRecorder, player=FakePlayer())
+    try:
+        eng.ptt_press()
+        rng = np.random.default_rng(6)
+        for f in _frames(_tone(800, 0.2, rng)):
+            FakeRecorder.instance.on_frame(f)
+        eng.ptt_release()
+        assert _wait(lambda: any("model file missing" in e for e in errors), timeout=5)
+        assert _wait(lambda: eng.state == IDLE)
+    finally:
+        eng.shutdown()

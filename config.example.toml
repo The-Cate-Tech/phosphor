@@ -41,6 +41,7 @@ compute_type = "int8"      # CPU
 cuda_compute_type = "float16"
 language = "en"
 cpu_threads = "auto"       # auto = every physical core (Whisper runs between Strata's turns)
+preload = true             # load Whisper at startup (about 1 GB RAM) instead of on first use
 
 [tts]
 backend = "piper"          # piper (natural), espeak (retro robot), none

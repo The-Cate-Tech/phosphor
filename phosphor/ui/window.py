@@ -104,8 +104,9 @@ class MainWindow(QMainWindow):
 
         animate = bool(cfg["ui"].get("boot_animation", True))
         self.term.boot(_system_info(cfg, self.hw), animate=animate)
-        if cfg["voice"]["speak_replies"]:
-            self.engine.load_models(need_stt=False)
+        # load the voice and Whisper in the background now, so the first time you
+        # talk nothing has to wait (set stt.preload = false to load Whisper on demand)
+        self.engine.load_models(need_stt=bool(cfg["stt"].get("preload", True)))
         if cfg["voice"]["listen_on_start"]:
             self.voice_btn.setChecked(True)
         if launch:

@@ -91,6 +91,8 @@ class VoiceEngine:
         self._state = IDLE
         self._lock = threading.RLock()
         self._load_lock = threading.Lock()
+        self.stt_error: str | None = None
+        self._stt_failed = False
         self._turn = 0
         self._cancel = threading.Event()
         self._ptt_frames: list[np.ndarray] | None = None
@@ -137,17 +139,25 @@ class VoiceEngine:
                     show = self._state in (IDLE, LISTENING)
                 if show:
                     self._set_state(LOADING)
-                try:
-                    if want_stt:
-                        self.cb.info(f"Loading Whisper '{self.cfg['stt']['model']}' "
-                                     f"on {self.cfg['stt']['device']}...")
+                if want_stt:
+                    self._stt_failed = False
+                    self.cb.info(f"Loading Whisper '{self.cfg['stt']['model']}'...")
+                    try:
                         self.stt = self.registry.make_stt(self.cfg)
-                    if want_tts:
-                        self.cb.info(f"Loading voice '{self.cfg['tts']['backend']}'...")
+                        self.stt_error = None
+                        where = getattr(self.stt, "where", "")
+                        self.cb.info("Whisper ready" + (f" on {where}." if where else "."))
+                    except Exception as exc:
+                        self.stt_error = f"{type(exc).__name__}: {exc}"
+                        self._stt_failed = True
+                        self.cb.error(f"Whisper could not load: {self.stt_error}")
+                if want_tts:
+                    self.cb.info(f"Loading voice '{self.cfg['tts']['backend']}'...")
+                    try:
                         self.tts = self.registry.make_tts(self.cfg)
-                    self.cb.info("Speech models ready.")
-                except Exception as exc:
-                    self.cb.error(f"Could not load speech models: {exc}")
+                        self.cb.info("Voice ready.")
+                    except Exception as exc:
+                        self.cb.error(f"Voice could not load: {type(exc).__name__}: {exc}")
                 if self._state == LOADING:
                     self._set_state(self._rest_state())
         threading.Thread(target=run, daemon=True).start()
@@ -268,8 +278,7 @@ class VoiceEngine:
             try:
                 if kind == "audio":
                     self._set_state(TRANSCRIBING)
-                    if self.stt is None:
-                        self.cb.error("Whisper is not loaded yet; try again in a moment.")
+                    if self.stt is None and not self._wait_for_whisper(turn):
                         self._set_state(self._rest_state())
                         continue
                     text = self.stt.transcribe(payload)
@@ -283,6 +292,21 @@ class VoiceEngine:
             except Exception as exc:
                 self.cb.error(f"{type(exc).__name__}: {exc}")
                 self._set_state(self._rest_state())
+
+    def _wait_for_whisper(self, turn: int, timeout: float = 180.0) -> bool:
+        """Your words are kept while Whisper finishes loading, then transcribed."""
+        self._stt_failed = False
+        self.load_models()
+        self.cb.info("Whisper is still loading; I'll transcribe that as soon as it's ready.")
+        end = time.monotonic() + timeout
+        while self.stt is None and not self._stt_failed and time.monotonic() < end:
+            if not self._current(turn):
+                return False
+            time.sleep(0.2)
+        if self.stt is None:
+            self.cb.error(f"Whisper could not load: {self.stt_error or 'timed out'}")
+            return False
+        return self._current(turn)
 
     def _respond(self, turn: int, text: str) -> None:
         s = self.cfg["strata"]

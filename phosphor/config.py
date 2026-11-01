@@ -50,6 +50,7 @@ DEFAULTS: dict = {
         "cuda_compute_type": "float16",
         "language": "en",
         "cpu_threads": "auto",
+        "preload": True,  # load Whisper at startup instead of on first use
     },
     "tts": {
         "backend": "piper",  # piper | espeak | none
