@@ -1,0 +1,51 @@
+# Phosphor settings. Copied to ~/.config/phosphor/config.toml on install.
+# Anything you delete falls back to the built-in default.
+
+[strata]
+url = "http://127.0.0.1:8081"
+model = ""   # empty = use whatever model the server reports
+# What LAUNCH STRATA runs inside the CRT. The systemd-run part caps Strata's RAM
+# so a bad model choice gets killed instead of freezing the desktop.
+command = "systemd-run --user --scope -p MemoryMax=26G -p MemorySwapMax=0 strata launch --family qwen36 --model ud-q4_k_xl --vision off --mtp off --context 8k --port 8081"
+stop_command = "strata launch --stop"
+max_tokens = 700
+temperature = 0.7
+history_turns = 8   # how many back-and-forths the model remembers
+# system_prompt = "..."   # uncomment to change how the assistant talks
+
+[voice]
+listen_on_start = false
+speak_replies = true
+speak_thoughts = true      # read the model's reasoning aloud before the answer
+max_thought_chars = 1200   # stop reading thoughts after this much (0 = read it all)
+barge_in = false           # talk over the AI to interrupt; needs headphones
+end_silence_ms = 900       # quiet time that ends your turn. Raise it if it cuts you off
+min_speech_ms = 300        # shorter sounds (coughs, clicks) are ignored
+max_utterance_s = 30
+sensitivity = 3.0          # how much louder than the room your voice must be
+record_cmd = "auto"        # or e.g. "arecord -q -f S16_LE -r {rate} -c 1 -t raw"
+playback_cmd = "auto"      # or e.g. "aplay -q -f S16_LE -r {rate} -c 1 -t raw"
+
+[stt]
+backend = "faster-whisper"
+model = "small.en"         # tiny.en / base.en are faster, medium.en is more accurate
+device = "cpu"             # "cuda" only if the GPU has room left over (Workstation might)
+compute_type = "int8"
+language = "en"
+cpu_threads = 8
+
+[tts]
+backend = "piper"          # piper (natural), espeak (retro robot), none
+piper_voice = "~/.local/share/phosphor/voices/en_US-lessac-medium.onnx"
+piper_length_scale = 1.0   # < 1 talks faster
+thought_length_scale = 0.85
+espeak_voice = "en-us"
+espeak_speed = 165
+
+[ui]
+phosphor = "color"         # color, green or amber
+scanlines = true
+bloom = true
+boot_animation = true
+font_family = ""           # empty = system monospace
+font_size = 12
