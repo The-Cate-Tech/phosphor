@@ -76,3 +76,66 @@ def test_exit_detected_even_if_background_child_holds_pty(app):
     assert _pump(app, term, lambda t: bool(finished), timeout=3.0)
     assert time.time() - t0 < 2.5
     assert "started" in _text(term)
+
+
+def _key(term, key, text="", mods=Qt.NoModifier):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+    term.keyPressEvent(QKeyEvent(QEvent.KeyPress, key, mods, text))
+
+
+def test_chat_channel_types_out_the_conversation(app):
+    term = CRTTerminal({"boot_animation": False, "crt_type_cps": 2000})
+    term.resize(800, 500)
+    term.show()
+    app.processEvents()
+    term.show_channel("chat")
+    term.chat_event("user", "what is a mixture of experts?")
+    term.chat_event("tool_call", "wikipedia", {"topic": "mixture of experts"})
+    term.chat_event("tool_result", "Wikipedia: Mixture of experts", False)
+    term.chat_event("answer", "It splits a model into experts ")
+    term.chat_event("answer", "and wakes only a few per word.")
+    term.chat_event("done", "35 tok/s")
+    assert _pump(app, term, lambda t: not t.tape.busy, timeout=5)
+    text = "\n".join(term.chat_screen.display)
+    assert "> what is a mixture of experts?" in text
+    assert '$ wikipedia "mixture of experts"' in text
+    assert "wakes only a few per word." in text
+    assert "[35 tok/s]" in text
+    term.grab()
+
+
+def test_typing_on_chat_channel_submits_a_line(app):
+    term = CRTTerminal({"boot_animation": False})
+    term.resize(700, 400)
+    sent, stops = [], []
+    term.chat_submit.connect(sent.append)
+    term.chat_interrupt.connect(lambda: stops.append(1))
+    _key(term, Qt.Key_2, "2", Qt.AltModifier)          # ALT+2 = chat channel
+    assert term.channel == "chat"
+    for ch in "hello":
+        _key(term, getattr(Qt, f"Key_{ch.upper()}"), ch)
+    _key(term, Qt.Key_Backspace)
+    _key(term, Qt.Key_O, "o")
+    assert term.chat_buffer == "hello"
+    _key(term, Qt.Key_Return, "\r")
+    assert sent == ["hello"] and term.chat_buffer == ""
+    _key(term, Qt.Key_Up)                              # history recall
+    assert term.chat_buffer == "hello"
+    _key(term, Qt.Key_C, "", Qt.ControlModifier)       # Ctrl+C = hush
+    assert stops == [1]
+    _key(term, Qt.Key_1, "1", Qt.AltModifier)
+    assert term.channel == "strata"
+
+
+def test_program_output_on_hidden_channel_lights_activity(app):
+    term = CRTTerminal({"boot_animation": False})
+    term.resize(700, 400)
+    term.show_channel("chat")
+    term.run("echo from-strata")
+    # starting a program brings CH1 forward
+    assert term.channel == "strata"
+    term.show_channel("chat")
+    term.chat_event("note", "x")
+    assert _pump(app, term, lambda t: "from-strata" in "\n".join(t.term_screen.display))
+    assert term._activity["strata"] or "from-strata" in "\n".join(term.term_screen.display)

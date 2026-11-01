@@ -129,6 +129,8 @@ class MainWindow(QMainWindow):
         self.term = CRTTerminal(self.cfg["ui"])
         self.term.process_started.connect(self._update_buttons)
         self.term.process_finished.connect(lambda _c: self._update_buttons())
+        self.term.chat_submit.connect(self._send_text)
+        self.term.chat_interrupt.connect(lambda: self.engine.cancel())
         lcol.addWidget(self.term, 1)
         self.gauges = HardwarePanel(self.hw)
         self.sampler = HardwareSampler(self.hw, self)
@@ -283,9 +285,13 @@ class MainWindow(QMainWindow):
 
     def _send_typed(self) -> None:
         text = self.input.text().strip()
+        self.input.clear()
+        self._send_text(text)
+
+    def _send_text(self, text: str) -> None:
+        text = text.strip()
         if not text:
             return
-        self.input.clear()
         if self._server_model is None:
             self._note("Strata is offline. Press LAUNCH STRATA first.", theme.AMBER)
             return
@@ -305,11 +311,20 @@ class MainWindow(QMainWindow):
         self.engine.clear_history()
         self._note("Conversation memory cleared.", theme.DIM)
 
+    STATUS = {"loading": "loading…", "listening": "listening", "hearing": "hearing you",
+              "transcribing": "transcribing…", "thinking": "thinking…",
+              "searching": "searching…", "speaking": "speaking"}
+
     def _on_state(self, state: str) -> None:
         self.lamps.set_state(state)
+        self.term.set_chat_status(self.STATUS.get(state, ""))
 
     def eventFilter(self, obj, event) -> bool:
         et = event.type()
+        if (et == QEvent.KeyPress and event.modifiers() & Qt.AltModifier
+                and event.key() in (Qt.Key_1, Qt.Key_2)):
+            self.term.show_channel("strata" if event.key() == Qt.Key_1 else "chat")
+            return True
         if et in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_F9:
             if not event.isAutoRepeat():
                 if et == QEvent.KeyPress:
@@ -337,14 +352,20 @@ class MainWindow(QMainWindow):
         self._append(("\n" if self.log.document().characterCount() > 1 else "") + f"// {msg}\n",
                      color, italic=True)
         self._section = None
+        self.term.chat_event("note", msg, color == theme.RED)
 
     def _on_user_text(self, text: str) -> None:
         self._append(("\n" if self.log.document().characterCount() > 1 else "") + "YOU › ",
                      theme.AMBER, bold=True)
         self._append(text + "\n", "#ffd89a")
         self._section = None
+        self.term.chat_event("user", text)
+        if self.cfg["ui"].get("crt_follow", True):
+            self.term.show_channel("chat")
 
     def _write(self, kind: str, text: str) -> None:
+        if kind == "answer" or self.cfg["ui"].get("crt_thoughts", True):
+            self.term.chat_event(kind, text)
         if self._section != kind:
             if kind == "thought":
                 self._append("THINK › ", theme.DIM, bold=True)
@@ -365,15 +386,18 @@ class MainWindow(QMainWindow):
         self._append("WEB › ", "#7fd8ff", bold=True)
         self._append(f"{name}: {detail}\n", "#9fdcf5")
         self._section = None
+        self.term.chat_event("tool_call", name, args if isinstance(args, dict) else {"": args})
 
     def _on_tool_result(self, name: str, result: str) -> None:
         first = next((ln.strip() for ln in result.splitlines() if ln.strip()), "")
         n = sum(1 for ln in result.splitlines() if ln.startswith("["))
         if result.startswith("Error"):
             self._append(f"   ↳ {first}\n", theme.RED, italic=True)
+            self.term.chat_event("tool_result", first, True)
         else:
             summary = f"{n} result{'s' if n != 1 else ''} · {first}" if n else first
             self._append(f"   ↳ {summary[:110]}\n", theme.DIM, italic=True)
+            self.term.chat_event("tool_result", summary[:160], False)
         self._section = None
 
     def _on_turn_done(self, stats: dict) -> None:
@@ -388,6 +412,7 @@ class MainWindow(QMainWindow):
             self.stats_label.setText("LAST: " + " · ".join(parts))
         else:
             self._append("\n", theme.DIM)
+        self.term.chat_event("done", " · ".join(parts))
 
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:

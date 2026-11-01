@@ -27,6 +27,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 from . import theme
+from .chattape import ChatTape
 
 # ------------------------------------------------------------------ process
 
@@ -251,12 +252,21 @@ BOOT_TEXT = [
     "Press \x1b[1m[LAUNCH STRATA]\x1b[0m to bring the model online,",
     "or \x1b[1m[SHELL]\x1b[0m for a command line.",
     "",
+    "\x1b[2mCH1 = this screen.  CH2 = chat terminal (ALT+2, or click CH2 below).\x1b[0m",
+    "",
 ]
 
 
 class CRTTerminal(QWidget):
+    """Two channels on one CRT: CH1 runs a real program (Strata's monitor or a
+    shell) in a pty; CH2 is the conversation as a terminal session, with a prompt
+    you can type into."""
+
     process_started = Signal()
     process_finished = Signal(int)
+    chat_submit = Signal(str)
+    chat_interrupt = Signal()
+    channel_changed = Signal(str)
 
     BEZEL = 22
     PAD = 12
@@ -284,8 +294,20 @@ class CRTTerminal(QWidget):
         self.proc = PtyProcess(self)
         self.proc.output.connect(self._on_output)
         self.proc.finished.connect(self._on_finished)
-        self.screen = _ReplyScreen(self.cols, self.rows, self.proc.write)
-        self.stream = pyte.ByteStream(self.screen)
+        self.term_screen = _ReplyScreen(self.cols, self.rows, self.proc.write)
+        self.stream = pyte.ByteStream(self.term_screen)
+        self.chat_screen = pyte.Screen(self.cols, self.rows - 1)
+        self.chat_stream = pyte.Stream(self.chat_screen)
+        self.tape = ChatTape(self.cols, thought_cap=int(ui_cfg.get("crt_thoughts_max", 600)),
+                             cps=int(ui_cfg.get("crt_type_cps", 160)))
+        self.channel = "strata"
+        self.chat_buffer = ""
+        self.chat_status = ""
+        self._chat_history: list[str] = []
+        self._hist_pos = 0
+        self._activity = {"strata": False, "chat": False}
+        self._type_timer = QTimer(self, interval=16, timeout=self._type_tick)
+        self._last_tick = 0.0
 
         self._frame: QImage | None = None
         self._dirty = True
@@ -298,6 +320,48 @@ class CRTTerminal(QWidget):
         self._scan = self._scanline_pixmap()
         self.mode = ui_cfg.get("phosphor", "color")
 
+    # ---------------------------------------------------------------- channels
+    @property
+    def screen(self):
+        return self.chat_screen if self.channel == "chat" else self.term_screen
+
+    def show_channel(self, name: str) -> None:
+        if name not in ("strata", "chat") or name == self.channel:
+            return
+        self.channel = name
+        self._activity[name] = False
+        self.channel_changed.emit(name)
+        self._refresh()
+
+    def chat_event(self, kind: str, *args) -> None:
+        self.tape.add(kind, *args)
+        if kind == "done":
+            self.tape.flush()
+        if self.channel != "chat":
+            self._activity["chat"] = True
+        if not self._type_timer.isActive():
+            import time
+            self._last_tick = time.monotonic()
+            self._type_timer.start()
+
+    def set_chat_status(self, text: str) -> None:
+        self.chat_status = text
+        if self.channel == "chat":
+            self._refresh()
+
+    def _type_tick(self) -> None:
+        import time
+        now = time.monotonic()
+        dt, self._last_tick = now - self._last_tick, now
+        text = self.tape.take(dt)
+        if text:
+            self.chat_stream.feed(text)
+            if self.channel == "chat":
+                self._dirty = True
+                self.update()
+        if not self.tape.busy:
+            self._type_timer.stop()
+
     # ---------------------------------------------------------------- process
     @property
     def running(self) -> bool:
@@ -307,7 +371,8 @@ class CRTTerminal(QWidget):
         if self.proc.running:
             return
         self._boot_timer.stop()
-        self.screen.reset()
+        self.term_screen.reset()
+        self.show_channel("strata")
         self.proc.start(command, self.cols, self.rows)
         self.process_started.emit()
         self._refresh()
@@ -320,6 +385,9 @@ class CRTTerminal(QWidget):
 
     def _on_output(self, data: bytes) -> None:
         self.stream.feed(data)
+        if self.channel != "strata":
+            self._activity["strata"] = True
+            return
         self._dirty = True
         if not self._repaint.isActive():
             self._repaint.start()
@@ -360,8 +428,12 @@ class CRTTerminal(QWidget):
         rows = max(5, int(r.height() // self.ch))
         if (cols, rows) != (self.cols, self.rows):
             self.cols, self.rows = cols, rows
-            self.screen.resize(rows, cols)
+            self.term_screen.resize(rows, cols)
             self.proc.resize(cols, rows)
+            # CH2: one row is the prompt; lay the conversation out again at the new width
+            self.chat_screen.resize(rows - 1, cols)
+            self.chat_screen.reset()
+            self.chat_stream.feed("".join(t for _, t in self.tape.relayout(cols)))
         self._frame = None
         self._dirty = True
         super().resizeEvent(event)
@@ -371,16 +443,66 @@ class CRTTerminal(QWidget):
         if event.key() == Qt.Key_F9:  # reserved for push-to-talk
             event.ignore()
             return
+        if event.modifiers() & Qt.AltModifier and event.key() in (Qt.Key_1, Qt.Key_2):
+            self.show_channel("strata" if event.key() == Qt.Key_1 else "chat")
+            return
+        if self.channel == "chat":
+            self._chat_key(event)
+            return
         data = key_to_bytes(event.key(), event.text(), event.modifiers())
         if data and self.proc.running:
             self.proc.write(data)
         else:
             super().keyPressEvent(event)
 
+    def _chat_key(self, event) -> None:
+        key, mods, text = event.key(), event.modifiers(), event.text()
+        ctrl = bool(mods & Qt.ControlModifier)
+        if key in (Qt.Key_Return, Qt.Key_Enter):
+            line = self.chat_buffer.strip()
+            self.chat_buffer = ""
+            if line:
+                self._chat_history.append(line)
+                self._hist_pos = len(self._chat_history)
+                self.chat_submit.emit(line)
+        elif key == Qt.Key_Backspace:
+            self.chat_buffer = self.chat_buffer[:-1]
+        elif key == Qt.Key_Escape or (ctrl and key == Qt.Key_U):
+            self.chat_buffer = ""
+        elif ctrl and key == Qt.Key_C:
+            self.chat_buffer = ""
+            self.chat_interrupt.emit()
+        elif ctrl and key == Qt.Key_V:
+            from PySide6.QtWidgets import QApplication
+            clip = QApplication.clipboard().text().replace("\n", " ")
+            self.chat_buffer += clip
+        elif key == Qt.Key_Up and self._chat_history:
+            self._hist_pos = max(0, self._hist_pos - 1)
+            self.chat_buffer = self._chat_history[self._hist_pos]
+        elif key == Qt.Key_Down and self._chat_history:
+            self._hist_pos = min(len(self._chat_history), self._hist_pos + 1)
+            self.chat_buffer = (self._chat_history[self._hist_pos]
+                                if self._hist_pos < len(self._chat_history) else "")
+        elif text and text.isprintable() and not ctrl:
+            self.chat_buffer += text
+        else:
+            return
+        self._cursor_on = True
+        self._refresh()
+
     def focusNextPrevChild(self, nxt: bool) -> bool:
         return False  # Tab belongs to the terminal program
 
+    def _channel_buttons(self) -> list[tuple[str, str, QRectF]]:
+        h = self.height()
+        return [("strata", "CH1 STRATA", QRectF(40, h - 27, 92, 18)),
+                ("chat", "CH2 CHAT", QRectF(138, h - 27, 82, 18))]
+
     def mousePressEvent(self, event) -> None:
+        for name, _label, rect in self._channel_buttons():
+            if rect.contains(event.position()):
+                self.show_channel(name)
+                break
         self.setFocus()
         super().mousePressEvent(event)
 
@@ -471,14 +593,43 @@ class CRTTerminal(QWidget):
                         for i, glyph in enumerate(run):
                             p.drawText(QPointF(left + i * cw, top + asc), glyph)
                 x = end
-        cur = self.screen.cursor
-        if (self._cursor_on and not cur.hidden and self.hasFocus()
-                and cur.y < self.screen.lines and cur.x < self.screen.columns):
-            col = self._qcolor("default", theme.DEFAULT_FG)
-            col.setAlpha(190)
-            p.fillRect(QRectF(cur.x * cw, cur.y * ch, cw, ch), col)
+        if self.channel == "strata":
+            cur = self.screen.cursor
+            if (self._cursor_on and not cur.hidden and self.hasFocus()
+                    and cur.y < self.screen.lines and cur.x < self.screen.columns):
+                col = self._qcolor("default", theme.DEFAULT_FG)
+                col.setAlpha(190)
+                p.fillRect(QRectF(cur.x * cw, cur.y * ch, cw, ch), col)
+        else:
+            self._draw_prompt(p)
         p.end()
         return img
+
+    def _draw_prompt(self, p: QPainter) -> None:
+        """CH2's bottom row: a command line you can type into, plus what the AI is doing."""
+        cw, ch, asc = self.cw, self.ch, self.ascent
+        y = (self.rows - 1) * ch
+        rule = self._qcolor("brightblack", theme.DEFAULT_FG)
+        rule.setAlpha(120)
+        p.fillRect(QRectF(0, y, self.cols * cw, 1), rule)
+        status = self.chat_status.upper()
+        room = self.cols - 3 - (len(status) + 2 if status else 0)
+        shown = self.chat_buffer[-room:] if room > 0 else ""
+        amber = self._qcolor("brightbrown", theme.DEFAULT_FG)
+        p.setFont(self.bold_font)
+        p.setPen(amber)
+        p.drawText(QPointF(0, y + asc), ">")
+        p.setFont(self.font_)
+        p.setPen(self._qcolor("ffd89a", theme.DEFAULT_FG))
+        p.drawText(QPointF(2 * cw, y + asc), shown)
+        if self._cursor_on and self.hasFocus():
+            cur = self._qcolor("brightbrown", theme.DEFAULT_FG)
+            cur.setAlpha(200)
+            p.fillRect(QRectF((2 + len(shown)) * cw, y + 1, cw, ch - 1), cur)
+        if status:
+            dim = self._qcolor("brightblack", theme.DEFAULT_FG)
+            p.setPen(dim)
+            p.drawText(QPointF((self.cols - len(status)) * cw, y + asc), status)
 
     def _draw_box(self, p: QPainter, char: str, left: float, top: float, color: QColor) -> None:
         cw, ch = self.cw, self.ch
@@ -573,6 +724,24 @@ class CRTTerminal(QWidget):
         badge.setLetterSpacing(QFont.AbsoluteSpacing, 3)
         p.setFont(badge)
         p.drawText(QRectF(0, h - 26, w, 20), Qt.AlignCenter, "P H O S P H O R")
+        small = QFont(self.font_)
+        small.setPointSize(7)
+        small.setBold(True)
+        p.setFont(small)
+        blink = self._cursor_on
+        for name, label, rect in self._channel_buttons():
+            active = name == self.channel
+            p.setPen(QPen(QColor("#0b0a08"), 1.2))
+            p.setBrush(QColor("#1b1915") if active else QColor("#2e2a23"))
+            p.drawRoundedRect(rect, 4, 4)
+            led = QColor(theme.GREEN if active else
+                         theme.AMBER if (self._activity[name] and blink) else "#3a352b")
+            p.setPen(Qt.NoPen)
+            p.setBrush(led)
+            p.drawEllipse(QPointF(rect.left() + 9, rect.center().y()), 3, 3)
+            p.setPen(QColor(theme.GREEN if active else "#8c8068"))
+            p.drawText(rect.adjusted(16, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft, label)
+
         lamp = QColor(theme.GREEN if self.proc.running else
                       (theme.AMBER if self._boot_timer.isActive() else "#3a2a20"))
         if self.hasFocus() and self.proc.running:

@@ -2,7 +2,9 @@
 
 A retro voice front-end for the [Strata](https://github.com/Niko1221/Strata) local LLM engine. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a free offline voice reads the answer to you while a green soundwave moves with it.
 
-![Phosphor running Strata's monitor](docs/screenshot.png)
+| CH1: Strata's monitor | CH2: the conversation as a terminal session |
+|---|---|
+| ![CH1](docs/screenshot.png) | ![CH2](docs/screenshot-chat.png) |
 
 ## Install
 
@@ -52,6 +54,33 @@ If you never edited `config.toml`, it's replaced with the new one and the old fi
 Gauges show load, VRAM, temperature and power for every NVIDIA card. On laptops, power often reads N/A from the driver.
 
 Strata itself needs NVIDIA driver 580+ for its CUDA 13 build. `--check` warns if the driver is older.
+
+## The two CRT channels
+
+The monitor has two channels. Switch with the **CH1 / CH2** buttons on the bezel or **Alt+1 / Alt+2**. A blinking amber light on the bezel means the hidden channel has something new.
+
+- **CH1 STRATA** is a real terminal running Strata's monitor, or a bash prompt from **$ SHELL**. Click it and type; your keys go straight to the program.
+- **CH2 CHAT** is the conversation laid out like a terminal session:
+
+```
+> what does laudato si say about creation?        what you said
+  · the user wants a summary…                     the model thinking (dim)
+$ vatican_documents "laudato si creation"         a lookup, written as a shell command
+  ↳ 5 results · Laudato si' (24 May 2015)         what came back
+Laudato si is Pope Francis's 2015 encyclical…     the answer, typed out teletype-style
+  [35.5 tok/s · first word 3.0s]
+```
+
+The bottom line of CH2 is a **command line**. Type a question and press Enter, the same as the text box. It also supports:
+
+- **Up / Down** to recall earlier questions
+- **Esc** to clear the line
+- **Ctrl+V** to paste
+- **Ctrl+C** to hush the current answer
+
+The right end of that line shows what the AI is doing (thinking…, searching…, speaking).
+
+When you ask something, the CRT jumps to CH2 on its own (`ui.crt_follow`). Press Alt+1 to watch Strata's tok/s while it answers. The teletype speeds up when the model gets ahead of it, so it never lags behind the voice.
 
 ## Using it
 
@@ -138,14 +167,14 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, 74 tests, plus offscreen screenshots):
+Tested in a Linux sandbox (`python -m pytest`, 83 tests, plus offscreen screenshots):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
 - the full loop: tool call → lookup → result back to the model → spoken answer, with thoughts never spoken and history kept to plain Q&A
 - the web tools against mock DuckDuckGo (both page layouts), Wikipedia and vatican.va pages. That covers Windows-1252 encoding, English-only filtering, passage picking, captcha/refusal handling, and blocking of local addresses and redirects.
 - hardware parsing for the Ryzen 9 9900X, Ryzen 9 5900X, Ryzen 7 7735HS, RTX 4060 (laptop and desktop) and RTX 4070 Ti Super + 4060. Covers the per-machine Strata command and where Whisper goes.
-- the CRT terminal, the voice display timing, the audio plumbing (with stand-in commands), and the installer in throwaway home folders (fresh install, plus upgrades over untouched and edited 0.1 configs)
+- the CRT terminal and both channels (word-wrapping that never splits a streamed word, the teletype pacing, the CH2 prompt and its keys, re-layout on resize), the voice display timing, the audio plumbing (with stand-in commands), and the installer in throwaway home folders (fresh install, plus upgrades over untouched and edited 0.1 configs)
 
 **Not tested**, because the sandbox has no sound hardware, GPU or real web access:
 

@@ -79,3 +79,9 @@ boot_animation = true
 font_family = ""           # empty = system monospace
 font_size = 12
 show_hardware = true       # CPU / RAM / GPU gauges under the screen
+# The CRT has two channels: CH1 runs Strata's monitor (or a shell), CH2 is the
+# conversation as a terminal session you can type into. ALT+1 / ALT+2 switch.
+crt_follow = true          # jump to CH2 when you ask something
+crt_thoughts = true        # show the model's thinking, dimmed, on CH2
+crt_thoughts_max = 600     # how much thinking to show per answer
+crt_type_cps = 160         # teletype speed (it speeds up to keep pace with the model)

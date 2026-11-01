@@ -33,6 +33,8 @@ cfg["strata"]["command"] = f"{sys.executable} {Path(__file__).parent / 'fake_mon
 cfg["tts"]["backend"] = "none"
 cfg["ui"]["boot_animation"] = False
 cfg["ui"]["phosphor"] = mode
+cfg["stt"]["preload"] = False  # no Hugging Face access in the test box
+cfg["ui"]["crt_follow"] = not (len(sys.argv) > 4 and sys.argv[4] == "ch1")
 
 hw = hardware.Hardware(
     cpu_model="AMD Ryzen 7 7735HS with Radeon Graphics", physical_cores=8, threads=16,
@@ -86,11 +88,19 @@ def wiggle():
 
 
 QTimer.singleShot(400, win._launch)
-QTimer.singleShot(1200, lambda: (win.input.setText(
+QTimer.singleShot(2000, lambda: (win.input.setText(
     "what does Laudato Si say about creation?" if style == "tool"
     else "what is a mixture of experts model?"),
                                  win._send_typed()))
-QTimer.singleShot(3200, wiggle)
+QTimer.singleShot(4200, wiggle)
+
+
+def type_prompt():
+    # crt_chat_shot: leave a half-typed question at the CH2 prompt for the picture
+    win.term.chat_buffer = "and what did he say about work?"
+
+
+QTimer.singleShot(4300, type_prompt)
 
 
 def shoot():
@@ -104,6 +114,6 @@ def shoot():
     app.quit()
 
 
-QTimer.singleShot(4000, shoot)
+QTimer.singleShot(5200, shoot)
 app.exec()
 srv.shutdown()

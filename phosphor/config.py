@@ -80,6 +80,10 @@ DEFAULTS: dict = {
         "font_family": "",
         "font_size": 12,
         "show_hardware": True,
+        "crt_follow": True,  # switch the CRT to the chat channel when you ask something
+        "crt_thoughts": True,  # show the model's thinking (dim) on the chat channel
+        "crt_thoughts_max": 600,  # characters of thinking per answer on the CRT
+        "crt_type_cps": 160,  # teletype speed, characters per second (speeds up to keep up)
     },
 }
 
