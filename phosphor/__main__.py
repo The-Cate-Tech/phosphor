@@ -61,6 +61,21 @@ def check(cfg: dict) -> int:
          f"online: {model}" if model is not None else f"offline at {cfg['strata']['url']} "
          "(fine: launch it from the app)")
 
+    from . import models
+    lms = models.lms_bin()
+    line(True if lms else None, "lms command (LM Studio)", lms or
+         "not found: the MODEL picker can still list your models, but you'll start "
+         "LM Studio's server and load models in LM Studio yourself")
+    found = models.discover_lmstudio()
+    starred = sum(p.uncensored_looking for p in found)
+    line(True if found else None, "LM Studio models", f"{len(found)} chat models found"
+         + (f", {starred} with uncensored-looking names" if starred else "")
+         if found else "none found in ~/.lmstudio/models")
+    lm_up = models.server_ids(models.LMSTUDIO_URL)
+    line(True if lm_up is not None else None, "LM Studio server",
+         f"online, {len(lm_up)} model(s) listed" if lm_up is not None
+         else "offline (fine: the MODEL window starts it when lms is installed)")
+
     hw = hardware.detect()
     print("\nThis machine")
     line(hw.avx2, "cpu", f"{hw.cpu_short}, {hw.physical_cores} cores / {hw.threads} threads, "

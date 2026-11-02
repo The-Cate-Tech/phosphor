@@ -66,6 +66,18 @@ QTextBrowser {{
     background: #060a07; border: 1px solid {PANEL_EDGE}; border-radius: 3px;
     padding: 6px; color: {GREEN};
 }}
+QDialog {{ background: {PANEL_BG}; }}
+QListWidget {{
+    background: #060a07; border: 1px solid {PANEL_EDGE}; border-radius: 3px;
+    color: {LABEL}; padding: 4px; outline: 0;
+}}
+QListWidget::item {{ padding: 4px 6px; }}
+QListWidget::item:selected {{ background: #1d3a2a; color: {GREEN}; }}
+QComboBox, QDoubleSpinBox {{
+    background: #070b08; color: {GREEN}; border: 1px solid {PANEL_EDGE};
+    border-radius: 3px; padding: 4px 6px;
+}}
+QComboBox QAbstractItemView {{ background: #070b08; color: {GREEN}; }}
 QScrollBar:vertical {{ background: #0c0b09; width: 10px; }}
 QScrollBar::handle:vertical {{ background: {PANEL_EDGE}; border-radius: 4px; min-height: 20px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}

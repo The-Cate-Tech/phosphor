@@ -85,3 +85,21 @@ crt_follow = true          # jump to CH2 when you ask something
 crt_thoughts = true        # show the model's thinking, dimmed, on CH2
 crt_thoughts_max = 600     # how much thinking to show per answer
 crt_type_cps = 160         # teletype speed (it speeds up to keep pace with the model)
+
+# ---------------------------------------------------------------- other models
+# The MODEL button lists Strata, every chat model in your LM Studio library and the
+# profiles below. Profiles saved from that window live in ~/.local/share/phosphor/models.json.
+# Anything that speaks the OpenAI chat API works: LM Studio (port 1234), llama.cpp's
+# llama-server, Ollama (port 11434). Uncomment and edit to add your own:
+#
+# [[profiles]]
+# name = "storyteller"
+# url = "http://127.0.0.1:1234"
+# model = "dolphin3.0-llama3.1-8b"   # the id the server lists at /v1/models
+# temperature = 1.0
+# top_p = 0.95
+# max_tokens = 600
+# tools = false                      # web search; small models often fumble it
+# reasoning = false                  # true for thinking models such as Qwen3
+# system_prompt = "You are a blunt, foul-mouthed storyteller speaking out loud."
+# extra = { min_p = 0.05, repeat_penalty = 1.1 }

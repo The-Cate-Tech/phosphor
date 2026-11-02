@@ -26,6 +26,8 @@ class StrataClient:
         self.base = url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self.send_reasoning = True  # Strata and Qwen-style servers; off for plain models
+        self.extra: dict = {}  # more request fields from the profile, e.g. top_p
 
     def list_models(self, timeout: float = 2.0) -> list[str]:
         with urllib.request.urlopen(f"{self.base}/v1/models", timeout=timeout) as r:
@@ -58,9 +60,10 @@ class StrataClient:
         model = self.model or self.ping() or "local"
         payload = {"model": model, "messages": messages, "stream": True,
                    "max_tokens": max_tokens, "temperature": temperature}
+        payload.update(self.extra)
         if tools:
             payload["tools"] = tools
-        if reasoning_effort:
+        if reasoning_effort and self.send_reasoning:
             payload["reasoning_effort"] = reasoning_effort
             if reasoning_effort == "none":
                 # Strata documents both switches; send both so thinking is really off
@@ -85,7 +88,7 @@ class StrataClient:
             detail = exc.read().decode("utf-8", "replace")[:300]
             if tools and exc.code in (400, 422, 501):
                 raise ToolsUnsupported(detail) from exc
-            raise RuntimeError(f"Strata answered HTTP {exc.code}: {detail}") from exc
+            raise RuntimeError(f"The model server answered HTTP {exc.code}: {detail}") from exc
         with resp:
             for raw in resp:
                 if cancel is not None and cancel.is_set():

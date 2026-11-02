@@ -94,6 +94,8 @@ class VoiceEngine:
         self.barge_in = bool(v["barge_in"])
         self.max_thought_chars = int(v["max_thought_chars"])
         self.reasoning_effort = s.get("reasoning_effort") or None
+        self.settings = dict(s)  # [strata] plus whatever the active profile overrides
+        self.profile = None
         t = cfg.get("tools", {})
         self.tools_enabled = bool(t.get("enabled", True))
         self.max_tool_rounds = int(t.get("max_rounds", 3))
@@ -284,6 +286,31 @@ class VoiceEngine:
         self.endpointer.reset()
         self._set_state(self._rest_state())
 
+    def apply_profile(self, profile, model_id: str | None = None) -> None:
+        """Switch to another model: server, personality, sampling and tools.
+
+        The old conversation is dropped so the new model does not inherit another
+        model's replies, and any reply in progress is stopped.
+        """
+        self.cancel()
+        base = self.cfg["strata"]
+        self.profile = profile
+        self.settings = {
+            **base,
+            "system_prompt": profile.system_prompt or base["system_prompt"],
+            "temperature": profile.temperature,
+            "max_tokens": profile.max_tokens,
+        }
+        self.client = StrataClient(profile.url, model_id if model_id is not None
+                                   else profile.model)
+        self.client.send_reasoning = bool(profile.reasoning)
+        self.client.extra = profile.request_extra()
+        self.reasoning_effort = (base.get("reasoning_effort") or None) if profile.reasoning \
+            else None
+        self.tools_enabled = bool(profile.tools)
+        self._tools_supported = True
+        self.clear_history()
+
     def clear_history(self) -> None:
         self.history.clear()
         self._last_tools, self._last_tools_answer = [], None
@@ -331,7 +358,7 @@ class VoiceEngine:
         return self._current(turn)
 
     def _messages(self, system: str) -> list[dict]:
-        keep = int(self.cfg["strata"].get("history_turns", 8)) * 2
+        keep = int(self.settings.get("history_turns", 8)) * 2
         hist = self.history[-keep:]
         out = [{"role": "system", "content": system}]
         for msg in hist:
@@ -341,7 +368,7 @@ class VoiceEngine:
         return out
 
     def _respond(self, turn: int, text: str) -> None:
-        s = self.cfg["strata"]
+        s = self.settings
         self.history.append({"role": "user", "content": text})
         use_tools = self.tools_enabled and self._tools_supported and bool(self.toolbox.tools)
         base = s["system_prompt"] + VOICE_PROMPT + date_prompt()
@@ -355,7 +382,8 @@ class VoiceEngine:
         thought_cut = False
         answer_parts: list[str] = []
         stats: dict = {}
-        effort = self.reasoning_effort or "high"
+        thinks = self.profile is None or self.profile.reasoning
+        effort = (self.reasoning_effort or "high") if thinks else "none"
         retried = False
 
         round_no = 0
@@ -402,7 +430,7 @@ class VoiceEngine:
             except ToolsUnsupported as exc:
                 self._tools_supported = False
                 use_tools = False
-                self.cb.info(f"Strata refused the web tools, continuing without them ({exc}).")
+                self.cb.info(f"The model server refused the web tools, continuing without them ({exc}).")
                 messages[0] = {"role": "system", "content": base}
                 continue
             if not self._current(turn):

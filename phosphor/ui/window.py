@@ -12,12 +12,13 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, hardware
+from .. import __version__, hardware, models
 from ..config import DATA_DIR, strata_command
 from ..engine import Callbacks, VoiceEngine
 from ..llm import StrataClient
 from . import theme
 from .gauges import HardwarePanel, HardwareSampler
+from .picker import ModelPicker
 from .scope import Lamps, Oscilloscope, VoiceWave
 from .terminal import CRTTerminal
 
@@ -40,6 +41,7 @@ class Bridge(QObject):
     tool_call = Signal(str, object)
     tool_result = Signal(str, str)
     speech_frame = Signal(object)
+    model_ready = Signal(object, object)  # profile, model id (None = could not start)
 
 
 def _system_info(cfg: dict, hw: hardware.Hardware) -> dict:
@@ -91,6 +93,9 @@ class MainWindow(QMainWindow):
         b.tool_call.connect(self._on_tool_call)
         b.tool_result.connect(self._on_tool_result)
         b.speech_frame.connect(self.voice_wave.push)
+        b.model_ready.connect(self._on_model_ready)
+        self._pending_note = None
+        self._restore_model()
 
         for err in registry.errors:
             self._note(f"plugin error: {err}", theme.RED)
@@ -104,6 +109,8 @@ class MainWindow(QMainWindow):
 
         animate = bool(cfg["ui"].get("boot_animation", True))
         self.term.boot(_system_info(cfg, self.hw), animate=animate)
+        if self._pending_note:
+            QTimer.singleShot(200, lambda: self._note(self._pending_note, theme.DIM))
         # load the voice and Whisper in the background now, so the first time you
         # talk nothing has to wait (set stt.preload = false to load Whisper on demand)
         self.engine.load_models(need_stt=bool(cfg["stt"].get("preload", True)))
@@ -191,7 +198,6 @@ class MainWindow(QMainWindow):
         self.effort_btn.setToolTip("How long the model thinks before answering "
                                    "(Strata's reasoning effort). Click to change.")
         self.effort_btn.clicked.connect(self._cycle_effort)
-        self._show_effort()
         grid.addWidget(self.launch_btn, 0, 0)
         grid.addWidget(self.shell_btn, 0, 1)
         grid.addWidget(self.stop_btn, 0, 2)
@@ -200,6 +206,11 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.hush_btn, 2, 0)
         grid.addWidget(self.effort_btn, 2, 1)
         grid.addWidget(self.forget_btn, 2, 2)
+        self.model_btn = QPushButton()
+        self.model_btn.setToolTip("Choose another model: Strata, or anything in your "
+                                  "LM Studio library (uncensored ones included).")
+        self.model_btn.clicked.connect(self._pick_model)
+        grid.addWidget(self.model_btn, 3, 0, 1, 3)
         col.addLayout(grid)
 
         checks = QHBoxLayout()
@@ -228,6 +239,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.server_label, 1)
         self.statusBar().addPermanentWidget(self.stats_label)
         self._update_buttons()
+        self._show_model()
 
     # ---------------------------------------------------------------- strata
     def _launch(self) -> None:
@@ -266,7 +278,9 @@ class MainWindow(QMainWindow):
             self.server_label.setText(f"SERVER: offline  ({self.cfg['strata']['url']})")
             self.server_label.setStyleSheet(f"color: {theme.DIM};")
         else:
-            self.server_label.setText(f"SERVER: ONLINE  {model}")
+            prof = self.engine.profile
+            shown = prof.name if prof is not None and prof.source != "builtin" else model
+            self.server_label.setText(f"SERVER: ONLINE  {shown}")
             self.server_label.setStyleSheet(f"color: {theme.GREEN};")
 
     # ---------------------------------------------------------------- voice
@@ -293,11 +307,22 @@ class MainWindow(QMainWindow):
         if not text:
             return
         if self._server_model is None:
-            self._note("Strata is offline. Press LAUNCH STRATA first.", theme.AMBER)
+            prof = self.engine.profile
+            if prof is None or prof.source == "builtin":
+                self._note("Strata is offline. Press LAUNCH STRATA first.", theme.AMBER)
+            else:
+                self._note(f"{prof.name} is not answering at {prof.url}. Press MODEL and pick it "
+                           "again to start it.", theme.AMBER)
             return
         self.engine.send_text(text)
 
     def _show_effort(self) -> None:
+        prof = self.engine.profile
+        if prof is not None and not prof.reasoning:
+            self.effort_btn.setText("◐ THINK: n/a")
+            self.effort_btn.setEnabled(False)
+            return
+        self.effort_btn.setEnabled(True)
         effort = self.engine.reasoning_effort or "high"
         self.effort_btn.setText(f"◐ THINK: {effort.upper()}")
 
@@ -306,6 +331,69 @@ class MainWindow(QMainWindow):
         nxt = EFFORTS[(EFFORTS.index(cur) + 1) % len(EFFORTS)] if cur in EFFORTS else "low"
         self.engine.reasoning_effort = nxt
         self._show_effort()
+
+    # ---------------------------------------------------------------- model picker
+    def _show_model(self) -> None:
+        prof = self.engine.profile
+        name = prof.name if prof is not None else "Strata"
+        if len(name) > 34:
+            name = name[:33] + "…"
+        self.model_btn.setText(f"⌬ MODEL: {name}")
+        self._show_effort()
+
+    def _restore_model(self) -> None:
+        """Come back with the model you used last (nothing is started or loaded yet)."""
+        p = models.active_profile(self.cfg)
+        if p is not None:
+            self._apply_profile(p, p.model)
+            self._pending_note = f"Model: {p.name} (press MODEL and pick it to start it)."
+
+    def _pick_model(self) -> None:
+        dlg = ModelPicker(self.cfg, self.engine.profile or models.builtin_profile(self.cfg), self)
+        if dlg.exec() != ModelPicker.Accepted or dlg.chosen is None:
+            return
+        self._switch_model(dlg.chosen, dlg.stop_strata)
+
+    def _switch_model(self, profile, stop_strata: bool) -> None:
+        self.model_btn.setEnabled(False)
+        self._note(f"Switching to {profile.name}...", theme.DIM)
+        say = self.bridge.info.emit
+
+        def run():
+            try:
+                if stop_strata and profile.source != "builtin":
+                    cmd = self.cfg["strata"].get("stop_command")
+                    if cmd and models.server_ids(self.cfg["strata"]["url"]) is not None:
+                        say("Stopping Strata to free GPU memory...")
+                        subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=30)
+                model_id = models.prepare(profile, say)
+            except Exception as exc:  # a failed switch must leave the old model working
+                self.bridge.error.emit(f"could not switch model: {exc}")
+                model_id = None
+            self.bridge.model_ready.emit(profile, model_id)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_model_ready(self, profile, model_id) -> None:
+        self.model_btn.setEnabled(True)
+        if model_id is None:
+            self._note(f"{profile.name} is not available; staying on "
+                       f"{(self.engine.profile.name if self.engine.profile else 'Strata')}.",
+                       theme.AMBER)
+            return
+        self._apply_profile(profile, model_id)
+        models.set_active(profile)
+        web = "web search on" if profile.tools else "web search off"
+        self._note(f"Now talking to {profile.name} ({web}, temperature "
+                   f"{profile.temperature:g}). Conversation memory was cleared.", theme.GREEN)
+        self._poll_server()
+
+    def _apply_profile(self, profile, model_id) -> None:
+        self.engine.apply_profile(profile, model_id)
+        self.client = self.engine.client
+        self.web_chk.blockSignals(True)
+        self.web_chk.setChecked(bool(profile.tools))
+        self.web_chk.blockSignals(False)
+        self._show_model()
 
     def _forget(self) -> None:
         self.engine.clear_history()

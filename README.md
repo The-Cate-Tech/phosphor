@@ -94,6 +94,7 @@ When you ask something, the CRT jumps to CH2 on its own (`ui.crt_follow`). Press
 | **✕ HUSH** | Cuts off the answer, including generation, lookups and speech |
 | **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
 | **⟲ FORGET** | Clears conversation memory |
+| **⌬ MODEL** | Switch models: Strata, anything in your LM Studio library, or your own profiles (see below) |
 | SPEAK / WEB / BARGE-IN | Voice output, web lookups, interrupting by talking |
 
 The lamps follow each turn: LISTEN → HEAR → STT → THINK → WEB → SPEAK. **MIC** is your microphone and **VOICE** is the model's voice as it speaks.
@@ -103,6 +104,33 @@ Only the **answer** is spoken. The model's reasoning shows in grey in the transc
 Thinking gets its own token budget on top of the answer's (`max_tokens`). Qwen can still think until the budget runs out, and before 0.2.2 that meant no answer at all. Now Phosphor notices, says so in the transcript, and asks again with thinking off, so you always get an answer.
 
 Each request includes today's date. Without it, the model assumed it was still 2024 and insisted Pope Leo XIV didn't exist. Phosphor also keeps the findings from your most recent lookup, so "read me what you found" works on the next turn.
+
+## Other models (LM Studio and friends)
+
+Strata runs one model family. **⌬ MODEL** opens a list with:
+
+- **[STRATA]**: the default, set up by `[strata]` in config.toml
+- **[LM STUDIO]**: every chat model in your LM Studio library. Phosphor asks LM Studio's `lms` command, or scans `~/.lmstudio/models` (and a moved downloads folder) for `.gguf` files if `lms` isn't installed. Vision projectors, embedding models and extra file shards are skipped. **★** marks names that look uncensored (abliterated, Dolphin, Josiefied, Lexi, uncensored…). That is only a guess from the file name.
+- **[SAVED]** and **[CONFIG]**: your own profiles
+
+For each model you pick a **personality** (*assistant* is short and factual; *creative* runs looser at temperature 1.0 and is told that strong language and insults are fine when you ask for them), a temperature, and whether it may search the web. **★ SAVE PROFILE** keeps those settings for that model.
+
+When you pick an LM Studio model, Phosphor:
+
+1. stops Strata first if it's running, so the GPU memory is free (you can untick that)
+2. starts LM Studio's server (`lms server start`) if it isn't up
+3. loads the model (`lms load`) unless it's already loaded
+4. clears the conversation, so the new model doesn't inherit the last one's replies
+
+Without `lms`, start the server in LM Studio's Developer tab and load the model there (or turn on just-in-time loading). Running `~/.lmstudio/bin/lms bootstrap` once puts `lms` on your PATH. Phosphor remembers your last model and selects it at startup, but doesn't start or load anything until you press MODEL and pick it.
+
+Things to know:
+
+- **Uncensored comes from the model, not from Phosphor.** An abliterated model answers what Qwen refused. Phosphor adds no filter of its own, and the *creative* prompt only stops the model from softening language you asked for.
+- **Web search is off by default for LM Studio models.** Small models often fumble tool calls. If the server rejects tools, Phosphor turns them off and keeps going.
+- **THINK shows n/a** for these models. Reasoning switches are only sent to Strata, or to profiles with `reasoning = true`.
+- **Speed on 8 GB.** A 7–8B model at Q4 (about 5 GB) fits entirely in the laptop's VRAM, usually beating Strata's 35B in tokens per second. It is noticeably less knowledgeable.
+- Any OpenAI-compatible server works through a `[[profiles]]` entry: llama.cpp's `llama-server`, Ollama on port 11434, or LM Studio on another machine on your tailnet. See the end of `config.example.toml`.
 
 ## Web lookups
 
@@ -167,19 +195,21 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, 83 tests, plus offscreen screenshots):
+Tested in a Linux sandbox (`python -m pytest`, 98 tests, plus offscreen screenshots):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
 - the full loop: tool call → lookup → result back to the model → spoken answer, with thoughts never spoken and history kept to plain Q&A
 - the web tools against mock DuckDuckGo (both page layouts), Wikipedia and vatican.va pages. That covers Windows-1252 encoding, English-only filtering, passage picking, captcha/refusal handling, and blocking of local addresses and redirects.
 - hardware parsing for the Ryzen 9 9900X, Ryzen 9 5900X, Ryzen 7 7735HS, RTX 4060 (laptop and desktop) and RTX 4070 Ti Super + 4060. Covers the per-machine Strata command and where Whisper goes.
+- the MODEL picker: finding LM Studio models on disk (skipping vision projectors and extra shards, following a moved downloads folder), reading a stand-in `lms ls --json`, starting and loading through a stand-in `lms`, saved profiles, the last model coming back at startup, and a full switch in the GUI where the next question goes to the second server with the new temperature, prompt and no reasoning switches
 - the CRT terminal and both channels (word-wrapping that never splits a streamed word, the teletype pacing, the CH2 prompt and its keys, re-layout on resize), the voice display timing, the audio plumbing (with stand-in commands), and the installer in throwaway home folders (fresh install, plus upgrades over untouched and edited 0.1 configs)
 
 **Not tested**, because the sandbox has no sound hardware, GPU or real web access:
 
 - real DuckDuckGo, Wikipedia and vatican.va responses
 - Strata's real tool calling with Qwen3.6
+- the real LM Studio and its `lms` command (the JSON field names and the `--yes` flag come from LM Studio's docs, not a live run)
 - Whisper on a GPU
 - the real hardware gauges on your machines
 
