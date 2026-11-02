@@ -23,6 +23,10 @@ class ToolsUnsupported(Exception):
     """The server rejected the request because of the tools parameter."""
 
 
+class StopUnsupported(Exception):
+    """The server rejected the request because of the stop list."""
+
+
 class StrataClient:
     def __init__(self, url: str, model: str = "", timeout: float = 600,
                  api_key: str = "") -> None:
@@ -83,17 +87,22 @@ class StrataClient:
         temperature: float = 0.7,
         tools: list[dict] | None = None,
         reasoning_effort: str | None = None,
+        stop: list[str] | None = None,
+        implicit_think: bool = False,
     ) -> Iterator[tuple[str, object]]:
-        """Yield ('thought', text), ('answer', text), ('tool_call', call) and
-        finally ('done', stats).
+        """Yield ('thought', text), ('answer', text), ('tool_call', call), maybe
+        ('orphan_close', '') and finally ('done', stats).
 
         A tool call is {'id', 'name', 'arguments'} with arguments as a JSON string
-        (native tool calls) or a dict (parsed from <tool_call> text).
+        (native tool calls) or a dict (parsed from <tool_call> text). Closing the
+        generator early closes the connection, which tells the server to stop.
         """
         model = self.model or self.ping() or "local"
         payload = {"model": model, "messages": messages, "stream": True,
                    "max_tokens": max_tokens, "temperature": temperature}
         payload.update(self.extra)
+        if stop:
+            payload["stop"] = list(stop)
         if tools:
             payload["tools"] = tools
         if reasoning_effort and self.send_reasoning:
@@ -107,21 +116,18 @@ class StrataClient:
             headers=self._headers(**{"Content-Type": "application/json",
                                      "Accept": "text/event-stream"}),
         )
-        splitter = TagSplitter()
-        calls: dict[int, dict] = {}
-        tool_text: list[str] = []
+        st = {"splitter": TagSplitter(implicit=implicit_think), "calls": {},
+              "tool_text": [], "first": None, "pieces": 0, "answer_chars": 0,
+              "finish": None, "stopped": False}
         t0 = time.monotonic()
-        first = None
-        pieces = 0
-        answer_chars = 0
-        finish = None
-        stopped = False
         try:
             resp = urllib.request.urlopen(req, timeout=self.timeout)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
             if tools and exc.code in (400, 422, 501):
                 raise ToolsUnsupported(detail) from exc
+            if stop and exc.code in (400, 422):
+                raise StopUnsupported(detail) from exc
             if exc.code == 401:
                 raise RuntimeError("The model server wants an API key (HTTP 401). Set "
                                    "api_key for this model or in [lmstudio].") from exc
@@ -130,72 +136,36 @@ class StrataClient:
             self._resp = resp
         if cancel is not None and cancel.is_set():
             self.abort()
-        with resp:
-            for raw in _iter_lines(resp, cancel):
-                if cancel is not None and cancel.is_set():
-                    stopped = True
-                    break
-                line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                try:
-                    obj = json.loads(data)
-                except ValueError:
-                    continue
-                choices = obj.get("choices") or []
-                if not choices:
-                    continue
-                finish = choices[0].get("finish_reason") or finish
-                delta = choices[0].get("delta") or {}
-                reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
-                content = delta.get("content") or ""
-                for tc in delta.get("tool_calls") or []:
-                    slot = calls.setdefault(tc.get("index", len(calls)),
-                                            {"id": "", "name": "", "arguments": ""})
-                    slot["id"] = tc.get("id") or slot["id"]
-                    fn = tc.get("function") or {}
-                    slot["name"] += fn.get("name") or ""
-                    slot["arguments"] += fn.get("arguments") or ""
-                if reasoning or content or delta.get("tool_calls"):
-                    pieces += 1
-                    if first is None:
-                        first = time.monotonic()
-                if reasoning:
-                    yield ("thought", reasoning)
-                if content:
-                    for kind, text in splitter.feed(content):
-                        if kind == "tool":
-                            tool_text.append(text)
-                        else:
-                            answer_chars += len(text) if kind == "answer" else 0
-                            yield (kind, text)
-        with self._resp_lock:
-            self._resp = None
-        stopped = stopped or (cancel is not None and cancel.is_set())
-        for kind, text in splitter.flush():
+        try:
+            yield from self._read(resp, cancel, st)
+        finally:  # also when the caller closes us early (HUSH, the turn guard)
+            with self._resp_lock:
+                if self._resp is resp:
+                    self._resp = None
+            resp.close()
+        st["stopped"] = st["stopped"] or (cancel is not None and cancel.is_set())
+        for kind, text in st["splitter"].flush():
             if kind == "tool":
-                tool_text.append(text)
+                st["tool_text"].append(text)
             else:
-                answer_chars += len(text) if kind == "answer" else 0
+                st["answer_chars"] += len(text) if kind == "answer" else 0
                 yield (kind, text)
 
         n = 0
-        for _, call in sorted(calls.items()):
+        for _, call in sorted(st["calls"].items()):
             if call["name"]:
                 n += 1
                 yield ("tool_call", {"id": call["id"] or f"call_{n}", "name": call["name"],
                                      "arguments": call["arguments"]})
-        if tool_text and not stopped:
-            for blob in "".join(tool_text).split("</tool_call>"):
+        if st["tool_text"] and not st["stopped"]:
+            for blob in "".join(st["tool_text"]).split("</tool_call>"):
                 parsed = _parse_tool_text(blob)
                 if parsed:
                     n += 1
                     yield ("tool_call", {"id": f"call_{n}", **parsed})
 
         end = time.monotonic()
+        first, pieces = st["first"], st["pieces"]
         gen_time = end - (first or end)
         yield ("done", {
             "model": model,
@@ -204,11 +174,58 @@ class StrataClient:
             "first_token_s": (first - t0) if first else None,
             # one streamed piece is usually one token, so this is an estimate
             "approx_tok_s": (pieces - 1) / gen_time if pieces > 1 and gen_time > 0 else None,
-            "cancelled": stopped,
+            "cancelled": st["stopped"],
             # "length" means max_tokens ran out; with no answer_chars that happened mid-thought
-            "finish_reason": finish,
-            "answer_chars": answer_chars,
+            "finish_reason": st["finish"],
+            "answer_chars": st["answer_chars"],
         })
+
+    @staticmethod
+    def _read(resp, cancel, st: dict) -> Iterator[tuple[str, object]]:
+        """Parse the server-sent events of one reply."""
+        splitter, calls = st["splitter"], st["calls"]
+        for raw in _iter_lines(resp, cancel):
+            if cancel is not None and cancel.is_set():
+                st["stopped"] = True
+                return
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                return
+            try:
+                obj = json.loads(data)
+            except ValueError:
+                continue
+            choices = obj.get("choices") or []
+            if not choices:
+                continue
+            st["finish"] = choices[0].get("finish_reason") or st["finish"]
+            delta = choices[0].get("delta") or {}
+            reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
+            content = delta.get("content") or ""
+            for tc in delta.get("tool_calls") or []:
+                slot = calls.setdefault(tc.get("index", len(calls)),
+                                        {"id": "", "name": "", "arguments": ""})
+                slot["id"] = tc.get("id") or slot["id"]
+                fn = tc.get("function") or {}
+                slot["name"] += fn.get("name") or ""
+                slot["arguments"] += fn.get("arguments") or ""
+            if reasoning or content or delta.get("tool_calls"):
+                st["pieces"] += 1
+                if st["first"] is None:
+                    st["first"] = time.monotonic()
+            if reasoning:
+                splitter.explicit()  # the server separates the thinking itself
+                yield ("thought", reasoning)
+            if content:
+                for kind, text in splitter.feed(content):
+                    if kind == "tool":
+                        st["tool_text"].append(text)
+                    else:
+                        st["answer_chars"] += len(text) if kind == "answer" else 0
+                        yield (kind, text)
 
 
 def _iter_lines(resp, cancel):

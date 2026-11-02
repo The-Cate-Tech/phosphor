@@ -177,3 +177,16 @@ def test_first_run_shows_the_tour_then_tips(app, win, tmp_path):
     assert TOUR.splitlines()[1] in printed(win) and marker.exists()
     win._greet()
     assert "TIP: " in printed(win)
+
+
+def test_plain_persona_means_no_hidden_instructions(app, win):
+    win._send_text("/web off")
+    win._send_text("/persona plain")
+    assert win.engine.settings["system_prompt"] == ""
+    win._send_text("/system")
+    assert "Nothing. With the plain personality" in printed(win)
+    win._send_text("hello")
+    assert pump(app, lambda: win._stats["answers"] == 1)
+    assert [m["role"] for m in win.handler.requests[-1]["messages"]] == ["user"]
+    win._send_text("/web on")  # with lookups on it needs the date and the tool note only
+    assert win.engine.system_prompt().startswith("Today's date is")

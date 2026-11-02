@@ -11,10 +11,14 @@ CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / 
 DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "phosphor"
 CONFIG_PATH = CONFIG_DIR / "config.toml"
 
+# Written as plain instructions about the reply, never as a story about the model
+# ("you are a voice trapped in an app") or about things the user might say: small
+# and uncensored models act those out.
 SYSTEM_PROMPT = (
-    "You are a voice assistant speaking out loud through a text-to-speech voice. "
-    "Answer in plain conversational sentences. Keep replies short unless asked for detail. "
-    "Do not use markdown, bullet points, tables, emoji or code blocks unless the user asks for code."
+    "You are a helpful assistant. Your replies are read out loud by a speech "
+    "synthesizer, so answer in plain conversational sentences, without markdown, bullet "
+    "points, tables, emoji or code blocks unless asked for code. Keep replies short unless "
+    "asked for detail."
 )
 
 DEFAULTS: dict = {

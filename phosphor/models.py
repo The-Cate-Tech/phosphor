@@ -29,41 +29,69 @@ from .config import DATA_DIR, SYSTEM_PROMPT
 STATE_PATH = DATA_DIR / "models.json"
 LMSTUDIO_URL = "http://127.0.0.1:1234"
 
+_SPOKEN = ("Your replies are read out loud by a speech synthesizer, so write natural "
+           "spoken sentences without markdown, lists or emoji.")
+
 CREATIVE_PROMPT = (
+    "Be vivid, witty and imaginative, and match the tone the user asks for. Strong "
+    "language, insults and dark or crude humour are fine when the user asks for them; say "
+    "them plainly, without softening them or adding warnings. " + _SPOKEN
+    + " Keep replies short unless asked for more."
+)
+
+TEACHER_PROMPT = (
+    "You are a patient teacher. Explain one idea at a time in plain words, use a short "
+    "everyday comparison when it helps, and end with one short question that checks "
+    "understanding or offers the next step. " + _SPOKEN
+    + " Keep each reply under about eight sentences."
+)
+
+COACH_PROMPT = (
+    "You are a Linux terminal coach for someone learning bash on Rocky Linux and other "
+    "Fedora-style systems. Teach one command at a time: the command, what each part and "
+    "flag does, and what output to expect. Start with safe, read-only commands. Before "
+    "anything that deletes, overwrites or needs sudo, say clearly what it changes and how "
+    "to undo it. Spell out symbols that matter, such as pipe, tilde or dash dash. " + _SPOKEN
+)
+
+# the texts 0.4 and 0.5.0 used; saved profiles holding them get today's versions
+OLD_PROMPTS = {
     "You are a creative voice partner speaking out loud through a text-to-speech voice. "
     "Write vivid, characterful speech that sounds natural when read aloud: no markdown, "
     "lists, emoji or stage directions. Match the tone the user asks for. Strong language, "
     "insults and dark or crude humour are fine when the user asks for them or the scene "
     "needs them; use the words plainly instead of softening them or adding warnings. "
-    "Stay in character. Keep replies short unless asked for more."
-)
-
-TEACHER_PROMPT = (
+    "Stay in character. Keep replies short unless asked for more.": "creative",
     "You are a patient teacher speaking out loud through a text-to-speech voice. Explain "
     "one idea at a time in plain words, use a short everyday comparison when it helps, "
     "and end with a quick question that checks the listener understood or invites the "
-    "next step. No markdown, lists or emoji. Keep each reply under about eight sentences."
-)
-
-COACH_PROMPT = (
+    "next step. No markdown, lists or emoji. Keep each reply under about eight sentences.":
+        "teacher",
     "You are a Linux terminal coach speaking out loud through a text-to-speech voice, "
     "helping someone who is learning bash on Rocky Linux and Fedora-style systems. Teach "
     "one command at a time: say the command, then what each part and flag does, then "
     "what output to expect. Prefer safe, read-only commands first. Before anything that "
     "deletes, overwrites or needs sudo, say clearly what it changes and how to undo it. "
-    "Spell out symbols when they matter, such as pipe, tilde, dash dash. No markdown."
-)
+    "Spell out symbols when they matter, such as pipe, tilde, dash dash. No markdown.":
+        "coach",
+    "You are a voice assistant speaking out loud through a text-to-speech voice. "
+    "Answer in plain conversational sentences. Keep replies short unless asked for detail. "
+    "Do not use markdown, bullet points, tables, emoji or code blocks unless the user asks "
+    "for code.": "assistant",
+}
 
 # sampling and personality starting points for a model you have not tuned yet
 STYLES: dict[str, dict] = {
+    "plain": {"system_prompt": "", "temperature": 0.8, "top_p": None, "max_tokens": 1200,
+              "label": "plain (no instructions: the model as it is in LM Studio)"},
     "assistant": {"system_prompt": SYSTEM_PROMPT, "temperature": 0.7, "top_p": None,
                   "max_tokens": 700, "label": "assistant (short, factual)"},
     "creative": {"system_prompt": CREATIVE_PROMPT, "temperature": 1.0, "top_p": 0.95,
-                 "max_tokens": 600, "label": "creative (looser, plain-spoken)"},
+                 "max_tokens": 900, "label": "creative (looser, plain-spoken)"},
     "teacher": {"system_prompt": TEACHER_PROMPT, "temperature": 0.6, "top_p": None,
-                "max_tokens": 600, "label": "teacher (one idea at a time)"},
+                "max_tokens": 700, "label": "teacher (one idea at a time)"},
     "coach": {"system_prompt": COACH_PROMPT, "temperature": 0.4, "top_p": None,
-              "max_tokens": 700, "label": "terminal coach (learn bash)"},
+              "max_tokens": 900, "label": "terminal coach (learn bash)"},
 }
 
 # file names that usually mean "safety tuning removed". A guess from the name only.
@@ -80,7 +108,8 @@ class Profile:
     model: str = ""  # the id the server expects; empty = ask the server
     kind: str = "openai"  # strata | openai  (strata also gets reasoning_effort)
     source: str = "config"  # builtin | config | saved | lmstudio
-    system_prompt: str = ""  # empty = the default voice prompt from [strata]
+    persona: str = ""  # plain | assistant | creative | teacher | coach | custom
+    system_prompt: str = ""  # the instructions when persona is "custom"
     temperature: float = 0.7
     top_p: float | None = None
     max_tokens: int = 700
@@ -138,12 +167,39 @@ class Profile:
     def is_lmstudio(self) -> bool:
         return self.source == "lmstudio" or bool(self.key)
 
+    def resolved_persona(self) -> str:
+        """Which personality this profile uses (older saved profiles are worked out)."""
+        if self.persona in STYLES or (self.persona == "custom" and self.system_prompt):
+            return self.persona
+        text = self.system_prompt.strip()
+        if text:
+            if text in OLD_PROMPTS:
+                return OLD_PROMPTS[text]
+            for key, style in STYLES.items():
+                if style["system_prompt"] and text == style["system_prompt"]:
+                    return key
+            return "custom"
+        return "plain" if self.is_lmstudio else "assistant"
+
     def with_style(self, style: str) -> "Profile":
         s = STYLES[style]
-        self.system_prompt = s["system_prompt"] if style != "assistant" else ""
+        self.persona = style
+        self.system_prompt = ""
         self.temperature, self.top_p, self.max_tokens = (
             s["temperature"], s["top_p"], s["max_tokens"])
         return self
+
+
+def persona_prompt(profile: "Profile | None", cfg: dict) -> str:
+    """The system prompt a profile asks for. Empty means: send no system prompt at all."""
+    if profile is None:
+        return cfg["strata"]["system_prompt"]
+    key = profile.resolved_persona()
+    if key == "custom":
+        return profile.system_prompt
+    if key == "assistant":
+        return cfg["strata"]["system_prompt"]
+    return STYLES[key]["system_prompt"]
 
 
 def builtin_profile(cfg: dict) -> Profile:
@@ -354,7 +410,8 @@ def _profile_from_entry(e: dict, url: str) -> Profile:
         name=e["key"], source="lmstudio", key=e["key"], model=e["key"], path=e["path"],
         size_gb=round(e["size_bytes"] / 1e9, 1), url=url, note=", ".join(bits),
         params=e["params"], quant=e["quant"], arch=e["arch"], max_context=e["max_context"],
-        vision=e["vision"], tool_use=e["tool_use"], thinks=e["thinks"])
+        vision=e["vision"], tool_use=e["tool_use"],
+        thinks=e["thinks"] or _thinks_by_name(e["key"] + " " + e["path"])).with_style("plain")
 
 
 def lmstudio_roots(home: Path | None = None) -> list[Path]:
@@ -408,8 +465,18 @@ def scan_disk(roots: list[Path], url: str = LMSTUDIO_URL) -> list[Profile]:
                 name=full, source="lmstudio", path=rel, key=rel, model=rel,
                 size_gb=round(size / 1e9, 1), url=url,
                 quant=quant.group(1).upper() if quant else "",
-                params=params.group(1).upper() if params else "")
+                params=params.group(1).upper() if params else "",
+                thinks=_thinks_by_name(rel)).with_style("plain")
     return list(out.values())
+
+
+_THINKING_NAME = re.compile(r"thinking|reason|qwq|(?<![a-z])r1(?![0-9])|magistral|"
+                            r"deepseek-r1|distill", re.I)
+
+
+def _thinks_by_name(name: str) -> bool:
+    """Reasoning models named as such. Their templates often open <think> for them."""
+    return bool(_THINKING_NAME.search(name))
 
 
 def lms_bin() -> str | None:

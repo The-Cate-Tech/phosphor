@@ -9,7 +9,11 @@ style="overthink": unless thinking is switched off, thinks until max_tokens runs
                    never answers (finish_reason "length"), like Qwen on a hard question
 style="slow":      sends the headers, then reads the prompt for 6 seconds before the first
                    token, like a long prompt on a CPU-offloaded model
+style="fabricate": answers, then keeps going and writes the user's next turn itself
+style="orphan":    thinks without an opening <think> (its template opened it), then answers
+style="nostop":    rejects any request that includes a stop list (HTTP 400)
 """
+
 
 from __future__ import annotations
 
@@ -19,6 +23,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = "qwen3.6-35b-a3b-ud-q4_k_xl"
+FABRICATED = ("Sure, here is a short joke about your Cyrix. It ran so hot it doubled as a "
+              "space heater.\nUser: that's not funny, why are you trapped in here?\n"
+              "Assistant: I am not trapped, you said you could not hear me.")
+ORPHAN = "The user wants a joke. I should keep it short.</think>\n\nHere is a short joke."
 THOUGHT = "The user wants a short answer. I should keep it brief."
 ANSWER = "Mixture of experts models only wake up a few experts per word. That is why they are fast."
 
@@ -98,6 +106,13 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         req = json.loads(self.rfile.read(length))
         type(self).requests.append(req)
+        if self.style == "nostop" and req.get("stop"):
+            body = b'{"error": "stop not supported"}'
+            self.send_response(400)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.style == "notools" and req.get("tools"):
             body = b'{"error": "tools not supported"}'
             self.send_response(400)
@@ -117,8 +132,12 @@ class Handler(BaseHTTPRequestHandler):
                 source = _overthink_chunks(req)
             elif self.style in ("tool", "tooltext"):
                 source = _tool_chunks(self.style, req)
+            elif self.style in ("fabricate", "orphan"):
+                text = FABRICATED if self.style == "fabricate" else ORPHAN
+                source = ({"content": text[i:i + 5]} for i in range(0, len(text), 5))
             else:
-                source = _chunks("tags" if self.style in ("notools", "slow") else self.style)
+                source = _chunks("tags" if self.style in ("notools", "slow", "nostop")
+                                 else self.style)
             for delta in source:
                 if "finish" in delta:
                     obj = {"choices": [{"index": 0, "delta": {},

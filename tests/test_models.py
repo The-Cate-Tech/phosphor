@@ -107,7 +107,8 @@ def test_saved_profile_overrides_the_discovered_one_with_the_same_name(tmp_path)
     assert merged[0].name == "Strata" and merged[0].kind == "strata"
     dolphin = [p for p in merged if p.name == "bartowski/Dolphin"]
     assert len(dolphin) == 1 and dolphin[0].source == "saved"
-    assert dolphin[0].temperature == 1.0 and dolphin[0].system_prompt == models.CREATIVE_PROMPT
+    assert dolphin[0].temperature == 1.0 and dolphin[0].persona == "creative"
+    assert models.persona_prompt(dolphin[0], cfg) == models.CREATIVE_PROMPT
     models.set_active("bartowski/Dolphin", state_path)
     models.forget_profile("bartowski/Dolphin", state_path)
     assert models.load_state(state_path) == {"active": "", "profiles": []}
@@ -189,9 +190,9 @@ def test_engine_uses_the_profiles_prompt_sampling_and_no_reasoning_switches():
         assert _wait(lambda: any(k == "done" for k, _ in events))
         req = handler.requests[-1]
         assert req["temperature"] == 1.0 and req["top_p"] == 0.95
-        assert req["model"] == MODEL and req["max_tokens"] == 600
+        assert req["model"] == MODEL and req["max_tokens"] == 900
         assert "reasoning_effort" not in req and "chat_template_kwargs" not in req
-        assert "tools" not in req
+        assert "tools" not in req and "\nUser:" in req["stop"]
         assert req["messages"][0]["content"].startswith(models.CREATIVE_PROMPT)
         assert "".join(t for k, t in events if k == "answer") == ANSWER
     finally:
@@ -237,7 +238,7 @@ def test_picker_offers_lm_studio_models_and_applies_the_creative_style(tmp_path)
     assert "★" in rows[1] and "4.9 GB" in rows[1] and "★" not in rows[2]
     assert not dlg.save_btn.isEnabled()  # Strata's settings live in config.toml
     dlg.list.setCurrentRow(1)
-    dlg.style_box.setCurrentIndex(2)
+    dlg.style_box.setCurrentIndex(dlg.style_box.findData("creative"))
     assert dlg.temp.value() == pytest.approx(1.0)
     dlg.save_btn.click()
     assert models.load_state(tmp_path / "models.json")["profiles"][0]["temperature"] == 1.0
@@ -245,7 +246,7 @@ def test_picker_offers_lm_studio_models_and_applies_the_creative_style(tmp_path)
     assert "[SAVED]" in dlg.list.currentItem().text()
     dlg._use()
     assert dlg.chosen.name == "bartowski/Dolphin3.0-8B"
-    assert dlg.chosen.system_prompt == models.CREATIVE_PROMPT and dlg.free_memory
+    assert dlg.chosen.persona == "creative" and dlg.free_memory
 
 
 def test_last_used_lm_studio_model_comes_back_at_startup(tmp_path):

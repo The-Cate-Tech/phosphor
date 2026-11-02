@@ -90,7 +90,7 @@ Type these on CH2 (or in the text box). Tab completes them.
 |---|---|
 | `/help`, `/tour` | the command list; the two-minute welcome (shown once on the first run) |
 | `/model [n or name]` | lists Strata and your LM Studio models with fit badges, or switches to one |
-| `/persona [name]` | swaps the personality and keeps the conversation: *assistant*, *creative*, *teacher* (one idea at a time, checks you followed), *coach* (a Linux terminal coach for bash on Rocky) |
+| `/persona [name]` | swaps the personality and keeps the conversation: *plain* (no hidden instructions at all), *assistant*, *creative*, *teacher* (one idea at a time, checks you followed), *coach* (a Linux terminal coach for bash on Rocky) |
 | `/temp`, `/think`, `/web` | temperature, Strata's thinking, web lookups, each with a one-line explanation |
 | `/read FILE` | gives the model a text, Markdown, code, PDF (needs `pdftotext` from `poppler-utils`), Word `.docx` or LibreOffice `.odt` file. It goes with your next question and never leaves the machine. Dropping a file on the window does the same. Long files are cut to fit the model's context. |
 | `/fit [name]` | which of your models fit in graphics memory, and roughly how fast they'll run (below) |
@@ -127,7 +127,7 @@ Only the **answer** is spoken. The model's reasoning shows in grey in the transc
 
 Thinking gets its own token budget on top of the answer's (`max_tokens`). Qwen can still think until the budget runs out, and before 0.2.2 that meant no answer at all. Now Phosphor notices, says so in the transcript, and asks again with thinking off, so you always get an answer.
 
-Each request includes today's date. Without it, the model assumed it was still 2024 and insisted Pope Leo XIV didn't exist. Phosphor also keeps the findings from your most recent lookup, so "read me what you found" works on the next turn.
+Requests with instructions (any personality but *plain*, or when WEB is on) include today's date as a plain fact. Without it, Strata's model assumed it was still 2024 and insisted Pope Leo XIV didn't exist. Phosphor also keeps the findings from your most recent lookup, so "read me what you found" works on the next turn.
 
 ## Other models (LM Studio and friends)
 
@@ -139,7 +139,7 @@ Strata runs one model family. **⌬ MODEL** (or `/model`) opens a list with:
 
 Selecting a model shows **what it is** beside the list: the name decoded (family, size, fine-tune, quantization), its context length and abilities, and the fit estimate for this machine.
 
-For each model you pick a **personality** (*assistant*, *creative*, *teacher* or *coach*), a temperature, and whether it may search the web. *Creative* runs at temperature 1.0 and is told that strong language and insults are fine when you ask for them. **★ SAVE PROFILE** keeps those settings for that model.
+For each model you pick a **personality**, a temperature, and whether it may search the web. LM Studio models start on **plain**: no system prompt at all, so they behave exactly as they do in LM Studio's own chat. *Assistant*, *creative*, *teacher* and *coach* add short instructions. *Creative* runs at temperature 1.0 and says strong language and insults are fine when you ask for them. **★ SAVE PROFILE** keeps those settings for that model, and `/system` shows exactly what is sent.
 
 When you pick an LM Studio model, Phosphor:
 
@@ -153,10 +153,17 @@ Switching back to Strata unloads LM Studio's models the same way. If you switche
 Things to know:
 
 - **Uncensored comes from the model, not from Phosphor.** An abliterated model answers what Qwen refused. Phosphor adds no filter of its own, and the *creative* prompt only stops the model from softening language you asked for.
+- **Why models acted up in 0.5.0.** Every model got hidden instructions written for Strata's Qwen: "you are a voice partner speaking through text to speech… stay in character", "if the user says they did not hear an answer…", "your training data ends before today…". Smaller and uncensored models took the hypothetical as something you had said and argued about it, and acted out the "voice trapped in an app" story. 0.5.1 removes all of that. The instructions now only say how to reply. Saved profiles holding the old texts are updated automatically.
+- **Models that keep talking.** Some models don't stop at the end of their turn and start writing yours ("User: …"), then answer it. Phosphor asks the server to stop there, and cuts the reply itself if a model carries on anyway. The transcript says when that happened.
+- **Thinking out loud.** Some models' templates open their thinking block for them, so only a closing `</think>` shows up. Before, that thinking was read out as the answer. Phosphor now spots it, stops the speech, keeps the thinking out of the answer from then on, and expects it from the start for models LM Studio marks as reasoning models. `<thinking>`, `<reasoning>` and `[THINK]` blocks are recognised too.
 - **Web search is off by default for LM Studio models.** Small models often fumble tool calls. If the server rejects tools, Phosphor turns them off and keeps going.
 - **THINK shows n/a** for these models. Reasoning switches are only sent to Strata, or to profiles with `reasoning = true`. Models LM Studio marks as thinking models get extra token room so the thinking doesn't eat the answer.
 - **Speed on 8 GB.** A 7–8B model at Q4 (about 5 GB) fits entirely in the laptop's VRAM, usually beating Strata's 35B in tokens per second. It is noticeably less knowledgeable. `/fit` and `/bench` show the difference.
 - Any OpenAI-compatible server works through a `[[profiles]]` entry: llama.cpp's `llama-server`, Ollama on port 11434, or LM Studio on another machine on your tailnet. A profile can carry an `api_key`. See the end of `config.example.toml`.
+
+## When it hears itself
+
+With speakers instead of headphones, the end of an answer can come back through the mic, and Whisper is known to invent phrases like "Thanks for watching!" from background noise. Either one turns into a "question" you never asked. Phosphor now waits a little longer after speaking before it listens again. It also ignores Whisper's well-known phantom phrases, and anything that matches what it just said, and notes each one in the transcript. Headphones remove the problem completely.
 
 ## Light on the CPU
 
@@ -235,7 +242,7 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, 152 tests, plus offscreen screenshots and CPU measurements):
+Tested in a Linux sandbox (`python -m pytest`, 171 tests, plus offscreen screenshots and CPU measurements):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
@@ -246,6 +253,7 @@ Tested in a Linux sandbox (`python -m pytest`, 152 tests, plus offscreen screens
 - every `/command` through a real (offscreen) window: Tab completion including file paths, `/read` then a question then `/save`, `/bench` then the board, `/stats`, `/fit`, `/model`, the personalities, and the first-run tour
 - the name decoder, the glossary, the fit estimates, and reading text, Word and LibreOffice files
 - that HUSH frees the app at once while a slow server is still reading the prompt (this test fails on 0.4)
+- what models are told: no personality prompt contains a hypothetical about what you might say or a story about being a voice, *plain* sends no system message, and old saved profiles are upgraded. Mock servers cover a model that writes your next turn, one whose thinking has no opening tag, and a server that refuses a stop list. The echo and phantom-phrase filters are tested too.
 - the CRT terminal and both channels: word-wrapping that never splits a streamed word, notes that wait until an answer pauses, the teletype pacing, the CH2 prompt and its keys, re-layout on resize, and that redrawing only the changed rows gives exactly the same pixels as redrawing everything
 - the voice display timing, the audio plumbing (with stand-in commands), and the installer's config upgrade over untouched and edited configs
 

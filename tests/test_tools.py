@@ -335,7 +335,7 @@ def test_system_prompt_knows_today_and_says_to_search():
         system = handler.requests[0]["messages"][0]["content"]
         assert date.today().strftime("%d %B %Y") in system
         assert "search before answering" in system
-        assert "reads your reply aloud" in system
+        assert "did not hear" not in system and "training data" not in system
     finally:
         eng.shutdown()
         srv.shutdown()
@@ -365,7 +365,7 @@ def test_follow_up_keeps_last_findings():
         srv.shutdown()
 
 
-def test_failed_turn_stays_in_history():
+def test_failed_turn_leaves_no_made_up_reply():
     class Empty:
         def stream_chat(self, messages, **kw):
             yield ("done", {"finish_reason": "stop", "answer_chars": 0})
@@ -381,7 +381,7 @@ def test_failed_turn_stays_in_history():
     try:
         eng.send_text("hello?")
         assert _wait(lambda: errors)
-        assert [m["role"] for m in eng.history] == ["user", "assistant"]
-        assert "did not manage" in eng.history[-1]["content"]
+        # no "(I did not manage...)" line: small models read it as something they said
+        assert eng.history == []
     finally:
         eng.shutdown()

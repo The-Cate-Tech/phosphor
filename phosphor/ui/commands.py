@@ -22,7 +22,7 @@ HELP = """## PHOSPHOR COMMANDS
   /help              this list
   /tour              what all of this is, in two minutes
   /model [n|name]    list your models, or switch to one
-  /persona [name]    assistant, creative, teacher or coach
+  /persona [name]    plain, assistant, creative, teacher or coach
   /temp [0-2]        how adventurous the answers are
   /think [level]     none, low, medium or high (Strata)
   /web [on|off]      allow web lookups
@@ -218,6 +218,12 @@ class Commands:
 
     def cmd_system(self, arg: str) -> None:
         prompt = self.win.engine.system_prompt()
+        if not prompt:
+            self.out("## WHAT THE MODEL IS TOLD BEFORE YOUR FIRST MESSAGE\n" + wrap(
+                "Nothing. With the plain personality there are no hidden instructions: the "
+                "model sees only the conversation, the same as chatting in LM Studio. "
+                "/persona assistant (or creative, teacher, coach) adds some.", self.width))
+            return
         self.out("## WHAT THE MODEL IS TOLD BEFORE YOUR FIRST MESSAGE\n"
                  + wrap(prompt, self.width, "  ")
                  + "\n" + wrap("Every answer is shaped by this. /persona swaps it for "

@@ -502,8 +502,9 @@ class MainWindow(QMainWindow):
         self._apply_profile(profile, model_id)
         models.set_active(profile)
         web = "web search on" if profile.tools else "web search off"
-        self._note(f"Now talking to {profile.name} ({web}, temperature "
-                   f"{profile.temperature:g}). Conversation memory was cleared.", theme.GREEN)
+        self._note(f"Now talking to {profile.name} (personality {profile.resolved_persona()}, "
+                   f"{web}, temperature {profile.temperature:g}). Conversation memory was "
+                   "cleared.", theme.GREEN)
         self._poll_server()
 
     def _apply_profile(self, profile, model_id) -> None:

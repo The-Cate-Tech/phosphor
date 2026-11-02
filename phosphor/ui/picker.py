@@ -198,6 +198,9 @@ class ModelPicker(QDialog):
             return f"<p style='color:{theme.GREEN}'><b>Strata</b></p><table>{body}</table>"
         d = learn.decode(p.key or p.name, params=p.params, quant=p.quant, arch=p.arch)
         rows = "".join(row(label, value) for label, value in d.lines())
+        persona = p.resolved_persona()
+        rows += row("persona", persona + (" (no hidden instructions, as in LM Studio)"
+                                          if persona == "plain" else ""))
         if p.size_gb:
             rows += row("file", f"{p.size_gb:.1f} GB")
         if p.max_context:
