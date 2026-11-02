@@ -6,8 +6,10 @@ import time
 import pytest
 
 from phosphor import config, models
+from phosphor.llm import StrataClient
 from phosphor.models import Profile
 
+import mock_lmstudio
 from mock_strata import ANSWER, MODEL, serve
 from test_core import FakeSTT, FakeTTS, _engine, _wait
 
@@ -74,7 +76,7 @@ def test_discover_puts_uncensored_looking_models_first(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
     monkeypatch.setattr(models, "lms_bin", lambda: None)
     _lmstudio_home(tmp_path)
-    found = models.discover_lmstudio(tmp_path)
+    found = models.discover_lmstudio("http://127.0.0.1:9", home=tmp_path)
     assert found[0].name.startswith("bartowski/Dolphin")
     assert found[0].uncensored_looking
     assert not any(p.uncensored_looking for p in found[1:])
@@ -146,7 +148,7 @@ def test_prepare_loads_the_model_through_lms(tmp_path, monkeypatch):
         said = []
         assert models.prepare(p, said.append) == "dolphin-key"
         calls = log.read_text().splitlines()
-        assert "ps --json" in calls and "load dolphin-key --yes" in calls
+        assert "ps --json" in calls and "load dolphin-key" in calls
         assert any("Loading dolphin" in s for s in said)
     finally:
         srv.shutdown()
@@ -243,7 +245,7 @@ def test_picker_offers_lm_studio_models_and_applies_the_creative_style(tmp_path)
     assert "[SAVED]" in dlg.list.currentItem().text()
     dlg._use()
     assert dlg.chosen.name == "bartowski/Dolphin3.0-8B"
-    assert dlg.chosen.system_prompt == models.CREATIVE_PROMPT and dlg.stop_strata
+    assert dlg.chosen.system_prompt == models.CREATIVE_PROMPT and dlg.free_memory
 
 
 def test_last_used_lm_studio_model_comes_back_at_startup(tmp_path):
@@ -257,3 +259,112 @@ def test_last_used_lm_studio_model_comes_back_at_startup(tmp_path):
     assert back.name == "bartowski/Dolphin" and back.temperature == 1.0 and back.key == "dolphin"
     models.set_active(models.builtin_profile(cfg), path)
     assert models.active_profile(cfg, path) is None
+
+
+# ------------------------------------------------------------------ LM Studio's REST API
+def test_rest_api_lists_chat_models_with_what_is_loaded():
+    srv, _, url = mock_lmstudio.serve()
+    try:
+        found = {p.key: p for p in models.discover_lmstudio(url)}
+        assert set(found) == {"dolphin3.0-llama3.1-8b", "google/gemma-3-12b"}  # no embedder
+        d = found["dolphin3.0-llama3.1-8b"]
+        assert (d.params, d.quant, d.arch, d.size_gb, d.max_context) == \
+            ("8B", "Q4_K_M", "llama", 4.9, 131072)
+        assert d.tool_use and not d.vision and d.uncensored_looking
+        assert "loaded now" in found["google/gemma-3-12b"].note
+        assert list(found)[0] == "dolphin3.0-llama3.1-8b"  # uncensored-looking first
+    finally:
+        srv.shutdown()
+
+
+def test_older_lm_studio_falls_back_to_the_v0_api():
+    srv, _, url = mock_lmstudio.serve(v1=False)
+    try:
+        entries = models.rest_models(url)
+        assert {e["key"] for e in entries} == {"dolphin3.0-llama3.1-8b", "google/gemma-3-12b"}
+        assert [e["loaded"] for e in entries if e["key"] == "google/gemma-3-12b"][0]
+    finally:
+        srv.shutdown()
+
+
+def test_prepare_unloads_the_other_model_then_loads_through_the_api(monkeypatch):
+    monkeypatch.setattr(models, "lms_bin", lambda: None)
+    srv, handler, url = mock_lmstudio.serve()
+    try:
+        p = [x for x in models.discover_lmstudio(url) if x.key.startswith("dolphin")][0]
+        said = []
+        assert models.prepare(p, said.append) == "dolphin3.0-llama3.1-8b"
+        posts = [(path, body) for verb, path, body in handler.calls if verb == "POST"]
+        assert posts == [("/api/v1/models/unload", {"instance_id": "google/gemma-3-12b"}),
+                         ("/api/v1/models/load", {"model": "dolphin3.0-llama3.1-8b",
+                                                  "echo_load_config": True})]
+        assert p.context == 4096
+        assert any("Unloaded Gemma 3 12B" in s for s in said)
+        assert any(s.startswith("Loaded in 3") for s in said)
+        # picking it again: already loaded, nothing to do
+        handler.calls.clear()
+        assert models.prepare(p, said.append) == "dolphin3.0-llama3.1-8b"
+        assert not [c for c in handler.calls if c[0] == "POST"]
+    finally:
+        srv.shutdown()
+
+
+def test_prepare_can_keep_other_models_loaded(monkeypatch):
+    monkeypatch.setattr(models, "lms_bin", lambda: None)
+    srv, handler, url = mock_lmstudio.serve()
+    try:
+        p = [x for x in models.discover_lmstudio(url) if x.key.startswith("dolphin")][0]
+        models.prepare(p, lambda s: None, unload_others=False)
+        assert [c[1] for c in handler.calls if c[0] == "POST"] == ["/api/v1/models/load"]
+    finally:
+        srv.shutdown()
+
+
+def test_api_key_is_sent_everywhere(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "lms_bin", lambda: None)
+    srv, handler, url = mock_lmstudio.serve(api_key="s3cret")
+    try:
+        assert models.discover_lmstudio(url, api_key="wrong", home=tmp_path) == []
+        found = models.discover_lmstudio(url, api_key="s3cret")
+        assert len(found) == 2
+        p = found[0]
+        p.api_key = "s3cret"
+        model_id = models.prepare(p, lambda s: None)
+        client = StrataClient(url, model_id, api_key="s3cret")
+        text = "".join(t for k, t in client.stream_chat([{"role": "user", "content": "hi"}])
+                       if k == "answer")
+        assert text == "Hello from LM Studio."
+        bad = StrataClient(url, model_id, api_key="")
+        with pytest.raises(RuntimeError, match="API key"):
+            list(bad.stream_chat([{"role": "user", "content": "hi"}]))
+    finally:
+        srv.shutdown()
+
+
+def test_lms_load_is_never_given_a_yes_flag_and_never_waits_for_input(tmp_path, monkeypatch):
+    srv, _, url = serve("tags")  # an OpenAI server without LM Studio's REST API
+    try:
+        bindir, log = _fake_lms(tmp_path, [])
+        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+        p = Profile(name="dolphin", url=url, model="dolphin-key", key="dolphin-key",
+                    source="lmstudio")
+        models.prepare(p, lambda s: None)
+        loads = [c for c in log.read_text().splitlines() if c.startswith("load")]
+        assert loads == ["load dolphin-key"]
+    finally:
+        srv.shutdown()
+
+
+def test_disk_scan_reads_size_and_quant_from_file_names(tmp_path):
+    root = _lmstudio_home(tmp_path)
+    found = {p.name: p for p in models.scan_disk([root])}
+    d = found["bartowski/Dolphin3.0-Llama3.1-8B-Q4_K_M"]
+    assert (d.params, d.quant) == ("8B", "Q4_K_M")
+
+
+def test_api_keys_are_never_written_to_the_state_file(tmp_path):
+    path = tmp_path / "models.json"
+    p = Profile(name="x", key="x", source="lmstudio", api_key="s3cret")
+    models.save_profile(p, path)
+    models.set_active(p, path)
+    assert "s3cret" not in path.read_text()

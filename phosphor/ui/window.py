@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import threading
+from datetime import date, datetime
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
     QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, hardware, models
+from .. import __version__, hardware, learn, models
 from ..config import DATA_DIR, strata_command
 from ..engine import Callbacks, VoiceEngine
 from ..llm import StrataClient
 from . import theme
+from .commands import Commands, transcript_dir, transcript_markdown
 from .gauges import HardwarePanel, HardwareSampler
 from .picker import ModelPicker
 from .scope import Lamps, Oscilloscope, VoiceWave
@@ -42,6 +46,10 @@ class Bridge(QObject):
     tool_result = Signal(str, str)
     speech_frame = Signal(object)
     model_ready = Signal(object, object)  # profile, model id (None = could not start)
+    models_found = Signal(object)  # LM Studio's library, scanned in the background
+    doc_ready = Signal(object, str)  # a file read for /read, or the error
+    bench_done = Signal(object)
+    strata_stopped = Signal()
 
 
 def _system_info(cfg: dict, hw: hardware.Hardware) -> dict:
@@ -52,6 +60,11 @@ def _system_info(cfg: dict, hw: hardware.Hardware) -> dict:
             "stt": f"{cfg['stt']['model']} ({cfg['stt']['device']})",
             "tts": cfg["tts"]["backend"], "url": cfg["strata"]["url"],
             "tools": "web, wikipedia, vatican" if cfg["tools"]["enabled"] else "off"}
+
+
+def _k(n: int) -> str:
+    """1234 -> 1.2K, the way context sizes are usually written."""
+    return f"{n / 1024:.1f}K" if n >= 1000 else str(n)
 
 
 class MainWindow(QMainWindow):
@@ -74,10 +87,19 @@ class MainWindow(QMainWindow):
             user_text=b.user_text.emit, thought=b.thought.emit, answer=b.answer.emit,
             turn_done=b.turn_done.emit, error=b.error.emit, info=b.info.emit,
             tool_call=b.tool_call.emit, tool_result=b.tool_result.emit,
-            speech_frame=b.speech_frame.emit,
+            speech_frame=b.speech_frame.emit, bench_done=b.bench_done.emit,
         )
         self.client = StrataClient(cfg["strata"]["url"], cfg["strata"].get("model", ""))
         self.engine = VoiceEngine(cfg, registry, cb, client=self.client)
+        self.commands = Commands(self)
+        self.session: list[tuple[str, str]] = []  # for /save
+        self._answer_open = False
+        self._stats = {"questions": 0, "answers": 0, "tok_s": [], "first": [], "tokens": 0,
+                       "lookups": 0, "files": 0, "ctx_tokens": 0}
+        self._lm_models: list | None = None  # LM Studio's library once scanned
+        self._scanning = False
+        self._scan_waiters: list = []
+        self._ch1_strata = False  # is CH1 running Strata (not a shell)?
 
         self._build()
         b.state.connect(self._on_state)
@@ -94,6 +116,11 @@ class MainWindow(QMainWindow):
         b.tool_result.connect(self._on_tool_result)
         b.speech_frame.connect(self.voice_wave.push)
         b.model_ready.connect(self._on_model_ready)
+        b.models_found.connect(self._on_models_found)
+        b.doc_ready.connect(self.commands.doc_ready)
+        b.bench_done.connect(self.commands.bench_done)
+        b.strata_stopped.connect(self._close_strata_monitor)
+        self.setAcceptDrops(True)
         self._pending_note = None
         self._restore_model()
 
@@ -111,6 +138,7 @@ class MainWindow(QMainWindow):
         self.term.boot(_system_info(cfg, self.hw), animate=animate)
         if self._pending_note:
             QTimer.singleShot(200, lambda: self._note(self._pending_note, theme.DIM))
+        QTimer.singleShot(2000 if animate else 300, self._greet)
         # load the voice and Whisper in the background now, so the first time you
         # talk nothing has to wait (set stt.preload = false to load Whisper on demand)
         self.engine.load_models(need_stt=bool(cfg["stt"].get("preload", True)))
@@ -138,6 +166,8 @@ class MainWindow(QMainWindow):
         self.term.process_finished.connect(lambda _c: self._update_buttons())
         self.term.chat_submit.connect(self._send_text)
         self.term.chat_interrupt.connect(lambda: self.engine.cancel())
+        self.term.chat_complete.connect(self._complete)
+        self.term.process_finished.connect(self._on_ch1_finished)
         lcol.addWidget(self.term, 1)
         self.gauges = HardwarePanel(self.hw)
         self.sampler = HardwareSampler(self.hw, self)
@@ -168,12 +198,13 @@ class MainWindow(QMainWindow):
         col.addWidget(QLabel("◉ TRANSCRIPT", objectName="plate"))
         self.log = QTextBrowser()
         self.log.setOpenLinks(False)
+        self.log.document().setMaximumBlockCount(4000)  # a long session stays light
         log_font = QFont(self.term.font_)
         log_font.setPointSize(max(9, self.term.font_.pointSize() - 1))
         self.log.setFont(log_font)
         col.addWidget(self.log, 5)
 
-        self.input = QLineEdit(placeholderText="> type to the model, Enter to send")
+        self.input = QLineEdit(placeholderText="> type to the model, or /help for commands")
         self.input.returnPressed.connect(self._send_typed)
         col.addWidget(self.input)
 
@@ -182,7 +213,7 @@ class MainWindow(QMainWindow):
         self.launch_btn = QPushButton("▶ LAUNCH STRATA")
         self.launch_btn.clicked.connect(self._launch)
         self.shell_btn = QPushButton("$ SHELL")
-        self.shell_btn.clicked.connect(lambda: self.term.run("exec bash -il"))
+        self.shell_btn.clicked.connect(self._shell)
         self.stop_btn = QPushButton("■ STOP STRATA", objectName="danger")
         self.stop_btn.clicked.connect(self._stop_strata)
         self.voice_btn = QPushButton("◎ VOICE", checkable=True)
@@ -236,7 +267,11 @@ class MainWindow(QMainWindow):
 
         self.server_label = QLabel("SERVER: checking...", objectName="status")
         self.stats_label = QLabel("", objectName="status")
+        self.ctx_label = QLabel("", objectName="status")
+        self.ctx_label.setToolTip("How full the model's context window is (an estimate). "
+                                  "/explain context")
         self.statusBar().addWidget(self.server_label, 1)
+        self.statusBar().addPermanentWidget(self.ctx_label)
         self.statusBar().addPermanentWidget(self.stats_label)
         self._update_buttons()
         self._show_model()
@@ -245,8 +280,34 @@ class MainWindow(QMainWindow):
     def _launch(self) -> None:
         if self.term.running:
             return
+        prof = self.engine.profile
+        if prof is not None and prof.source != "builtin":
+            # LAUNCH STRATA means "talk to Strata": switch back to it, and free the GPU
+            builtin = models.builtin_profile(self.cfg)
+            self._apply_profile(builtin, builtin.model)
+            models.set_active(builtin)
+            self._note("Back to Strata. Conversation memory was cleared.", theme.GREEN)
+            lm, say = self.cfg["lmstudio"], self.bridge.info.emit
+            threading.Thread(target=lambda: models.server_ids(lm["url"]) is not None and
+                             models.unload_all(lm["url"], say, lm.get("api_key", "")),
+                             daemon=True).start()
+        self._ch1_strata = True
         self.term.run(strata_command(self.cfg, self.hw))
         self.term.setFocus()
+
+    def _shell(self) -> None:
+        self._ch1_strata = False
+        self.term.run("exec bash -il")
+        self.term.setFocus()
+
+    def _on_ch1_finished(self, _code: int) -> None:
+        self._ch1_strata = False
+
+    def _close_strata_monitor(self) -> None:
+        """After Strata is stopped, close its monitor on CH1 (never a shell you opened)."""
+        if self._ch1_strata:
+            QTimer.singleShot(4000, lambda: (self._ch1_strata and self.term.running
+                                             and self.term.terminate()))
 
     def _stop_strata(self) -> None:
         cmd = self.cfg["strata"].get("stop_command")
@@ -255,12 +316,12 @@ class MainWindow(QMainWindow):
         def run():
             if cmd:
                 try:
-                    subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=30)
+                    subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=30,
+                                   stdin=subprocess.DEVNULL)
                 except (OSError, subprocess.SubprocessError) as exc:
                     self.bridge.error.emit(f"stop command failed: {exc}")
         threading.Thread(target=run, daemon=True).start()
-        # if the monitor is still up a few seconds later, close it
-        QTimer.singleShot(4000, lambda: self.term.running and self.term.terminate())
+        self._close_strata_monitor()
 
     def _update_buttons(self) -> None:
         running = self.term.running
@@ -275,7 +336,7 @@ class MainWindow(QMainWindow):
     def _on_server(self, model) -> None:
         self._server_model = model
         if model is None:
-            self.server_label.setText(f"SERVER: offline  ({self.cfg['strata']['url']})")
+            self.server_label.setText(f"SERVER: offline  ({self.client.base})")
             self.server_label.setStyleSheet(f"color: {theme.DIM};")
         else:
             prof = self.engine.profile
@@ -305,6 +366,8 @@ class MainWindow(QMainWindow):
     def _send_text(self, text: str) -> None:
         text = text.strip()
         if not text:
+            return
+        if self.commands.handle(text):
             return
         if self._server_model is None:
             prof = self.engine.profile
@@ -345,28 +408,84 @@ class MainWindow(QMainWindow):
         """Come back with the model you used last (nothing is started or loaded yet)."""
         p = models.active_profile(self.cfg)
         if p is not None:
+            if p.is_lmstudio and not p.api_key:
+                p.api_key = self.cfg["lmstudio"].get("api_key", "")
             self._apply_profile(p, p.model)
             self._pending_note = f"Model: {p.name} (press MODEL and pick it to start it)."
 
     def _pick_model(self) -> None:
-        dlg = ModelPicker(self.cfg, self.engine.profile or models.builtin_profile(self.cfg), self)
-        if dlg.exec() != ModelPicker.Accepted or dlg.chosen is None:
+        lm = self.cfg["lmstudio"]
+        dlg = ModelPicker(self.cfg, self.engine.profile or models.builtin_profile(self.cfg),
+                          self, hw=self.hw, known=self._lm_models,
+                          discover=lambda: models.discover_lmstudio(lm["url"],
+                                                                    lm.get("api_key", "")))
+        accepted = dlg.exec() == ModelPicker.Accepted
+        if dlg.found_models() is not None:
+            self._lm_models = dlg.found_models()
+        if not accepted or dlg.chosen is None:
             return
-        self._switch_model(dlg.chosen, dlg.stop_strata)
+        self.switch_model(dlg.chosen, dlg.free_memory)
 
-    def _switch_model(self, profile, stop_strata: bool) -> None:
-        self.model_btn.setEnabled(False)
-        self._note(f"Switching to {profile.name}...", theme.DIM)
-        say = self.bridge.info.emit
+    # used by /model and /fit
+    def models_scanned(self) -> bool:
+        return self._lm_models is not None
+
+    def known_profiles(self) -> list:
+        return models.all_profiles(self.cfg, self._lm_models or [])
+
+    def scan_models(self, then=None) -> None:
+        if then is not None:
+            self._scan_waiters.append(then)
+        if self._scanning:
+            return
+        self._scanning = True
+        lm = self.cfg["lmstudio"]
 
         def run():
             try:
-                if stop_strata and profile.source != "builtin":
-                    cmd = self.cfg["strata"].get("stop_command")
-                    if cmd and models.server_ids(self.cfg["strata"]["url"]) is not None:
+                found = models.discover_lmstudio(lm["url"], lm.get("api_key", ""))
+            except Exception:
+                found = []
+            self.bridge.models_found.emit(found)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_models_found(self, found) -> None:
+        self._lm_models = list(found)
+        self._scanning = False
+        waiters, self._scan_waiters = self._scan_waiters, []
+        for then in waiters:
+            then()
+
+    def switch_model(self, profile, free_memory: bool = True) -> None:
+        lm = self.cfg["lmstudio"]
+        if profile.is_lmstudio and not profile.api_key:
+            profile.api_key = lm.get("api_key", "")
+        self.model_btn.setEnabled(False)
+        self._note(f"Switching to {profile.name}...", theme.DIM)
+        say = self.bridge.info.emit
+        strata = self.cfg["strata"]
+
+        def run():
+            model_id = None
+            try:
+                if profile.source == "builtin":
+                    if free_memory and models.server_ids(lm["url"]) is not None:
+                        models.unload_all(lm["url"], say, lm.get("api_key", ""))
+                    ids = models.server_ids(profile.url)
+                    model_id = models.resolve_model_id(profile, ids) if ids else profile.model
+                    if ids is None:
+                        say("Strata isn't running yet: press LAUNCH STRATA.")
+                else:
+                    cmd = strata.get("stop_command")
+                    if (free_memory and cmd and profile.url.rstrip("/") != strata["url"].rstrip("/")
+                            and models.server_ids(strata["url"]) is not None):
                         say("Stopping Strata to free GPU memory...")
-                        subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=30)
-                model_id = models.prepare(profile, say)
+                        subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=30,
+                                       stdin=subprocess.DEVNULL)
+                        self.bridge.strata_stopped.emit()
+                    model_id = models.prepare(
+                        profile, say,
+                        unload_others=free_memory and bool(lm.get("unload_others", True)))
             except Exception as exc:  # a failed switch must leave the old model working
                 self.bridge.error.emit(f"could not switch model: {exc}")
                 model_id = None
@@ -393,11 +512,106 @@ class MainWindow(QMainWindow):
         self.web_chk.blockSignals(True)
         self.web_chk.setChecked(bool(profile.tools))
         self.web_chk.blockSignals(False)
+        self._stats["ctx_tokens"] = 0
+        self._show_ctx()
         self._show_model()
 
     def _forget(self) -> None:
         self.engine.clear_history()
+        self._stats["ctx_tokens"] = 0
+        self._show_ctx()
         self._note("Conversation memory cleared.", theme.DIM)
+
+    # ---------------------------------------------------------------- helpers for /commands
+    def current_model_name(self) -> str:
+        prof = self.engine.profile
+        if prof is not None and prof.source != "builtin":
+            return prof.name
+        return self._server_model or self.client.model or ""
+
+    def server_online(self) -> bool:
+        return self._server_model is not None
+
+    def context_limit(self) -> int:
+        """The model's context size in tokens, when it can be known (0 = unknown)."""
+        prof = self.engine.profile
+        if prof is not None and prof.source != "builtin":
+            return int(prof.context or 0)
+        m = re.search(r"--context\s+(\d+)\s*([kK]?)\b", strata_command(self.cfg, self.hw))
+        return int(m.group(1)) * (1024 if m.group(2) else 1) if m else 0
+
+    def _show_ctx(self) -> None:
+        used, limit = self._stats["ctx_tokens"], self.context_limit()
+        if not used:
+            self.ctx_label.setText("")
+            return
+        text = f"CTX ≈ {_k(used)}" + (f" / {_k(limit)}" if limit else "")
+        full = limit and used > 0.8 * limit
+        self.ctx_label.setText(text + ("  (nearly full: /forget)" if full else ""))
+        self.ctx_label.setStyleSheet(f"color: {theme.AMBER if full else theme.DIM};")
+
+    def session_stats(self) -> dict:
+        st = self._stats
+        return {"questions": st["questions"], "answers": st["answers"],
+                "avg_tok_s": sum(st["tok_s"]) / len(st["tok_s"]) if st["tok_s"] else None,
+                "avg_first": sum(st["first"]) / len(st["first"]) if st["first"] else None,
+                "tokens": st["tokens"], "lookups": st["lookups"], "files": st["files"],
+                "ctx_tokens": st["ctx_tokens"]}
+
+    def on_document(self, doc) -> None:
+        self._stats["files"] += 1
+        self.session.append(("file", f"{doc.name} ({doc.words:,} words)"))
+        self._append(("\n" if self.log.document().characterCount() > 1 else "")
+                     + f"FILE › {doc.name} ({doc.words:,} words) goes with your next "
+                       "question\n", theme.AMBER, italic=True)
+
+    def save_transcript(self, name: str | None = None) -> Path | None:
+        if not any(role == "user" for role, _ in self.session):
+            return None
+        folder = transcript_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = name or datetime.now().strftime("phosphor-%Y-%m-%d-%H%M")
+        path = folder / (stem if stem.endswith(".md") else stem + ".md")
+        persona = ""
+        for key, style in models.STYLES.items():
+            if style["system_prompt"] == self.engine.settings.get("system_prompt"):
+                persona = key
+        path.write_text(transcript_markdown(self.session, self.current_model_name(), persona))
+        return path
+
+    def _complete(self, buffer: str) -> None:
+        line, options = self.commands.complete(buffer)
+        if options:
+            self.term.chat_print("  ".join(options[:60]), "note")
+        self.term.set_chat_buffer(line)
+
+    def _greet(self) -> None:
+        """First run: the tour on CH2. Every run: a small tip."""
+        marker = DATA_DIR / "welcomed"
+        if not marker.exists():
+            self.term.show_channel("chat")
+            self.commands.cmd_tour("")
+            try:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(f"{__version__}\n")
+            except OSError:
+                pass
+        else:
+            self.term.chat_print("TIP: " + learn.tip_of_the_day(date.today().toordinal()),
+                                 "note")
+
+    # ---------------------------------------------------------------- drag and drop
+    def dragEnterEvent(self, event) -> None:
+        if any(u.isLocalFile() for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        for url in event.mimeData().urls():
+            if isinstance(url, QUrl) and url.isLocalFile():
+                if self.cfg["ui"].get("crt_follow", True):
+                    self.term.show_channel("chat")
+                self.term.chat_print(f"> /read {url.toLocalFile()}", "command")
+                self.commands.read_file(url.toLocalFile())
 
     STATUS = {"loading": "loading…", "listening": "listening", "hearing": "hearing you",
               "transcribing": "transcribing…", "thinking": "thinking…",
@@ -443,6 +657,9 @@ class MainWindow(QMainWindow):
         self.term.chat_event("note", msg, color == theme.RED)
 
     def _on_user_text(self, text: str) -> None:
+        self._stats["questions"] += 1
+        self.session.append(("user", text))
+        self._answer_open = False
         self._append(("\n" if self.log.document().characterCount() > 1 else "") + "YOU › ",
                      theme.AMBER, bold=True)
         self._append(text + "\n", "#ffd89a")
@@ -452,6 +669,12 @@ class MainWindow(QMainWindow):
             self.term.show_channel("chat")
 
     def _write(self, kind: str, text: str) -> None:
+        if kind == "answer":
+            if self._answer_open and self.session and self.session[-1][0] == "assistant":
+                self.session[-1] = ("assistant", self.session[-1][1] + text)
+            else:
+                self.session.append(("assistant", text))
+                self._answer_open = True
         if kind == "answer" or self.cfg["ui"].get("crt_thoughts", True):
             self.term.chat_event(kind, text)
         if self._section != kind:
@@ -469,6 +692,9 @@ class MainWindow(QMainWindow):
 
     def _on_tool_call(self, name: str, args) -> None:
         detail = " · ".join(str(v) for v in args.values()) if isinstance(args, dict) else str(args)
+        self._stats["lookups"] += 1
+        self.session.append(("tool", f"{name}: {detail}"))
+        self._answer_open = False
         if self._section == "answer":
             self._append("\n", theme.DIM)
         self._append("WEB › ", "#7fd8ff", bold=True)
@@ -490,14 +716,29 @@ class MainWindow(QMainWindow):
 
     def _on_turn_done(self, stats: dict) -> None:
         self._section = None
+        self._answer_open = False
+        st = self._stats
+        st["answers"] += 1
+        st["tokens"] += int(stats.get("pieces") or 0)
+        if stats.get("approx_tok_s"):
+            st["tok_s"].append(stats["approx_tok_s"])
+        if stats.get("first_token_s") is not None:
+            st["first"].append(stats["first_token_s"])
+        if stats.get("ctx_tokens"):
+            st["ctx_tokens"] = int(stats["ctx_tokens"])
+            self._show_ctx()
         parts = []
         if stats.get("approx_tok_s"):
             parts.append(f"~{stats['approx_tok_s']:.1f} tok/s")
         if stats.get("first_token_s") is not None:
             parts.append(f"first word {stats['first_token_s']:.1f}s")
+        if stats.get("ctx_tokens"):
+            limit = self.context_limit()
+            parts.append(f"ctx {_k(stats['ctx_tokens'])}" + (f"/{_k(limit)}" if limit else ""))
         if parts:
+            self.session.append(("stats", " · ".join(parts)))
             self._append("\n   " + " · ".join(parts) + "\n", theme.DIM, italic=True)
-            self.stats_label.setText("LAST: " + " · ".join(parts))
+            self.stats_label.setText("LAST: " + " · ".join(parts[:2]))
         else:
             self._append("\n", theme.DIM)
         self.term.chat_event("done", " · ".join(parts))

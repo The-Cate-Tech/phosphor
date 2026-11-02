@@ -28,6 +28,9 @@ STYLE = {
     "stats": "\x1b[2;38;2;120;140;125m",
     "note": "\x1b[2;38;2;150;160;150m",
     "error": "\x1b[38;2;255;110;95m",
+    "help": "\x1b[38;2;170;235;190m",
+    "title": "\x1b[1;38;2;255;184;74m",
+    "command": "\x1b[38;2;127;216;255m",
 }
 _TOKENS = re.compile(r"\n|[ \t]+|[^\s]+")
 
@@ -169,6 +172,32 @@ class Formatter:
         self.section = None
         return self._block("error" if error else "note", "// ", text, 3)
 
+    def print(self, text: str, style: str = "help") -> list:
+        """Lines exactly as given (tables stay lined up), cut to the screen width.
+
+        A line starting with "## " is a heading; "$ " starts a command line.
+        """
+        self.section = None
+        out: list = []
+        self._ensure_line_start(out)
+        self.indent = 0
+        for line in text.split("\n"):
+            kind = style
+            if line.startswith("## "):
+                kind, line = "title", line[3:]
+            elif line.lstrip().startswith("$ "):
+                kind = "command"
+            out.append(("raw", STYLE.get(kind, STYLE["help"])))
+            while len(line) > self.cols:
+                out.append(("text", line[: self.cols]))
+                out.append(("raw", "\r\n"))
+                line = line[self.cols:]
+            if line:
+                out.append(("text", line))
+            out.append(("raw", RESET + "\r\n"))
+        self.col = 0
+        return out
+
 
 class ChatTape:
     """Keeps the conversation, lays it out for a screen, and types it out."""
@@ -180,10 +209,38 @@ class ChatTape:
         self.fmt = Formatter(cols, thought_cap)
         self.pending: list[tuple[str, str]] = []
         self._hold: tuple[str | None, str] = (None, "")
+        # notes and command output that arrive mid-answer wait for a break, so they
+        # never split the answer (or a word) in two
+        self._asides: list[tuple[str, tuple]] = []
+        self._streaming = False
+        self._quiet = 0.0
 
     STREAMED = ("answer", "thought")
+    ASIDES = ("note", "print")
+    ASIDE_WAIT = 1.5  # seconds without new text before a waiting note is shown anyway
 
     def add(self, kind: str, *args) -> None:
+        if kind in self.ASIDES and self._streaming:
+            self._asides.append((kind, args))
+            return
+        if kind in self.STREAMED:
+            self._streaming = True
+            self._quiet = 0.0
+        elif kind in ("user", "tool_call"):
+            self._end_stream()  # whatever waited belongs before the new question or lookup
+        self._add(kind, *args)
+        if kind == "done":
+            self._end_stream()
+
+    def _end_stream(self) -> None:
+        self._streaming = False
+        if self._asides:
+            self._flush_hold()
+            waiting, self._asides = self._asides, []
+            for kind, args in waiting:
+                self._add(kind, *args)
+
+    def _add(self, kind: str, *args) -> None:
         # streamed text arrives in token-sized pieces; merge it so a re-layout sees
         # whole sentences, and hold back a half-finished word so it never gets split
         if kind in self.STREAMED and self.events and self.events[-1][0] == kind:
@@ -218,6 +275,15 @@ class ChatTape:
     def flush(self) -> None:
         self._flush_hold()
 
+    def clear(self) -> None:
+        """Forget what is on the screen (Ctrl+L); new events start a fresh page."""
+        self.events = []
+        self.pending = []
+        self._hold = (None, "")
+        self._asides = []
+        self._streaming = False
+        self.fmt = Formatter(self.fmt.cols, self.thought_cap)
+
     def relayout(self, cols: int) -> list[tuple[str, str]]:
         """Fresh layout of everything so far (used after a resize). Returns the chunks."""
         self.fmt = Formatter(cols, self.thought_cap)
@@ -230,6 +296,10 @@ class ChatTape:
 
     def take(self, dt: float) -> str:
         """Text to feed the screen this frame: escape codes at once, visible text paced."""
+        if self._asides:
+            self._quiet += dt
+            if self._quiet >= self.ASIDE_WAIT:  # the answer has stalled: show them now
+                self._end_stream()
         budget = max(1, int(self.cps * dt))
         backlog = sum(len(t) for k, t in self.pending if k == "text")
         budget = max(budget, backlog // 20)  # catch up if the model outruns the teletype
@@ -254,8 +324,29 @@ class ChatTape:
 
     @property
     def busy(self) -> bool:
-        return bool(self.pending)
+        return bool(self.pending or self._asides)
 
 
 def render(chunks: list[tuple[str, str]]) -> str:
     return "".join(text for _, text in chunks)
+
+
+def tail_text(chunks: list[tuple[str, str]], keep_lines: int) -> str:
+    """The last `keep_lines` lines of a layout, starting in the right colour.
+
+    After a resize only the bottom of a long conversation can be seen, so feeding
+    the whole history into the screen again would be wasted work.
+    """
+    cut, count = 0, 0
+    for i in range(len(chunks) - 1, -1, -1):
+        kind, text = chunks[i]
+        if kind == "raw" and text.endswith("\r\n"):
+            count += 1
+            if count > keep_lines:
+                cut = i + 1
+                break
+    style = ""
+    for kind, text in chunks[:cut]:
+        if kind == "raw" and text.startswith("\x1b["):
+            style = text.replace("\r\n", "")
+    return (RESET + style if cut else "") + "".join(text for _, text in chunks[cut:])

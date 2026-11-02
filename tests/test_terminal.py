@@ -139,3 +139,60 @@ def test_program_output_on_hidden_channel_lights_activity(app):
     term.chat_event("note", "x")
     assert _pump(app, term, lambda t: "from-strata" in "\n".join(t.term_screen.display))
     assert term._activity["strata"] or "from-strata" in "\n".join(term.term_screen.display)
+
+
+def _settle(app, term, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        app.processEvents()
+        if not term.tape.busy and not term._type_timer.isActive():
+            break
+        time.sleep(0.005)
+    term.grab()  # paint, which brings the text layer up to date
+
+
+def test_partial_redraws_match_a_full_redraw(app):
+    """The CRT redraws only changed rows; the result must equal drawing everything."""
+    term = CRTTerminal({"bloom": False, "crt_type_cps": 5000})
+    term.resize(820, 520)
+    term.show()
+    app.processEvents()
+    term.show_channel("chat")
+    term.grab()
+    for i in range(40):  # enough to scroll the screen several times
+        term.chat_print(f"line {i:02d} " + "▇" * (i % 7) + " ok ┃ " + "x" * (i % 13), "help")
+        if i % 5 == 0:
+            term.chat_event("note", f"note {i}")
+        _settle(app, term)
+    partial = term._frame.copy()
+    term._full = True
+    term.grab()
+    assert partial == term._frame
+
+    # and on CH1, with a program moving the cursor around and erasing lines
+    term.show_channel("strata")
+    term.grab()
+    for i in range(30):
+        term.stream.feed(f"\x1b[{i % 9 + 1};{i % 20 + 1}H\x1b[2Kcell {i} \x1b[7mrev\x1b[0m"
+                         .encode())
+        term._schedule_dirty()
+        term.grab()
+    partial = term._frame.copy()
+    term._full = True
+    term.grab()
+    assert partial == term._frame
+
+
+def test_hidden_animations_rest_when_nothing_happens(app):
+    from phosphor.ui.scope import Lamps, Oscilloscope, VoiceWave
+    import numpy as np
+    scope, wave, lamps = Oscilloscope(), VoiceWave(), Lamps()
+    assert not scope._timer.isActive() and not lamps._timer.isActive()
+    assert wave._timer.interval() == VoiceWave.IDLE_MS
+    scope.push(np.zeros(480, np.int16))
+    wave.push(np.zeros(882, np.int16))
+    lamps.set_state("thinking")
+    assert scope._timer.isActive() and lamps._timer.isActive()
+    assert wave._timer.interval() == VoiceWave.LIVE_MS
+    lamps.set_state("idle")
+    assert not lamps._timer.isActive()

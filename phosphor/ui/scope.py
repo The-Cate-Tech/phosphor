@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import math
+import time
+
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import (
+    QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF, QRadialGradient,
+)
 from PySide6.QtWidgets import QWidget
 
 from . import theme
@@ -20,47 +25,46 @@ class Oscilloscope(QWidget):
         self._level = 0.0
         self._threshold = 0.0
         self._trail: QImage | None = None
-        self._timer = QTimer(self, interval=33, timeout=self.update)
-        self._timer.start()
+        self._last_push = 0.0
+        # animates only while the mic is delivering audio, then fades out and rests
+        self._timer = QTimer(self, interval=33, timeout=self._tick)
 
     def push(self, frame: np.ndarray) -> None:
         self._samples = frame.astype(np.float32) / 32768.0
+        self._last_push = time.monotonic()
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def _tick(self) -> None:
+        quiet = time.monotonic() - self._last_push
+        if quiet > 0.2:
+            self._samples = np.zeros_like(self._samples)
+            self._level *= 0.5
+        if quiet > 1.5:  # the trail has faded: stop drawing until the mic speaks again
+            self._timer.stop()
+        self.update()
 
     def set_level(self, level: float, threshold: float) -> None:
         self._level = 0.7 * self._level + 0.3 * level
         self._threshold = threshold
 
-    def paintEvent(self, event) -> None:
-        w, h = self.width(), self.height()
-        meter_w = 26
-        sw = w - meter_w - 8
-        if self._trail is None or self._trail.size() != self.size():
-            self._trail = QImage(self.size(), QImage.Format_ARGB32_Premultiplied)
-            self._trail.fill(QColor("#040805"))
+    POINTS = 120  # trace resolution; antialiased strokes cost per segment
+    GAIN = 3.0
+    METER_W = 26
 
-        t = QPainter(self._trail)
-        t.fillRect(self._trail.rect(), QColor(4, 8, 5, 90))  # fade = persistence
-        t.setRenderHint(QPainter.Antialiasing)
-        path = QPainterPath()
+    def _trace(self, tw: float, th: float) -> QPolygonF:
         n = len(self._samples)
-        gain = 3.0
-        mid = h / 2
-        for i in range(0, n, 2):
-            x = 8 + (sw - 16) * i / max(1, n - 1)
-            y = mid - max(-1.0, min(1.0, float(self._samples[i]) * gain)) * (h / 2 - 8)
-            if i == 0:
-                path.moveTo(x, y)
-            else:
-                path.lineTo(x, y)
-        t.setPen(QPen(QColor(51, 255, 138, 90), 4))
-        t.drawPath(path)
-        t.setPen(QPen(QColor(150, 255, 190), 1.4))
-        t.drawPath(path)
-        t.end()
+        idx = np.linspace(0, max(0, n - 1), self.POINTS).astype(int)
+        xs = 4 + (tw - 8) * np.arange(self.POINTS) / (self.POINTS - 1)
+        ys = th / 2 - np.clip(self._samples[idx] * self.GAIN, -1.0, 1.0) * (th / 2 - 4)
+        return QPolygonF(list(map(QPointF, xs.tolist(), ys.tolist())))
 
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(theme.PANEL_BG))
-        p.drawImage(0, 0, self._trail, 0, 0, sw, h)
+    def _grid_pixmap(self, sw: int, h: int) -> QPixmap:
+        """Graticule and rim: drawn once per size, laid over the trace every frame."""
+        pm = QPixmap(self.size() * self.devicePixelRatioF())
+        pm.setDevicePixelRatio(self.devicePixelRatioF())
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
         p.setPen(QPen(QColor(51, 255, 138, 28), 1))
         for gx in range(1, 10):
             x = sw * gx / 10
@@ -68,13 +72,45 @@ class Oscilloscope(QWidget):
         for gy in range(1, 6):
             y = h * gy / 6
             p.drawLine(QPointF(0, y), QPointF(sw, y))
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor("#0b0a08"), 2))
+        p.drawRoundedRect(QRectF(1, 1, sw - 2, h - 2), 6, 6)
+        p.end()
+        return pm
+
+    def paintEvent(self, event) -> None:
+        w, h = self.width(), self.height()
+        meter_w = self.METER_W
+        sw = w - meter_w - 8
+        # the trace lives in a half-resolution picture with phosphor persistence; scaling
+        # it up softens it like a real tube and costs a quarter of the drawing
+        tw, th = max(8, sw // 2), max(8, h // 2)
+        if self._trail is None or (self._trail.width(), self._trail.height()) != (tw, th):
+            self._trail = QImage(tw, th, QImage.Format_ARGB32_Premultiplied)
+            self._trail.fill(QColor("#040805"))
+            self._grid = self._grid_pixmap(sw, h)
+
+        t = QPainter(self._trail)
+        t.fillRect(self._trail.rect(), QColor(4, 8, 5, 90))  # fade = persistence
+        trace = self._trace(tw, th)
+        t.setPen(QPen(QColor(51, 255, 138, 90), 2))
+        t.drawPolyline(trace)
+        t.setRenderHint(QPainter.Antialiasing)
+        t.setPen(QPen(QColor(150, 255, 190), 0.8))
+        t.drawPolyline(trace)
+        t.end()
+
+        p = QPainter(self)
+        p.fillRect(QRectF(sw, 0, w - sw, h), QColor(theme.PANEL_BG))
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QRectF(0, 0, sw, h), self._trail)
+        p.drawPixmap(0, 0, self._grid)
+        mid = h / 2
         if self._threshold:
-            ty = self._threshold * gain * (h / 2 - 8)
+            ty = self._threshold * self.GAIN * (h / 2 - 8)
             p.setPen(QPen(QColor(255, 184, 74, 110), 1, Qt.DashLine))
             p.drawLine(QPointF(0, mid - ty), QPointF(sw, mid - ty))
             p.drawLine(QPointF(0, mid + ty), QPointF(sw, mid + ty))
-        p.setPen(QPen(QColor("#0b0a08"), 2))
-        p.drawRoundedRect(QRectF(1, 1, sw - 2, h - 2), 6, 6)
 
         # LED level meter: green, then amber, then red
         segs = 14
@@ -108,8 +144,7 @@ class Lamps(QWidget):
         self.state = "idle"
         self.setMinimumHeight(48)
         self._pulse = 0
-        self._timer = QTimer(self, interval=60, timeout=self._tick)
-        self._timer.start()
+        self._timer = QTimer(self, interval=60, timeout=self._tick)  # runs only when lit
 
     def _tick(self) -> None:
         self._pulse = (self._pulse + 1) % 40
@@ -117,6 +152,11 @@ class Lamps(QWidget):
 
     def set_state(self, state: str) -> None:
         self.state = state
+        lit = state not in ("idle", "")
+        if lit and not self._timer.isActive():
+            self._timer.start()
+        elif not lit:
+            self._timer.stop()
         self.update()
 
     def paintEvent(self, event) -> None:
@@ -167,12 +207,17 @@ class VoiceWave(QWidget):
         self._wave = np.zeros(256, dtype=np.float32)
         self._last_push = 0.0
         self._t = 0
-        self._timer = QTimer(self, interval=33, timeout=self._tick)
+        # 30 frames a second while the voice plays; a slow, cheap breath when quiet
+        self._timer = QTimer(self, interval=self.IDLE_MS, timeout=self._tick)
         self._timer.start()
 
+    IDLE_MS = 200
+    LIVE_MS = 33
+
     def push(self, frame: np.ndarray) -> None:
-        import time
         self._last_push = time.monotonic()
+        if self._timer.interval() != self.LIVE_MS:
+            self._timer.setInterval(self.LIVE_MS)
         f = frame.astype(np.float32) / 32768.0
         rms = float(np.sqrt(np.mean(f * f))) if f.size else 0.0
         self._env.append(min(1.0, rms * 4.0))
@@ -181,12 +226,14 @@ class VoiceWave(QWidget):
             self._wave = f[idx]
 
     def _tick(self) -> None:
-        import time
         self._t += 1
-        if time.monotonic() - self._last_push > 0.15:  # silent: let it decay
+        quiet = time.monotonic() - self._last_push
+        if quiet > 0.15:  # silent: let it decay
             last = self._env[-1] if self._env else 0.0
             self._env.append(last * 0.6)
             self._wave *= 0.6
+            if quiet > 1.0 and self._timer.interval() != self.IDLE_MS:
+                self._timer.setInterval(self.IDLE_MS)
         keep = max(1, self.width() // self.BAR)
         if len(self._env) > keep:
             del self._env[: len(self._env) - keep]
@@ -196,39 +243,63 @@ class VoiceWave(QWidget):
     def active(self) -> bool:
         return bool(self._env) and max(self._env[-6:]) > 0.02
 
-    def paintEvent(self, event) -> None:
-        import math
-        w, h = self.width(), self.height()
-        mid = h / 2
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor("#040805"))
-        p.setPen(QPen(QColor(51, 255, 138, 22), 1))
-        for gx in range(1, 12):
-            p.drawLine(QPointF(w * gx / 12, 0), QPointF(w * gx / 12, h))
-        p.drawLine(QPointF(0, mid), QPointF(w, mid))
+    POINTS = 96
 
-        # mirrored envelope bars, newest on the right
+    def _background(self) -> QPixmap:
+        w, h = self.width(), self.height()
+        key = (w, h, self.devicePixelRatioF())
+        if getattr(self, "_bg_key", None) != key:
+            self._bg_key = key
+            pm = QPixmap(self.size() * self.devicePixelRatioF())
+            pm.setDevicePixelRatio(self.devicePixelRatioF())
+            pm.fill(QColor("#040805"))
+            p = QPainter(pm)
+            p.setPen(QPen(QColor(51, 255, 138, 22), 1))
+            for gx in range(1, 12):
+                p.drawLine(QPointF(w * gx / 12, 0), QPointF(w * gx / 12, h))
+            p.drawLine(QPointF(0, h / 2), QPointF(w, h / 2))
+            p.end()
+            self._bg = pm
+        return self._bg
+
+    def paintEvent(self, event) -> None:
+        w, h = self.width(), self.height()
+        # bars and waveform are drawn at half resolution and scaled up: softer, and
+        # a quarter of the pixels to fill
+        hw_, hh = max(8, w // 2), max(8, h // 2)
+        if getattr(self, "_live", None) is None or self._live.size().toTuple() != (hw_, hh):
+            self._live = QImage(hw_, hh, QImage.Format_ARGB32_Premultiplied)
+        img = self._live
+        img.fill(Qt.transparent)
+        q = QPainter(img)
+        mid = hh / 2
+        bar = self.BAR / 2
         n = len(self._env)
         for i, level in enumerate(self._env):
-            x = w - (n - i) * self.BAR
+            x = hw_ - (n - i) * bar
             breath = 0.012 + 0.008 * math.sin((self._t + i) * 0.25)
-            amp = max(level, breath) * (h / 2 - 6)
+            amp = max(level, breath) * (hh / 2 - 3)
             age = (i + 1) / max(1, n)
-            c = QColor(51, 255, 138, int(70 + 150 * age))
-            p.fillRect(QRectF(x + 1, mid - amp, self.BAR - 2, amp * 2), c)
+            q.fillRect(QRectF(x + 0.5, mid - amp, bar - 1, amp * 2),
+                       QColor(51, 255, 138, int(70 + 150 * age)))
+        if float(np.max(np.abs(self._wave))) > 0.002:
+            m = len(self._wave)
+            idx = np.linspace(0, m - 1, self.POINTS).astype(int)
+            xs = hw_ * np.arange(self.POINTS) / (self.POINTS - 1)
+            ys = mid - np.clip(self._wave[idx] * 2.5, -1.0, 1.0) * (hh / 2 - 3)
+            line = QPolygonF(list(map(QPointF, xs.tolist(), ys.tolist())))
+            q.setPen(QPen(QColor(51, 255, 138, 70), 2.5))
+            q.drawPolyline(line)
+            q.setRenderHint(QPainter.Antialiasing)
+            q.setPen(QPen(QColor(190, 255, 215), 0.7))
+            q.drawPolyline(line)
+        q.end()
 
-        # live waveform with a soft glow
-        path = QPainterPath()
-        for i, v in enumerate(self._wave):
-            x = w * i / (len(self._wave) - 1)
-            y = mid - max(-1.0, min(1.0, float(v) * 2.5)) * (h / 2 - 6)
-            path.moveTo(x, y) if i == 0 else path.lineTo(x, y)
-        p.setPen(QPen(QColor(51, 255, 138, 70), 5))
-        p.drawPath(path)
-        p.setPen(QPen(QColor(190, 255, 215), 1.3))
-        p.drawPath(path)
-
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._background())
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QRectF(0, 0, w, h), img)
+        p.setRenderHint(QPainter.Antialiasing)
         p.setPen(QPen(QColor("#0b0a08"), 2))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 6, 6)

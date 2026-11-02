@@ -62,19 +62,25 @@ def check(cfg: dict) -> int:
          "(fine: launch it from the app)")
 
     from . import models
+    lm = cfg["lmstudio"]
+    rest = models.rest_models(lm["url"], lm.get("api_key", ""))
     lms = models.lms_bin()
-    line(True if lms else None, "lms command (LM Studio)", lms or
-         "not found: the MODEL picker can still list your models, but you'll start "
-         "LM Studio's server and load models in LM Studio yourself")
-    found = models.discover_lmstudio()
+    if rest is not None:
+        loaded = [e["display_name"] for e in rest if e["loaded"]]
+        line(True, "LM Studio server", f"online at {lm['url']}, {len(rest)} chat models"
+             + (f", loaded: {', '.join(loaded)}" if loaded else ""))
+    else:
+        line(None, "LM Studio server",
+             f"offline at {lm['url']} (fine: "
+             + ("the MODEL window starts it)" if lms else
+                "switch it on in LM Studio's Developer tab when you want it)"))
+    line(True if lms else None, "lms command", lms or
+         "not found (optional: Phosphor uses LM Studio's server API instead)")
+    found = models.discover_lmstudio(lm["url"], lm.get("api_key", ""))
     starred = sum(p.uncensored_looking for p in found)
-    line(True if found else None, "LM Studio models", f"{len(found)} chat models found"
+    line(True if found else None, "LM Studio models", f"{len(found)} chat models"
          + (f", {starred} with uncensored-looking names" if starred else "")
          if found else "none found in ~/.lmstudio/models")
-    lm_up = models.server_ids(models.LMSTUDIO_URL)
-    line(True if lm_up is not None else None, "LM Studio server",
-         f"online, {len(lm_up)} model(s) listed" if lm_up is not None
-         else "offline (fine: the MODEL window starts it when lms is installed)")
 
     hw = hardware.detect()
     print("\nThis machine")

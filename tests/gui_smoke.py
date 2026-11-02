@@ -69,21 +69,31 @@ errors = []
 win.bridge.error.connect(errors.append)
 
 
-def wiggle():
-    t = np.arange(480) / 16000
+_k = [0]
+
+
+def wiggle_step():
+    """Feed the mic scope and the voice display like live audio (30 frames a second)."""
+    k = _k[0] = _k[0] + 1
+    t = (np.arange(480) + k * 480) / 16000
     frame = (0.18 * np.sin(2 * np.pi * 180 * t) * (1 + 0.6 * np.sin(2 * np.pi * 9 * t))
              * 32767).astype(np.int16)
-    for _ in range(12):
-        win.scope.push(frame)
-        win.scope.set_level(0.07, 0.02)
-    # a few seconds of "speech" for the voice display: syllable-shaped bursts
+    win.scope.push(frame)
+    win.scope.set_level(0.07, 0.02)
+    # "speech" for the voice display: syllable-shaped bursts
     rate = 22050
-    for k in range(70):
-        tt = (np.arange(882) + k * 882) / rate
-        env = abs(np.sin(2 * np.pi * 2.3 * tt)) * (0.4 + 0.6 * abs(np.sin(2 * np.pi * 0.7 * tt)))
-        voice = (env * 0.35 * (np.sin(2 * np.pi * 140 * tt) + 0.5 * np.sin(2 * np.pi * 420 * tt))
-                 * 32767).astype(np.int16)
-        win.voice_wave.push(voice)
+    tt = (np.arange(882) + k * 882) / rate
+    env = abs(np.sin(2 * np.pi * 2.3 * tt)) * (0.4 + 0.6 * abs(np.sin(2 * np.pi * 0.7 * tt)))
+    voice = (env * 0.35 * (np.sin(2 * np.pi * 140 * tt) + 0.5 * np.sin(2 * np.pi * 420 * tt))
+             * 32767).astype(np.int16)
+    win.voice_wave.push(voice)
+
+
+_feeder = QTimer(interval=33, timeout=wiggle_step)
+
+
+def wiggle():
+    _feeder.start()
     win.lamps.set_state("speaking")
 
 

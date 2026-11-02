@@ -38,12 +38,32 @@ CREATIVE_PROMPT = (
     "Stay in character. Keep replies short unless asked for more."
 )
 
+TEACHER_PROMPT = (
+    "You are a patient teacher speaking out loud through a text-to-speech voice. Explain "
+    "one idea at a time in plain words, use a short everyday comparison when it helps, "
+    "and end with a quick question that checks the listener understood or invites the "
+    "next step. No markdown, lists or emoji. Keep each reply under about eight sentences."
+)
+
+COACH_PROMPT = (
+    "You are a Linux terminal coach speaking out loud through a text-to-speech voice, "
+    "helping someone who is learning bash on Rocky Linux and Fedora-style systems. Teach "
+    "one command at a time: say the command, then what each part and flag does, then "
+    "what output to expect. Prefer safe, read-only commands first. Before anything that "
+    "deletes, overwrites or needs sudo, say clearly what it changes and how to undo it. "
+    "Spell out symbols when they matter, such as pipe, tilde, dash dash. No markdown."
+)
+
 # sampling and personality starting points for a model you have not tuned yet
 STYLES: dict[str, dict] = {
     "assistant": {"system_prompt": SYSTEM_PROMPT, "temperature": 0.7, "top_p": None,
-                  "max_tokens": 700},
+                  "max_tokens": 700, "label": "assistant (short, factual)"},
     "creative": {"system_prompt": CREATIVE_PROMPT, "temperature": 1.0, "top_p": 0.95,
-                 "max_tokens": 600},
+                 "max_tokens": 600, "label": "creative (looser, plain-spoken)"},
+    "teacher": {"system_prompt": TEACHER_PROMPT, "temperature": 0.6, "top_p": None,
+                "max_tokens": 600, "label": "teacher (one idea at a time)"},
+    "coach": {"system_prompt": COACH_PROMPT, "temperature": 0.4, "top_p": None,
+              "max_tokens": 700, "label": "terminal coach (learn bash)"},
 }
 
 # file names that usually mean "safety tuning removed". A guess from the name only.
@@ -67,10 +87,20 @@ class Profile:
     tools: bool = False  # web search; small chat models often handle it badly
     reasoning: bool = False  # send reasoning_effort / enable_thinking (Strata, Qwen3)
     extra: dict = field(default_factory=dict)  # any other request fields, e.g. min_p
-    key: str = ""  # LM Studio model key, for `lms load`
+    key: str = ""  # LM Studio model key, for loading it
     path: str = ""
     size_gb: float = 0.0
     note: str = ""
+    api_key: str = ""  # sent as "Authorization: Bearer"; empty = none
+    # what LM Studio reports about the model (shown and explained in the picker)
+    params: str = ""  # e.g. 8B
+    quant: str = ""  # e.g. Q4_K_M
+    arch: str = ""  # e.g. llama
+    max_context: int = 0
+    vision: bool = False
+    tool_use: bool = False  # trained for tool calling
+    thinks: bool = False  # a reasoning model: give it room to think before answering
+    context: int = 0  # the context length it is loaded with (0 = unknown)
 
     @property
     def uncensored_looking(self) -> bool:
@@ -100,7 +130,13 @@ class Profile:
         p.reasoning = bool(p.reasoning)
         if p.kind == "strata":
             p.reasoning = True
+        if not isinstance(p.extra, dict):
+            p.extra = {}
         return p
+
+    @property
+    def is_lmstudio(self) -> bool:
+        return self.source == "lmstudio" or bool(self.key)
 
     def with_style(self, style: str) -> "Profile":
         s = STYLES[style]
@@ -164,7 +200,7 @@ def saved_profiles(state: dict) -> list[Profile]:
 def save_profile(profile: Profile, path: Path | None = None) -> None:
     state = load_state(path)
     kept = [p for p in state["profiles"] if p.get("name") != profile.name]
-    kept.append({**profile.to_dict(), "source": "saved"})
+    kept.append({**profile.to_dict(), "source": "saved", "api_key": ""})
     state["profiles"] = kept
     save_state(state, path)
 
@@ -183,7 +219,7 @@ def set_active(profile: "Profile | str", path: Path | None = None) -> None:
     state = load_state(path)
     if isinstance(profile, Profile):
         state["active"] = profile.name
-        state["active_profile"] = profile.to_dict()
+        state["active_profile"] = {**profile.to_dict(), "api_key": ""}  # keys stay in config
     else:
         state["active"] = profile
         state.pop("active_profile", None)
@@ -209,6 +245,118 @@ def active_profile(cfg: dict, path: Path | None = None) -> Profile | None:
 
 
 # ------------------------------------------------------------------ LM Studio
+# Three ways to learn what LM Studio has, best first:
+#   1. its REST API (/api/v1/models, documented, includes what is loaded) when the
+#      server is running,
+#   2. its `lms ls --json` command,
+#   3. scanning the model folder for .gguf files.
+# Loading uses POST /api/v1/models/load, falling back to `lms load`.
+
+class HTTPStatusError(Exception):
+    def __init__(self, code: int, detail: str) -> None:
+        super().__init__(f"HTTP {code}: {detail}")
+        self.code = code
+
+
+def _http_json(url: str, data: dict | None = None, timeout: float = 5.0,
+               api_key: str = ""):
+    """GET (or POST when data is given) and parse JSON. None if nothing answers."""
+    headers = {"Accept": "application/json"}
+    body = None
+    if data is not None:
+        body = json.dumps(data).encode()
+        headers["Content-Type"] = "application/json"
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(url, data=body, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:300]
+        raise HTTPStatusError(exc.code, detail) from exc
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+
+
+def _first(d: dict, *keys, default=None):
+    for k in keys:
+        if d.get(k) not in (None, ""):
+            return d[k]
+    return default
+
+
+def _entry(raw: dict) -> dict | None:
+    """One model from LM Studio (REST v1, REST v0 or `lms ls --json`) in one shape."""
+    kind = str(_first(raw, "type", default="llm")).lower()
+    if kind not in ("llm", "vlm"):
+        return None  # embedding and other non-chat models
+    key = _first(raw, "key", "modelKey", "model_key", "id", "identifier", "path")
+    if not key:
+        return None
+    quant = raw.get("quantization")
+    if isinstance(quant, dict):
+        quant = quant.get("name")
+    caps = raw.get("capabilities") if isinstance(raw.get("capabilities"), dict) else {}
+    loaded: list[dict] = []
+    for inst in raw.get("loaded_instances") or []:
+        if isinstance(inst, dict) and inst.get("id"):
+            conf = inst.get("config") if isinstance(inst.get("config"), dict) else {}
+            loaded.append({"id": str(inst["id"]),
+                           "context_length": int(conf.get("context_length") or 0)})
+    if raw.get("state") == "loaded" and not loaded:  # REST v0
+        loaded.append({"id": str(key), "context_length": 0})
+    return {
+        "key": str(key),
+        "display_name": str(_first(raw, "display_name", "displayName", default=key)),
+        "publisher": str(_first(raw, "publisher", default="")),
+        "arch": str(_first(raw, "architecture", "arch", default="")),
+        "quant": str(quant or ""),
+        "size_bytes": float(_first(raw, "size_bytes", "sizeBytes", default=0) or 0),
+        "params": str(_first(raw, "params_string", "paramsString", default="")),
+        "max_context": int(_first(raw, "max_context_length", "maxContextLength",
+                                  default=0) or 0),
+        "path": str(_first(raw, "path", default="")),
+        "vision": bool(caps.get("vision") or raw.get("vision") or kind == "vlm"),
+        "tool_use": bool(caps.get("trained_for_tool_use") or raw.get("trainedForToolUse")),
+        "thinks": bool(caps.get("reasoning")),
+        "loaded": loaded,
+    }
+
+
+def rest_models(url: str = LMSTUDIO_URL, api_key: str = "") -> list[dict] | None:
+    """LM Studio's model list from its REST API, or None if that isn't available."""
+    base = url.rstrip("/")
+    for path, field_name in (("/api/v1/models", "models"), ("/api/v0/models", "data")):
+        try:
+            data = _http_json(base + path, timeout=3.0, api_key=api_key)
+        except HTTPStatusError:
+            continue  # older LM Studio: try the next version of the API
+        if data is None:
+            return None  # nothing is listening
+        if isinstance(data, dict) and isinstance(data.get(field_name), list):
+            return [e for e in (_entry(m) for m in data[field_name]
+                                if isinstance(m, dict)) if e]
+    return None
+
+
+def _profile_from_entry(e: dict, url: str) -> Profile:
+    bits = [b for b in (e["params"], e["quant"], e["arch"]) if b]
+    if e["max_context"]:
+        bits.append(f"up to {e['max_context'] // 1024}K context")
+    for flag, word in (("vision", "sees images"), ("tool_use", "tool use"),
+                       ("thinks", "thinks before answering")):
+        if e[flag]:
+            bits.append(word)
+    if e["loaded"]:
+        bits.append("loaded now")
+    return Profile(
+        name=e["key"], source="lmstudio", key=e["key"], model=e["key"], path=e["path"],
+        size_gb=round(e["size_bytes"] / 1e9, 1), url=url, note=", ".join(bits),
+        params=e["params"], quant=e["quant"], arch=e["arch"], max_context=e["max_context"],
+        vision=e["vision"], tool_use=e["tool_use"], thinks=e["thinks"])
+
+
 def lmstudio_roots(home: Path | None = None) -> list[Path]:
     home = home or Path.home()
     roots = [home / ".lmstudio" / "models", home / ".cache" / "lm-studio" / "models"]
@@ -228,7 +376,11 @@ def lmstudio_roots(home: Path | None = None) -> list[Path]:
     return out
 
 
-def scan_disk(roots: list[Path]) -> list[Profile]:
+_QUANT = re.compile(r"(?:^|[-_.])((?:IQ|Q)\d(?:_[0-9A-Z]+)*|F16|BF16|F32|MXFP4)(?:$|[-_.])", re.I)
+_PARAMS = re.compile(r"(?:^|[-_.])(\d+(?:\.\d+)?[BM])(?:$|[-_.])", re.I)
+
+
+def scan_disk(roots: list[Path], url: str = LMSTUDIO_URL) -> list[Profile]:
     """Find chat models by looking for .gguf files (vision projectors and extra shards skipped)."""
     out: dict[str, Profile] = {}
     for root in roots:
@@ -250,9 +402,13 @@ def scan_disk(roots: list[Path]) -> list[Profile]:
             full = f"{publisher}/{label}" if publisher else label
             if full in out:
                 continue
+            quant = _QUANT.search(label)
+            params = _PARAMS.search(label)
             out[full] = Profile(
                 name=full, source="lmstudio", path=rel, key=rel, model=rel,
-                size_gb=round(size / 1e9, 1), url=LMSTUDIO_URL)
+                size_gb=round(size / 1e9, 1), url=url,
+                quant=quant.group(1).upper() if quant else "",
+                params=params.group(1).upper() if params else "")
     return list(out.values())
 
 
@@ -260,72 +416,69 @@ def lms_bin() -> str | None:
     found = shutil.which("lms")
     if found:
         return found
-    guess = Path.home() / ".lmstudio" / "bin" / "lms"
-    return str(guess) if guess.exists() else None
+    for guess in (Path.home() / ".lmstudio" / "bin" / "lms",
+                  Path.home() / ".cache" / "lm-studio" / "bin" / "lms"):
+        if guess.exists():
+            return str(guess)
+    return None
 
 
 def _run(args: list[str], timeout: float) -> tuple[int, str]:
+    """Run a command that must never wait for keyboard input."""
     try:
-        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, str(exc)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
 def _json_list(text: str) -> list[dict]:
-    start = min([i for i in (text.find("["), text.find("{")) if i >= 0], default=-1)
-    if start < 0:
+    starts = [i for i in (text.find("["), text.find("{")) if i >= 0]
+    if not starts:
         return []
     try:
-        data = json.loads(text[start:])
+        data = json.loads(text[min(starts):])
     except ValueError:
         return []
     if isinstance(data, dict):
         data = data.get("models") or data.get("data") or []
-    return [d for d in data if isinstance(d, dict)]
+    return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
 
 
-def lms_list() -> list[Profile]:
-    """The library as LM Studio's own CLI reports it: gives the exact model keys."""
+def lms_list(url: str = LMSTUDIO_URL) -> list[Profile]:
+    """The library as LM Studio's own CLI reports it."""
     lms = lms_bin()
     if not lms:
         return []
-    rc, out = _run([lms, "ls", "--json"], 20)
+    rc, out = _run([lms, "ls", "--llm", "--json"], 20)
+    if rc != 0:
+        rc, out = _run([lms, "ls", "--json"], 20)
     if rc != 0:
         return []
-    found = []
-    for item in _json_list(out):
-        if str(item.get("type", "llm")).lower() not in ("llm", ""):
-            continue
-        key = item.get("modelKey") or item.get("identifier") or item.get("path") or ""
-        if not key:
-            continue
-        name = item.get("displayName") or key
-        size = float(item.get("sizeBytes") or 0) / 1e9
-        bits = [b for b in (item.get("paramsString"), item.get("architecture")) if b]
-        if item.get("trainedForToolUse"):
-            bits.append("tool use")
-        found.append(Profile(
-            name=str(key), source="lmstudio", key=str(key), model=str(key),
-            path=str(item.get("path") or ""), size_gb=round(size, 1), url=LMSTUDIO_URL,
-            note=", ".join(bits) or str(name)))
-    return found
+    return [_profile_from_entry(e, url) for e in (_entry(d) for d in _json_list(out)) if e]
 
 
-def discover_lmstudio(home: Path | None = None) -> list[Profile]:
+def discover_lmstudio(url: str = LMSTUDIO_URL, api_key: str = "",
+                      home: Path | None = None) -> list[Profile]:
     """Every chat model LM Studio has, uncensored-looking ones first."""
-    profiles = lms_list() or scan_disk(lmstudio_roots(home))
+    entries = rest_models(url, api_key)
+    if entries:
+        profiles = [_profile_from_entry(e, url) for e in entries]
+    else:
+        profiles = lms_list(url) or scan_disk(lmstudio_roots(home), url)
     return sorted(profiles, key=lambda p: (not p.uncensored_looking, p.name.lower()))
 
 
 # ------------------------------------------------------------------ server handling
-def server_ids(url: str, timeout: float = 2.0) -> list[str] | None:
+def server_ids(url: str, timeout: float = 2.0, api_key: str = "") -> list[str] | None:
     try:
-        with urllib.request.urlopen(url.rstrip("/") + "/v1/models", timeout=timeout) as r:
-            data = json.load(r)
-    except (OSError, ValueError, urllib.error.URLError):
+        data = _http_json(url.rstrip("/") + "/v1/models", timeout=timeout, api_key=api_key)
+    except HTTPStatusError:
         return None
-    return [m.get("id", "") for m in data.get("data", [])]
+    if not isinstance(data, dict):
+        return None
+    return [m.get("id", "") for m in data.get("data", []) if isinstance(m, dict)]
 
 
 def _norm(text: str) -> str:
@@ -346,15 +499,50 @@ def resolve_model_id(profile: Profile, ids: list[str]) -> str:
     return profile.model
 
 
-def prepare(profile: Profile, say: Callable[[str], None],
-            wait_s: float = 40.0, load_timeout: float = 600.0) -> str | None:
+def _find_entry(profile: Profile, entries: list[dict]) -> dict | None:
+    for e in entries:
+        if e["key"] in (profile.key, profile.model):
+            return e
+    want = {_norm(profile.key), _norm(profile.model), _norm(Path(profile.path).name)}
+    want.discard("")
+    for e in entries:
+        names = {_norm(e["key"]), _norm(Path(e["path"]).name)} - {""}
+        if names & want:
+            return e
+    return None
+
+
+def unload_all(url: str, say: Callable[[str], None], api_key: str = "",
+               keep: str = "") -> int:
+    """Unload every model LM Studio has in memory except `keep`. Returns how many."""
+    entries = rest_models(url, api_key) or []
+    n = 0
+    for e in entries:
+        if e["key"] == keep:
+            continue
+        for inst in e["loaded"]:
+            try:
+                _http_json(url.rstrip("/") + "/api/v1/models/unload",
+                           {"instance_id": inst["id"]}, timeout=60, api_key=api_key)
+            except HTTPStatusError:
+                lms = lms_bin()
+                if lms:
+                    _run([lms, "unload", inst["id"]], 60)
+            say(f"Unloaded {e['display_name']} from LM Studio to free memory.")
+            n += 1
+    return n
+
+
+def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = True,
+            wait_s: float = 40.0, load_timeout: float = 900.0) -> str | None:
     """Make sure the profile's server is up and, for LM Studio, the model is loaded.
 
     Returns the model id to request, or None if the server could not be reached.
     """
-    is_lmstudio = profile.source == "lmstudio" or profile.url.rstrip("/") == LMSTUDIO_URL
-    ids = server_ids(profile.url)
-    lms = lms_bin() if is_lmstudio else None
+    lmstudio = profile.is_lmstudio
+    key = profile.api_key
+    ids = server_ids(profile.url, api_key=key)
+    lms = lms_bin() if lmstudio else None
     if ids is None:
         if lms:
             say("Starting LM Studio's server...")
@@ -362,28 +550,58 @@ def prepare(profile: Profile, say: Callable[[str], None],
             end = time.monotonic() + wait_s
             while ids is None and time.monotonic() < end:
                 time.sleep(1.0)
-                ids = server_ids(profile.url)
+                ids = server_ids(profile.url, api_key=key)
         if ids is None:
-            if is_lmstudio:
+            if lmstudio:
                 say("LM Studio's server is not running. In LM Studio open the Developer tab "
-                    "and start the server (or install its lms command), then pick again.")
+                    "and switch the server on, then pick the model again.")
             else:
                 say(f"Nothing is answering at {profile.url}. Start that server first.")
             return None
+    if not lmstudio:
+        return resolve_model_id(profile, ids)
+
+    entries = rest_models(profile.url, key)
+    entry = _find_entry(profile, entries) if entries else None
+    if entry is not None:
+        if unload_others:
+            unload_all(profile.url, say, key, keep=entry["key"])
+        if entry["loaded"]:
+            profile.context = entry["loaded"][0]["context_length"]
+            return entry["loaded"][0]["id"]
+        say(f"Loading {entry['display_name']} into memory (the first load can take a "
+            "minute)...")
+        try:
+            done = _http_json(profile.url.rstrip("/") + "/api/v1/models/load",
+                              {"model": entry["key"], "echo_load_config": True},
+                              timeout=load_timeout, api_key=key)
+            if isinstance(done, dict):
+                secs = done.get("load_time_seconds")
+                conf = done.get("load_config") if isinstance(done.get("load_config"),
+                                                             dict) else {}
+                profile.context = int(conf.get("context_length") or 0)
+                say(f"Loaded{f' in {secs:.0f} s' if isinstance(secs, (int, float)) else ''}"
+                    + (f", with room for {profile.context:,} tokens of context."
+                       if profile.context else "."))
+                return str(done.get("instance_id") or entry["key"])
+        except HTTPStatusError as exc:
+            if exc.code not in (404, 405):  # 404/405: an LM Studio without this endpoint
+                say(f"LM Studio could not load it ({exc}).")
+                return None
     if lms and profile.key:
         rc, out = _run([lms, "ps", "--json"], 20)
-        loaded = {str(d.get("modelKey", "")) for d in _json_list(out)} | \
-                 {str(d.get("identifier", "")) for d in _json_list(out)}
-        if rc != 0 or profile.key not in loaded:
-            say(f"Loading {profile.name} in LM Studio (the first load can take a minute)...")
-            rc, out = _run([lms, "load", profile.key, "--yes"], load_timeout)
+        listed = _json_list(out) if rc == 0 else []
+        loaded = {str(_first(d, "modelKey", "identifier", "key", default="")) for d in listed}
+        if profile.key not in loaded:
+            say(f"Loading {profile.name} with lms (the first load can take a minute)...")
+            rc, out = _run([lms, "load", profile.key], load_timeout)
             if rc != 0:
                 say("lms could not load it: " + (out.strip().splitlines() or ["unknown error"])[-1]
                     + ". Continuing; LM Studio may load it on the first request.")
-            ids = server_ids(profile.url) or ids
-    elif is_lmstudio and not lms and ids is not None and profile.model not in ids:
-        say("The lms command was not found, so I can't load models for you. Load this model "
-            "in LM Studio, or turn on 'Just-in-time model loading' in its server settings.")
+            ids = server_ids(profile.url, api_key=key) or ids
+    elif profile.model not in ids:
+        say("I couldn't load this model myself. Load it in LM Studio, or turn on "
+            "just-in-time model loading in its server settings.")
     return resolve_model_id(profile, ids)
 
 

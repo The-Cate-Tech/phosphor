@@ -7,6 +7,8 @@ style="tooltext":  same, but the tool call is raw <tool_call>{...}</tool_call> t
 style="notools":   rejects any request that includes tools (HTTP 400)
 style="overthink": unless thinking is switched off, thinks until max_tokens runs out and
                    never answers (finish_reason "length"), like Qwen on a hard question
+style="slow":      sends the headers, then reads the prompt for 6 seconds before the first
+                   token, like a long prompt on a CPU-offloaded model
 """
 
 from __future__ import annotations
@@ -107,12 +109,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
+            if self.style == "slow":
+                self.wfile.flush()
+                for _ in range(60):  # "prompt processing"
+                    time.sleep(0.1)
             if self.style == "overthink":
                 source = _overthink_chunks(req)
             elif self.style in ("tool", "tooltext"):
                 source = _tool_chunks(self.style, req)
             else:
-                source = _chunks("tags" if self.style == "notools" else self.style)
+                source = _chunks("tags" if self.style in ("notools", "slow") else self.style)
             for delta in source:
                 if "finish" in delta:
                     obj = {"choices": [{"index": 0, "delta": {},

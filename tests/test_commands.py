@@ -1,0 +1,179 @@
+"""The CH2 slash commands, driven through a real (offscreen) main window."""
+
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from phosphor import bench, config, hardware, models  # noqa: E402
+from phosphor.models import Profile  # noqa: E402
+from phosphor.plugins import load_registry  # noqa: E402
+from phosphor.ui import window as window_mod  # noqa: E402
+from phosphor.ui.commands import HELP, TOUR  # noqa: E402
+
+from mock_strata import serve  # noqa: E402
+
+HW = hardware.Hardware(cpu_model="AMD Ryzen 7 7735HS", physical_cores=8, threads=16,
+                       ram_gb=30.6, gpus=[hardware.GPU(0, "NVIDIA GeForce RTX 4060 Laptop GPU",
+                                                       8188)])
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def win(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(window_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(window_mod, "transcript_dir", lambda: tmp_path / "transcripts")
+    monkeypatch.setattr(models, "STATE_PATH", tmp_path / "models.json")
+    monkeypatch.setattr(bench, "BENCH_PATH", tmp_path / "bench.csv")
+    srv, handler, url = serve("tags")
+    cfg = config.load(Path("/nonexistent.toml"))
+    cfg["strata"]["url"] = url
+    cfg["lmstudio"]["url"] = "http://127.0.0.1:9"  # no LM Studio here
+    cfg["tts"]["backend"] = "none"
+    cfg["ui"]["boot_animation"] = False
+    cfg["ui"]["show_hardware"] = False
+    cfg["stt"]["preload"] = False
+    w = window_mod.MainWindow(cfg, load_registry(), hw=HW)
+    w.handler = handler
+    w.resize(1280, 800)
+    w.show()
+    pump(app, lambda: w.server_online())
+    yield w
+    w.closeEvent = lambda e: (w.engine.shutdown(), e.accept())
+    w.close()
+    srv.shutdown()
+
+
+def pump(app, pred, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        app.processEvents()
+        if pred():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def printed(w) -> str:
+    return "\n".join(str(a[0]) for k, a in w.term.tape.events if k == "print")
+
+
+def test_help_and_a_typo(app, win):
+    win._send_text("/help")
+    assert HELP.splitlines()[1] in printed(win)
+    win._send_text("/hepl")
+    assert "Did you mean /help?" in printed(win)
+    assert not win.handler.requests  # commands never reach the model
+
+
+def test_tab_completes_like_a_shell(app, win):
+    c = win.commands.complete
+    assert c("/ex") == ("/explain ", [])
+    assert c("/think m") == ("/think medium", [])
+    line, options = c("/persona c")
+    assert line == "/persona c" and set(options) == {"creative", "coach"}
+    assert c("/explain quant") == ("/explain quantization", [])
+    win._complete("/he")
+    assert win.term.chat_buffer == "/help "
+
+
+def test_tab_completes_file_paths(app, win, tmp_path):
+    (tmp_path / "notes-2026.txt").write_text("x")
+    (tmp_path / "music").mkdir()
+    line, _ = win.commands.complete(f"/read {tmp_path}/no")
+    assert line == f"/read {tmp_path}/notes-2026.txt"
+    line, _ = win.commands.complete(f"/read {tmp_path}/mu")
+    assert line == f"/read {tmp_path}/music/"
+
+
+def test_dials_change_the_engine(app, win):
+    win._send_text("/temp 1.1")
+    assert win.engine.settings["temperature"] == 1.1
+    assert "loose and creative" in printed(win)
+    win._send_text("/persona coach")
+    assert win.engine.settings["system_prompt"] == models.COACH_PROMPT
+    win._send_text("/think low")
+    assert win.engine.reasoning_effort == "low" and win.effort_btn.text().endswith("LOW")
+    win._send_text("/web off")
+    assert not win.engine.tools_enabled and not win.web_chk.isChecked()
+    win._send_text("/system")
+    assert "Linux terminal coach" in printed(win)
+
+
+def test_explain_and_decode(app, win):
+    win._send_text("/explain kv cache")
+    assert "## KV CACHE" in printed(win)
+    win._send_text("/decode Dolphin3.0-Llama3.1-8B-Q4_K_M")
+    out = printed(win)
+    assert "Llama 3.1 (Meta)" in out and "Dolphin" in out and "sweet spot" in out
+
+
+def test_read_ask_and_save(app, win, tmp_path):
+    f = tmp_path / "plan.txt"
+    f.write_text("The garden needs tomatoes, basil and a fence.")
+    win._send_text(f"/read {f}")
+    assert pump(app, lambda: win.engine.attachments)
+    assert "[+] plan.txt" in printed(win)
+    win._send_text("what does the garden need?")
+    assert pump(app, lambda: win._stats["answers"] == 1)
+    assert "tomatoes" in win.handler.requests[-1]["messages"][-1]["content"]
+    win._send_text("/save")
+    saved = list((tmp_path / "transcripts").glob("phosphor-*.md"))
+    assert len(saved) == 1
+    text = saved[0].read_text()
+    assert "**You:** what does the garden need?" in text
+    assert "*Attached file: plan.txt" in text and "**AI:** Mixture of experts" in text
+
+
+def test_bench_then_board_then_stats(app, win, tmp_path):
+    win._send_text("/bench")
+    assert pump(app, lambda: (tmp_path / "bench.csv").exists())
+    assert "tok/s" in printed(win)
+    win._send_text("/bench list")
+    assert "SPEED BOARD" in printed(win)
+    win._send_text("hello")
+    assert pump(app, lambda: win._stats["answers"] == 1)
+    win._send_text("/stats")
+    out = printed(win)
+    assert "questions    1" in out and "context now" in out
+    assert "8.0K" in win.ctx_label.text()  # Strata on an 8 GB card runs an 8K context
+
+
+def test_models_and_fit_list_lm_studio_models(app, win):
+    win._lm_models = [Profile(name="dolphin3.0-llama3.1-8b", source="lmstudio",
+                              key="dolphin3.0-llama3.1-8b", size_gb=4.9, params="8B",
+                              quant="Q4_K_M"),
+                      Profile(name="mid-20b", source="lmstudio", key="mid-20b", size_gb=13,
+                              params="20B"),
+                      Profile(name="big-70b", source="lmstudio", key="big-70b", size_gb=42,
+                              params="70B")]
+    win._send_text("/model")
+    out = printed(win)
+    assert "★dolphin3.0-llama3.1-8b" in out and "FITS ~" in out
+    assert "SPILLS" in out and "TOO BIG" in out
+    win._send_text("/fit")
+    out = printed(win)
+    assert "WILL IT FIT?" in out and "GB in RAM)" in out and "TOO BIG" in out
+    win._send_text("/fit dolphin")
+    out = printed(win)
+    assert "FITS: needs about" in out and "Llama 3.1 (Meta)" in out
+    win._send_text("/model nothing-like-this")
+    assert "No model matches" in printed(win)
+
+
+def test_first_run_shows_the_tour_then_tips(app, win, tmp_path):
+    marker = tmp_path / "welcomed"
+    marker.unlink(missing_ok=True)
+    win.term.clear_chat_screen()
+    win._greet()
+    assert TOUR.splitlines()[1] in printed(win) and marker.exists()
+    win._greet()
+    assert "TIP: " in printed(win)

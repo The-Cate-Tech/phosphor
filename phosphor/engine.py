@@ -19,8 +19,10 @@ from typing import Callable
 
 import numpy as np
 
+from . import bench as benchmark
 from .audio import Player, Recorder
 from .llm import StrataClient, ToolsUnsupported
+from .reader import approx_tokens
 from .textproc import SentenceChunker, clean_for_speech
 from .tools import Toolbox
 from .vad import Endpointer, frame_rms
@@ -70,6 +72,7 @@ class Callbacks:
     tool_call: Callable[[str, dict], None] = lambda name, args: None
     tool_result: Callable[[str, str], None] = lambda name, result: None
     speech_frame: Callable[[np.ndarray], None] = lambda f: None
+    bench_done: Callable[[dict], None] = lambda result: None
 
 
 class VoiceEngine:
@@ -106,6 +109,7 @@ class VoiceEngine:
         self.stt = None
         self.tts = None
         self.history: list[dict] = []
+        self._attachments: list = []  # files from /read, sent with the next question
         # the tool calls and results behind the most recent answer, so a follow-up like
         # "read me what you found" still has them; older turns keep only plain Q&A
         self._last_tools: list[dict] = []
@@ -276,6 +280,9 @@ class VoiceEngine:
         with self._lock:
             self._turn += 1
             self._cancel.set()
+        abort = getattr(self.client, "abort", None)
+        if abort is not None:
+            abort()  # the server stops generating, and the worker is free at once
         self.player.stop()
         for q in (self._speech, self._audio):
             while True:
@@ -302,7 +309,7 @@ class VoiceEngine:
             "max_tokens": profile.max_tokens,
         }
         self.client = StrataClient(profile.url, model_id if model_id is not None
-                                   else profile.model)
+                                   else profile.model, api_key=profile.api_key)
         self.client.send_reasoning = bool(profile.reasoning)
         self.client.extra = profile.request_extra()
         self.reasoning_effort = (base.get("reasoning_effort") or None) if profile.reasoning \
@@ -315,6 +322,32 @@ class VoiceEngine:
         self.history.clear()
         self._last_tools, self._last_tools_answer = [], None
 
+    def update_settings(self, **changes) -> None:
+        """Change the personality or sampling without dropping the conversation."""
+        self.settings.update(changes)
+
+    def attach_document(self, doc) -> None:
+        """A file from /read: it goes to the model together with your next question."""
+        self._attachments.append(doc)
+
+    @property
+    def attachments(self) -> list:
+        return list(self._attachments)
+
+    def system_prompt(self, with_tools: bool | None = None) -> str:
+        """Exactly what the model is told before the conversation (see /system)."""
+        if with_tools is None:
+            with_tools = (self.tools_enabled and self._tools_supported
+                          and bool(self.toolbox.tools))
+        return (self.settings["system_prompt"] + VOICE_PROMPT + date_prompt()
+                + (TOOL_PROMPT if with_tools else ""))
+
+    def run_bench(self) -> None:
+        """Measure this model's speed (queued like a question, so it never overlaps one)."""
+        if self._state in BUSY:
+            self.cancel()
+        self._submit(("bench", None))
+
     # ---------------------------------------------------------------- worker
     def _current(self, turn: int) -> bool:
         return turn == self._turn
@@ -325,6 +358,9 @@ class VoiceEngine:
             if not self._current(turn):
                 continue
             try:
+                if kind == "bench":
+                    self._bench(turn)
+                    continue
                 if kind == "audio":
                     self._set_state(TRANSCRIBING)
                     if self.stt is None and not self._wait_for_whisper(turn):
@@ -369,9 +405,16 @@ class VoiceEngine:
 
     def _respond(self, turn: int, text: str) -> None:
         s = self.settings
+        if self._attachments:
+            docs, self._attachments = self._attachments, []
+            files = "\n\n".join(
+                f'<file name="{d.name}">\n{d.text}\n</file>'
+                + ("\n(The file was longer; this is the beginning.)" if d.truncated else "")
+                for d in docs)
+            text = f"{files}\n\n{text}"
         self.history.append({"role": "user", "content": text})
         use_tools = self.tools_enabled and self._tools_supported and bool(self.toolbox.tools)
-        base = s["system_prompt"] + VOICE_PROMPT + date_prompt()
+        base = self.system_prompt(with_tools=False)
         messages = self._messages(base + (TOOL_PROMPT if use_tools else ""))
         tool_msgs: list[dict] = []
         self._set_state(THINKING)
@@ -393,9 +436,12 @@ class VoiceEngine:
             calls: list[dict] = []
             stats = {}
             try:
+                budget = THINK_BUDGET.get(effort, 3000)
+                if not thinks and self.profile is not None and self.profile.thinks:
+                    budget = THINK_BUDGET["medium"]  # it thinks and can't be told not to
                 stream = self.client.stream_chat(
                     messages, cancel=cancel,
-                    max_tokens=int(s["max_tokens"]) + THINK_BUDGET.get(effort, 3000),
+                    max_tokens=int(s["max_tokens"]) + budget,
                     temperature=float(s["temperature"]),
                     tools=self.toolbox.specs() if offer else None,
                     reasoning_effort=effort)
@@ -502,6 +548,12 @@ class VoiceEngine:
                  "content": answer or "(I did not manage to answer that.)"}
         self.history.append(reply)
         self._last_tools, self._last_tools_answer = tool_msgs, reply
+        # how full the model's context is: everything sent plus the reply (an estimate)
+        stats = dict(stats or {})
+        stats["ctx_tokens"] = sum(approx_tokens(m.get("content") or "")
+                                  + approx_tokens(json.dumps(m.get("tool_calls") or ""))
+                                  for m in messages) + approx_tokens(answer)
+        stats["tool_rounds"] = round_no
         self.cb.turn_done(stats)
         if speak:
             for sentence in answer_chunker.flush():
@@ -509,6 +561,36 @@ class VoiceEngine:
             self._speech.put((turn, None, False))  # end-of-turn marker
         else:
             self._set_state(self._rest_state())
+
+    def _bench(self, turn: int) -> None:
+        """Same prompt every time, greedy, thinking off where possible: comparable runs."""
+        self._set_state(THINKING)
+        p = self.profile
+        switchable = p is None or p.reasoning
+        effort = "none" if switchable else None
+        budget = THINK_BUDGET["medium"] if (p is not None and p.thinks and not switchable) else 0
+        messages = [{"role": "system", "content": benchmark.SYSTEM},
+                    {"role": "user", "content": benchmark.PROMPT}]
+        stats: dict = {}
+        error = None
+        try:
+            for kind, payload in self.client.stream_chat(
+                    messages, cancel=self._cancel, max_tokens=benchmark.MAX_TOKENS + budget,
+                    temperature=0.0, reasoning_effort=effort):
+                if not self._current(turn):
+                    break
+                if kind == "done":
+                    stats = payload
+        except Exception as exc:  # report it like any other failed run
+            error = f"{type(exc).__name__}: {exc}"
+        if not self._current(turn):
+            return
+        self.cb.bench_done({
+            "model": self.client.model or stats.get("model", ""),
+            "tok_s": stats.get("approx_tok_s"), "first_token_s": stats.get("first_token_s"),
+            "tokens": stats.get("pieces", 0), "seconds": stats.get("seconds", 0.0),
+            "error": error})
+        self._set_state(self._rest_state())
 
     # ---------------------------------------------------------------- speech
     def _synth_loop(self) -> None:

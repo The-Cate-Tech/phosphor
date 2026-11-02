@@ -6,6 +6,7 @@ install. Raw 16-bit mono PCM goes through stdin/stdout.
 
 from __future__ import annotations
 
+import functools
 import shlex
 import shutil
 import subprocess
@@ -18,7 +19,9 @@ import numpy as np
 from .vad import FRAME_SAMPLES, SAMPLE_RATE
 
 
+@functools.lru_cache(maxsize=1)
 def _pw_cat_has_raw() -> bool:
+    """Asked once: this used to run `pw-cat --help` before every spoken sentence."""
     exe = shutil.which("pw-cat")
     if not exe:
         return False

@@ -7,7 +7,9 @@ model's raw text through instead, <think> and <tool_call> tags are handled too.
 
 from __future__ import annotations
 
+import http.client
 import json
+import socket
 import threading
 import time
 import urllib.error
@@ -22,15 +24,46 @@ class ToolsUnsupported(Exception):
 
 
 class StrataClient:
-    def __init__(self, url: str, model: str = "", timeout: float = 600) -> None:
+    def __init__(self, url: str, model: str = "", timeout: float = 600,
+                 api_key: str = "") -> None:
         self.base = url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self.api_key = api_key
         self.send_reasoning = True  # Strata and Qwen-style servers; off for plain models
         self.extra: dict = {}  # more request fields from the profile, e.g. top_p
+        self._resp = None  # the reply being streamed, so abort() can cut it off
+        self._resp_lock = threading.Lock()
+
+    def _headers(self, **more: str) -> dict:
+        h = dict(more)
+        if self.api_key:
+            h["Authorization"] = f"Bearer {self.api_key}"
+        return h
+
+    def abort(self) -> None:
+        """Cut off the reply being streamed right now (HUSH, or a new question).
+
+        Closing the connection makes the server stop generating, and frees the
+        worker straight away instead of after the next token arrives, which can
+        be many seconds while a long prompt is still being read.
+        """
+        with self._resp_lock:
+            resp = self._resp
+        if resp is None:
+            return
+        try:
+            sock = resp.fp.raw._sock  # the socket under http.client's buffered reader
+            sock.shutdown(socket.SHUT_RDWR)
+        except (AttributeError, OSError, ValueError):
+            try:
+                resp.close()
+            except Exception:
+                pass
 
     def list_models(self, timeout: float = 2.0) -> list[str]:
-        with urllib.request.urlopen(f"{self.base}/v1/models", timeout=timeout) as r:
+        req = urllib.request.Request(f"{self.base}/v1/models", headers=self._headers())
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.load(r)
         return [m.get("id", "") for m in data.get("data", [])]
 
@@ -71,7 +104,8 @@ class StrataClient:
         req = urllib.request.Request(
             f"{self.base}/v1/chat/completions",
             data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            headers=self._headers(**{"Content-Type": "application/json",
+                                     "Accept": "text/event-stream"}),
         )
         splitter = TagSplitter()
         calls: dict[int, dict] = {}
@@ -88,9 +122,16 @@ class StrataClient:
             detail = exc.read().decode("utf-8", "replace")[:300]
             if tools and exc.code in (400, 422, 501):
                 raise ToolsUnsupported(detail) from exc
+            if exc.code == 401:
+                raise RuntimeError("The model server wants an API key (HTTP 401). Set "
+                                   "api_key for this model or in [lmstudio].") from exc
             raise RuntimeError(f"The model server answered HTTP {exc.code}: {detail}") from exc
+        with self._resp_lock:
+            self._resp = resp
+        if cancel is not None and cancel.is_set():
+            self.abort()
         with resp:
-            for raw in resp:
+            for raw in _iter_lines(resp, cancel):
                 if cancel is not None and cancel.is_set():
                     stopped = True
                     break
@@ -131,6 +172,9 @@ class StrataClient:
                         else:
                             answer_chars += len(text) if kind == "answer" else 0
                             yield (kind, text)
+        with self._resp_lock:
+            self._resp = None
+        stopped = stopped or (cancel is not None and cancel.is_set())
         for kind, text in splitter.flush():
             if kind == "tool":
                 tool_text.append(text)
@@ -165,6 +209,19 @@ class StrataClient:
             "finish_reason": finish,
             "answer_chars": answer_chars,
         })
+
+
+def _iter_lines(resp, cancel):
+    """Lines of the event stream; ends quietly when abort() shuts the socket."""
+    try:
+        for raw in resp:
+            yield raw
+            if cancel is not None and cancel.is_set():
+                return
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        if cancel is not None and cancel.is_set():
+            return
+        raise
 
 
 def _parse_tool_text(blob: str) -> dict | None:

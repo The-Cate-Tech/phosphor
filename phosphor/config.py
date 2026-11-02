@@ -72,6 +72,11 @@ DEFAULTS: dict = {
         "max_result_chars": 2500,
         "timeout_s": 12,
     },
+    "lmstudio": {
+        "url": "http://127.0.0.1:1234",  # LM Studio's server (Developer tab)
+        "api_key": "",  # only if you switched on authentication in LM Studio
+        "unload_others": True,  # free GPU memory: one LM Studio model loaded at a time
+    },
     "ui": {
         "phosphor": "color",  # color | green | amber
         "scanlines": True,

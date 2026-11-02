@@ -2,9 +2,13 @@
 
 A retro voice front-end for the [Strata](https://github.com/Niko1221/Strata) local LLM engine. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a free offline voice reads the answer to you while a green soundwave moves with it.
 
+It's also built to pull newcomers in: the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, and `/read` lets a model read your own files without them leaving the machine.
+
 | CH1: Strata's monitor | CH2: the conversation as a terminal session |
 |---|---|
 | ![CH1](docs/screenshot.png) | ![CH2](docs/screenshot-chat.png) |
+| **Commands on CH2** (`/fit` shown) | **The MODEL picker** explains each model |
+| ![commands](docs/screenshot-commands.png) | ![picker](docs/screenshot-picker.png) |
 
 ## Install
 
@@ -28,14 +32,9 @@ Options:
 - `./install.sh --gpu-whisper` adds the CUDA libraries (about 1.5 GB) so Whisper can run on a spare NVIDIA card. Only worth it on two-GPU machines (see below).
 - `PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh` skips the voice and Whisper downloads.
 
-### Upgrading from 0.1
+### Upgrading
 
-If you never edited `config.toml`, it's replaced with the new one and the old file is kept as `config.toml.v0.1.bak`. If you edited it, your file is kept. The installer then:
-
-- switches off reading thoughts aloud
-- adds `reasoning_effort = "low"`
-- adds the `[tools]` section
-- keeps a backup as `config.toml.bak`
+If you never edited `config.toml`, it's replaced with the new one and the old file is kept as `config.toml.old.bak`. If you edited it, your file is kept (backup: `config.toml.bak`) and the installer only adds what is new, such as the `[lmstudio]` section. Anything missing from your file uses its default.
 
 ## Machines
 
@@ -71,16 +70,41 @@ Laudato si is Pope Francis's 2015 encyclical…     the answer, typed out telety
   [35.5 tok/s · first word 3.0s]
 ```
 
-The bottom line of CH2 is a **command line**. Type a question and press Enter, the same as the text box. It also supports:
+The bottom line of CH2 is a **command line**. Type a question and press Enter, the same as the text box, or a `/command` (next section). It also supports:
 
-- **Up / Down** to recall earlier questions
-- **Esc** to clear the line
+- **Tab** to complete commands, their arguments and file paths
+- **Up / Down** to recall earlier lines
+- **Esc** to clear the line, **Ctrl+L** to clear the screen
 - **Ctrl+V** to paste
 - **Ctrl+C** to hush the current answer
 
 The right end of that line shows what the AI is doing (thinking…, searching…, speaking).
 
 When you ask something, the CRT jumps to CH2 on its own (`ui.crt_follow`). Press Alt+1 to watch Strata's tok/s while it answers. The teletype speeds up when the model gets ahead of it, so it never lags behind the voice.
+
+## Commands, and learning as you go
+
+Type these on CH2 (or in the text box). Tab completes them.
+
+| Command | What it does |
+|---|---|
+| `/help`, `/tour` | the command list; the two-minute welcome (shown once on the first run) |
+| `/model [n or name]` | lists Strata and your LM Studio models with fit badges, or switches to one |
+| `/persona [name]` | swaps the personality and keeps the conversation: *assistant*, *creative*, *teacher* (one idea at a time, checks you followed), *coach* (a Linux terminal coach for bash on Rocky) |
+| `/temp`, `/think`, `/web` | temperature, Strata's thinking, web lookups, each with a one-line explanation |
+| `/read FILE` | gives the model a text, Markdown, code, PDF (needs `pdftotext` from `poppler-utils`), Word `.docx` or LibreOffice `.odt` file. It goes with your next question and never leaves the machine. Dropping a file on the window does the same. Long files are cut to fit the model's context. |
+| `/fit [name]` | which of your models fit in graphics memory, and roughly how fast they'll run (below) |
+| `/bench`, `/bench list` | measures the current model (same prompt, temperature 0, thinking off where it can be, so runs compare) and keeps a speed board of your models in `~/.local/share/phosphor/bench.csv` |
+| `/decode [name]` | explains a model name: `Qwen3.6-35B-A3B-UD-Q4_K_XL` is Qwen 3.6, 35 billion parameters with 3 billion active per token, 4-bit Unsloth Dynamic quantization… |
+| `/explain [term]` | an offline glossary of 26 terms: token, context, quantization, MoE, VRAM, offload, temperature, top-p, KV cache, abliterated and more |
+| `/system` | shows the hidden instructions the model gets before your first message |
+| `/stats` | this session: questions, average speed, tokens, lookups, how full the context is |
+| `/save` | the conversation as Markdown in `~/Documents/Phosphor/` |
+| `/forget`, `/clear` | clear the model's memory; clear the screen |
+
+Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), and so does the status bar. It turns amber near the limit, which is when a long chat starts forgetting its beginning.
+
+**How `/fit` estimates.** A model needs about its file size in memory, plus room for the conversation (the KV cache, about 0.015 GB per thousand tokens per billion parameters) and half a gigabyte of working space. Speed is mostly memory bandwidth: every token reads the active weights once, so tok/s ≈ 0.7 × the card's bandwidth ÷ the bytes read. Phosphor knows the bandwidth of the RTX 30, 40 and 50 series (laptop and desktop). These are rules of thumb, labelled as such. On the laptop's RTX 4060 an 8B model at Q4 comes out at about 37 tok/s, and a 12B spills into RAM at about 10.
 
 ## Using it
 
@@ -94,7 +118,7 @@ When you ask something, the CRT jumps to CH2 on its own (`ui.crt_follow`). Press
 | **✕ HUSH** | Cuts off the answer, including generation, lookups and speech |
 | **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
 | **⟲ FORGET** | Clears conversation memory |
-| **⌬ MODEL** | Switch models: Strata, anything in your LM Studio library, or your own profiles (see below) |
+| **⌬ MODEL** | Switch models: Strata, anything in your LM Studio library, or your own profiles (see below). LAUNCH STRATA also switches back to Strata. |
 | SPEAK / WEB / BARGE-IN | Voice output, web lookups, interrupting by talking |
 
 The lamps follow each turn: LISTEN → HEAR → STT → THINK → WEB → SPEAK. **MIC** is your microphone and **VOICE** is the model's voice as it speaks.
@@ -107,30 +131,46 @@ Each request includes today's date. Without it, the model assumed it was still 2
 
 ## Other models (LM Studio and friends)
 
-Strata runs one model family. **⌬ MODEL** opens a list with:
+Strata runs one model family. **⌬ MODEL** (or `/model`) opens a list with:
 
 - **[STRATA]**: the default, set up by `[strata]` in config.toml
-- **[LM STUDIO]**: every chat model in your LM Studio library. Phosphor asks LM Studio's `lms` command, or scans `~/.lmstudio/models` (and a moved downloads folder) for `.gguf` files if `lms` isn't installed. Vision projectors, embedding models and extra file shards are skipped. **★** marks names that look uncensored (abliterated, Dolphin, Josiefied, Lexi, uncensored…). That is only a guess from the file name.
+- **[LM STUDIO]**: every chat model in your LM Studio library. Phosphor asks LM Studio's server API (`/api/v1/models`) when the server is running, which also says what's loaded. Otherwise it uses the `lms ls` command, or scans `~/.lmstudio/models` (and a moved downloads folder) for `.gguf` files. Vision projectors, embedding models and extra file shards are skipped. **★** marks names that look uncensored (abliterated, Dolphin, Josiefied, Lexi, uncensored…). That is only a guess from the file name.
 - **[SAVED]** and **[CONFIG]**: your own profiles
 
-For each model you pick a **personality** (*assistant* is short and factual; *creative* runs looser at temperature 1.0 and is told that strong language and insults are fine when you ask for them), a temperature, and whether it may search the web. **★ SAVE PROFILE** keeps those settings for that model.
+Selecting a model shows **what it is** beside the list: the name decoded (family, size, fine-tune, quantization), its context length and abilities, and the fit estimate for this machine.
+
+For each model you pick a **personality** (*assistant*, *creative*, *teacher* or *coach*), a temperature, and whether it may search the web. *Creative* runs at temperature 1.0 and is told that strong language and insults are fine when you ask for them. **★ SAVE PROFILE** keeps those settings for that model.
 
 When you pick an LM Studio model, Phosphor:
 
-1. stops Strata first if it's running, so the GPU memory is free (you can untick that)
-2. starts LM Studio's server (`lms server start`) if it isn't up
-3. loads the model (`lms load`) unless it's already loaded
+1. stops Strata if it's running, and unloads any other LM Studio model, so the GPU memory is free (untick "free GPU memory first" to skip this)
+2. starts LM Studio's server with `lms server start` if it isn't up and `lms` is installed
+3. loads the model through LM Studio's API (`POST /api/v1/models/load`), falling back to `lms load`
 4. clears the conversation, so the new model doesn't inherit the last one's replies
 
-Without `lms`, start the server in LM Studio's Developer tab and load the model there (or turn on just-in-time loading). Running `~/.lmstudio/bin/lms bootstrap` once puts `lms` on your PATH. Phosphor remembers your last model and selects it at startup, but doesn't start or load anything until you press MODEL and pick it.
+Switching back to Strata unloads LM Studio's models the same way. If you switched on authentication in LM Studio, put the token in `[lmstudio] api_key`. Phosphor remembers your last model and selects it at startup, but doesn't start or load anything until you pick it again. API keys are never written to the saved profiles.
 
 Things to know:
 
 - **Uncensored comes from the model, not from Phosphor.** An abliterated model answers what Qwen refused. Phosphor adds no filter of its own, and the *creative* prompt only stops the model from softening language you asked for.
 - **Web search is off by default for LM Studio models.** Small models often fumble tool calls. If the server rejects tools, Phosphor turns them off and keeps going.
-- **THINK shows n/a** for these models. Reasoning switches are only sent to Strata, or to profiles with `reasoning = true`.
-- **Speed on 8 GB.** A 7–8B model at Q4 (about 5 GB) fits entirely in the laptop's VRAM, usually beating Strata's 35B in tokens per second. It is noticeably less knowledgeable.
-- Any OpenAI-compatible server works through a `[[profiles]]` entry: llama.cpp's `llama-server`, Ollama on port 11434, or LM Studio on another machine on your tailnet. See the end of `config.example.toml`.
+- **THINK shows n/a** for these models. Reasoning switches are only sent to Strata, or to profiles with `reasoning = true`. Models LM Studio marks as thinking models get extra token room so the thinking doesn't eat the answer.
+- **Speed on 8 GB.** A 7–8B model at Q4 (about 5 GB) fits entirely in the laptop's VRAM, usually beating Strata's 35B in tokens per second. It is noticeably less knowledgeable. `/fit` and `/bench` show the difference.
+- Any OpenAI-compatible server works through a `[[profiles]]` entry: llama.cpp's `llama-server`, Ollama on port 11434, or LM Studio on another machine on your tailnet. A profile can carry an `api_key`. See the end of `config.example.toml`.
+
+## Light on the CPU
+
+Strata uses the CPU to run a mixture-of-experts model's experts, so every bit of CPU the GUI takes can cost tokens per second. In 0.5 the CRT only redraws the rows that changed. The case, glass and scanlines are drawn once per window size. The glow is rebuilt at most ten times a second. The mic scope and voice wave draw at half resolution and rest when there's no sound. HUSH now closes the connection, so the model stops generating at once, even while it's still reading a long prompt.
+
+Measured offscreen on the build machine, as share of one CPU core (the measuring loop itself accounts for about 2.5%):
+
+| Situation | 0.4 | 0.5 |
+|---|---|---|
+| idle | 20.6% | 3.6% |
+| Strata's monitor updating | 27.7% | 7.2% |
+| an answer streaming onto CH2 | 82.8% | 12.2% |
+| the voice wave while speaking | 63.5% | 12.0% |
+| the mic scope (VOICE on) | more than a full core | about 5% |
 
 ## Web lookups
 
@@ -195,21 +235,26 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, 98 tests, plus offscreen screenshots):
+Tested in a Linux sandbox (`python -m pytest`, 152 tests, plus offscreen screenshots and CPU measurements):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
 - the full loop: tool call → lookup → result back to the model → spoken answer, with thoughts never spoken and history kept to plain Q&A
 - the web tools against mock DuckDuckGo (both page layouts), Wikipedia and vatican.va pages. That covers Windows-1252 encoding, English-only filtering, passage picking, captcha/refusal handling, and blocking of local addresses and redirects.
 - hardware parsing for the Ryzen 9 9900X, Ryzen 9 5900X, Ryzen 7 7735HS, RTX 4060 (laptop and desktop) and RTX 4070 Ti Super + 4060. Covers the per-machine Strata command and where Whisper goes.
-- the MODEL picker: finding LM Studio models on disk (skipping vision projectors and extra shards, following a moved downloads folder), reading a stand-in `lms ls --json`, starting and loading through a stand-in `lms`, saved profiles, the last model coming back at startup, and a full switch in the GUI where the next question goes to the second server with the new temperature, prompt and no reasoning switches
-- the CRT terminal and both channels (word-wrapping that never splits a streamed word, the teletype pacing, the CH2 prompt and its keys, re-layout on resize), the voice display timing, the audio plumbing (with stand-in commands), and the installer in throwaway home folders (fresh install, plus upgrades over untouched and edited 0.1 configs)
+- the MODEL picker against a stand-in LM Studio server built from LM Studio's documented API (listing, what's loaded, loading, unloading the others, API keys, the older v0 API), a stand-in `lms`, a disk scan (skipping vision projectors and extra shards, following a moved downloads folder), saved profiles, the last model coming back at startup, and a full switch in the GUI
+- every `/command` through a real (offscreen) window: Tab completion including file paths, `/read` then a question then `/save`, `/bench` then the board, `/stats`, `/fit`, `/model`, the personalities, and the first-run tour
+- the name decoder, the glossary, the fit estimates, and reading text, Word and LibreOffice files
+- that HUSH frees the app at once while a slow server is still reading the prompt (this test fails on 0.4)
+- the CRT terminal and both channels: word-wrapping that never splits a streamed word, notes that wait until an answer pauses, the teletype pacing, the CH2 prompt and its keys, re-layout on resize, and that redrawing only the changed rows gives exactly the same pixels as redrawing everything
+- the voice display timing, the audio plumbing (with stand-in commands), and the installer's config upgrade over untouched and edited configs
 
 **Not tested**, because the sandbox has no sound hardware, GPU or real web access:
 
 - real DuckDuckGo, Wikipedia and vatican.va responses
 - Strata's real tool calling with Qwen3.6
-- the real LM Studio and its `lms` command (the JSON field names and the `--yes` flag come from LM Studio's docs, not a live run)
+- the real LM Studio. The API calls follow LM Studio's documentation, but haven't been run against the app itself. If loading fails, the transcript shows LM Studio's own error message.
+- PDF reading with a real `pdftotext`
 - Whisper on a GPU
 - the real hardware gauges on your machines
 

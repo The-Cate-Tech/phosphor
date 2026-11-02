@@ -75,3 +75,35 @@ def test_relayout_rewraps_everything_at_new_width():
     assert all(len(ln) <= 24 for ln in narrow)
     joined = " ".join(narrow).split()
     assert "Kenobi," in joined and "indeed" in joined
+
+
+def test_a_note_in_the_middle_of_an_answer_waits_for_the_end():
+    tape = ChatTape(60)
+    tape.add("user", "what is a mixture of experts?")
+    tape.add("answer", "Mix")
+    tape.add("note", "Whisper ready.")
+    tape.add("answer", "ture of experts models are fast.")
+    tape.add("done", "38 tok/s")
+    tape.flush()
+    out = re.sub(r"\x1b\[[0-9;]*m", "", render(tape.pending))
+    assert "Mixture of experts models are fast." in out
+    assert out.index("Mixture") < out.index("[38 tok/s]") < out.index("Whisper ready.")
+
+
+def test_a_waiting_note_shows_if_the_answer_stalls():
+    tape = ChatTape(60)
+    tape.add("answer", "Partial answer that stops")
+    tape.add("note", "error: connection lost")
+    first = tape.take(0.1)
+    assert "connection lost" not in first and tape.busy
+    later = "".join(tape.take(0.5) for _ in range(4))
+    assert "connection lost" in later and "stops" in first + later
+
+
+def test_notes_before_a_new_question_come_out_first():
+    tape = ChatTape(60)
+    tape.add("answer", "An answer")
+    tape.add("print", "TIP: try /fit")
+    tape.add("user", "next question")
+    out = render(tape.pending)
+    assert out.index("TIP") < out.index("next question")
