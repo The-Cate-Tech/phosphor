@@ -17,6 +17,7 @@ from .. import __version__, learn, models
 from .. import bench as benchmark
 from ..config import DATA_DIR
 from ..reader import ReadError, read_document
+from ..trace import format_trace, last_pieces
 
 HELP = """## PHOSPHOR COMMANDS
   /help              this list
@@ -34,9 +35,14 @@ HELP = """## PHOSPHOR COMMANDS
   /system            the hidden instructions the model gets
   /stats             this session in numbers
   /save              save the conversation as a Markdown file
+  /copy [what]       the last answer; all, screen, or raw (for bug reports)
+  /raw [n]           what was really sent and streamed in the last exchange
+  /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
   /clear             clear this screen (Ctrl+L)
-Tab completes. Up and Down recall. Ctrl+C stops an answer."""
+Tab completes. Up and Down recall. Ctrl+C stops an answer.
+Drag to select, Ctrl+Shift+C copies, right-click for more. Mouse wheel
+or Shift+PgUp/PgDn scrolls back."""
 
 TOUR = """## WELCOME TO PHOSPHOR
 Everything here runs on this computer. What you type or say, and
@@ -61,7 +67,7 @@ Things to try:
 
 COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
-            "/forget", "/clear"]
+            "/forget", "/clear", "/copy", "/raw", "/tokens"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -128,6 +134,7 @@ class Commands:
             "/think": ["none", "low", "medium", "high"],
             "/web": ["on", "off"],
             "/bench": ["list"],
+            "/copy": ["all", "screen", "raw"],
             "/model": [p.name for p in self.win.known_profiles()],
             "/models": [p.name for p in self.win.known_profiles()],
             "/fit": [p.name for p in self.win.known_profiles()],
@@ -475,6 +482,66 @@ class Commands:
         if limit and ctx and ctx > 0.8 * limit:
             self.say("The context is nearly full, so the oldest messages will drop out. "
                      "/forget starts fresh. /explain context")
+
+    def _trace(self, arg: str):
+        traces = list(self.win.engine.traces)
+        n = int(arg) if arg.strip().isdigit() else 1
+        if not traces:
+            self.out("Nothing recorded yet: ask the model something first.", "note")
+            return None
+        if not 1 <= n <= len(traces):
+            self.out(f"Only {len(traces)} exchanges are kept. /raw 1 is the latest.", "note")
+            return None
+        return traces[-n]
+
+    def cmd_copy(self, arg: str) -> None:
+        words = arg.split()
+        what = words[0].lower() if words else ""
+        if what == "":
+            answers = [t for role, t in self.win.session if role == "assistant"]
+            text, label = (answers[-1].strip() if answers else ""), "the last answer"
+        elif what == "all":
+            text = self.win.transcript_text()
+            label = "the whole conversation (Markdown)"
+        elif what == "screen":
+            text = self.win.term.screen_text()
+            label = f"everything on {'CH2' if self.win.term.channel == 'chat' else 'CH1'}"
+        elif what == "raw":
+            t = self._trace(words[1] if len(words) > 1 else "")
+            if t is None:
+                return
+            text = format_trace(t, __version__)
+            label = "the raw exchange (paste it into a bug report or a chat)"
+        else:
+            self.out("Use /copy, /copy all, /copy screen or /copy raw [n].", "error")
+            return
+        if not text:
+            self.out("Nothing to copy yet.", "note")
+            return
+        self.win.term.copy_text(text)
+        self.out(f"Copied {label}: {len(text):,} characters.", "note")
+
+    def cmd_raw(self, arg: str) -> None:
+        t = self._trace(arg)
+        if t is None:
+            return
+        self.out(format_trace(t, __version__, tokens=False), "raw")
+        self.say("Scroll back with the mouse wheel or Shift+PgUp. /copy raw puts all of "
+                 "it, tokens included, on the clipboard. It stays in memory only.")
+
+    def cmd_tokens(self, arg: str) -> None:
+        t = self._trace(arg)
+        if t is None:
+            return
+        pieces = last_pieces(t)
+        if not pieces:
+            self.out("That exchange streamed no text.", "note")
+            return
+        self.out(f"## TOKENS: {len(pieces)} pieces, in alternating colours", "help")
+        self.win.term.chat_tokens([p for _, p in pieces])
+        self.say("Each colour change is one piece as the server streamed it, and one piece "
+                 "is almost always one token. ⏎ marks a line break. Notice how common "
+                 "words are one token and rare words get split. /explain token")
 
     def cmd_save(self, arg: str) -> None:
         path = self.win.save_transcript(arg or None)

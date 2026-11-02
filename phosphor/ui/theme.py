@@ -78,6 +78,13 @@ QComboBox, QDoubleSpinBox {{
     border-radius: 3px; padding: 4px 6px;
 }}
 QComboBox QAbstractItemView {{ background: #070b08; color: {GREEN}; }}
+QMenu {{
+    background: {PANEL_FACE}; color: {LABEL}; border: 1px solid {PANEL_EDGE}; padding: 4px;
+}}
+QMenu::item {{ padding: 5px 22px 5px 14px; }}
+QMenu::item:selected {{ background: #1d3a2a; color: {GREEN}; }}
+QMenu::item:disabled {{ color: #5a5345; }}
+QMenu::separator {{ height: 1px; background: {PANEL_EDGE}; margin: 4px 8px; }}
 QScrollBar:vertical {{ background: #0c0b09; width: 10px; }}
 QScrollBar::handle:vertical {{ background: {PANEL_EDGE}; border-radius: 4px; min-height: 20px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}

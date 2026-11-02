@@ -89,9 +89,13 @@ class StrataClient:
         reasoning_effort: str | None = None,
         stop: list[str] | None = None,
         implicit_think: bool = False,
+        trace: dict | None = None,
     ) -> Iterator[tuple[str, object]]:
         """Yield ('thought', text), ('answer', text), ('tool_call', call), maybe
         ('orphan_close', '') and finally ('done', stats).
+
+        `trace`, if given, is filled with the exact request and every streamed piece
+        as it arrived (for /raw and /copy raw).
 
         A tool call is {'id', 'name', 'arguments'} with arguments as a JSON string
         (native tool calls) or a dict (parsed from <tool_call> text). Closing the
@@ -118,12 +122,17 @@ class StrataClient:
         )
         st = {"splitter": TagSplitter(implicit=implicit_think), "calls": {},
               "tool_text": [], "first": None, "pieces": 0, "answer_chars": 0,
-              "finish": None, "stopped": False}
+              "finish": None, "stopped": False, "trace": trace}
+        if trace is not None:
+            trace.update(url=f"{self.base}/v1/chat/completions",
+                         request=json.loads(json.dumps(payload)), pieces=[])
         t0 = time.monotonic()
         try:
             resp = urllib.request.urlopen(req, timeout=self.timeout)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
+            if trace is not None:
+                trace["error"] = f"HTTP {exc.code}: {detail}"
             if tools and exc.code in (400, 422, 501):
                 raise ToolsUnsupported(detail) from exc
             if stop and exc.code in (400, 422):
@@ -138,7 +147,13 @@ class StrataClient:
             self.abort()
         try:
             yield from self._read(resp, cancel, st)
-        finally:  # also when the caller closes us early (HUSH, the turn guard)
+        except GeneratorExit:  # the caller stopped reading (HUSH, the turn guard)
+            if trace is not None:
+                trace.update(closed_early=True, seconds=time.monotonic() - t0,
+                             first_token_s=(st["first"] - t0) if st["first"] else None,
+                             finish_reason=st["finish"])
+            raise
+        finally:  # also when the caller closes us early
             with self._resp_lock:
                 if self._resp is resp:
                     self._resp = None
@@ -167,6 +182,11 @@ class StrataClient:
         end = time.monotonic()
         first, pieces = st["first"], st["pieces"]
         gen_time = end - (first or end)
+        if trace is not None:
+            trace["finish_reason"] = st["finish"]
+            trace["seconds"] = end - t0
+            trace["first_token_s"] = (first - t0) if first else None
+            trace["tok_s"] = (pieces - 1) / gen_time if pieces > 1 and gen_time > 0 else None
         yield ("done", {
             "model": model,
             "pieces": pieces,
@@ -216,6 +236,14 @@ class StrataClient:
                 st["pieces"] += 1
                 if st["first"] is None:
                     st["first"] = time.monotonic()
+                tr = st["trace"]
+                if tr is not None:
+                    if reasoning:
+                        tr["pieces"].append(("reasoning", reasoning))
+                    if content:
+                        tr["pieces"].append(("content", content))
+                    for tc in delta.get("tool_calls") or []:
+                        tr["pieces"].append(("tool_call", json.dumps(tc)))
             if reasoning:
                 splitter.explicit()  # the server separates the thinking itself
                 yield ("thought", reasoning)

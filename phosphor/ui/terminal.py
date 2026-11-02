@@ -22,10 +22,10 @@ import time
 import pyte
 from PySide6.QtCore import QObject, QPointF, QRectF, QSocketNotifier, Qt, QTimer, Signal
 from PySide6.QtGui import (
-    QBrush, QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient,
-    QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion,
+    QBrush, QClipboard, QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QKeySequence,
+    QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from . import theme
 from .chattape import ChatTape, tail_text
@@ -172,11 +172,21 @@ class PtyProcess(QObject):
                 pass
 
 
-class _ReplyScreen(pyte.Screen):
-    """pyte screen that answers terminal queries (cursor position, device attrs)."""
+HISTORY_LINES = 1000  # scrollback per channel
+
+
+def _history_screen_init(screen, rows: int) -> None:
+    """One prev_page()/next_page() call moves exactly one line."""
+    screen.history = screen.history._replace(ratio=1 / max(1, rows))
+
+
+class _ReplyScreen(pyte.HistoryScreen):
+    """pyte screen with scrollback that answers terminal queries (cursor position,
+    device attributes)."""
 
     def __init__(self, cols, rows, reply):
-        super().__init__(cols, rows)
+        super().__init__(cols, rows, history=HISTORY_LINES)
+        _history_screen_init(self, rows)
         self._reply = reply
 
     def write_process_input(self, data: str) -> None:
@@ -276,16 +286,19 @@ class CRTTerminal(QWidget):
     chat_interrupt = Signal()
     chat_complete = Signal(str)  # Tab on CH2: the window answers with complete_chat()
     channel_changed = Signal(str)
+    copied = Signal(int)  # characters put on the clipboard
 
     BEZEL = 22
     PAD = 12
     GLOW_MS = 100  # the glow trails the text by up to this long, like phosphor persistence
+    RELAYOUT_LINES = 400  # how much of a long conversation to lay out again after a resize
 
     def __init__(self, ui_cfg: dict, parent=None) -> None:
         super().__init__(parent)
         self.ui = ui_cfg
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.setCursor(Qt.IBeamCursor)
         self.setMinimumSize(520, 360)
 
         family = ui_cfg.get("font_family") or ""
@@ -306,7 +319,8 @@ class CRTTerminal(QWidget):
         self.proc.finished.connect(self._on_finished)
         self.term_screen = _ReplyScreen(self.cols, self.rows, self.proc.write)
         self.stream = pyte.ByteStream(self.term_screen)
-        self.chat_screen = pyte.Screen(self.cols, self.rows - 1)
+        self.chat_screen = pyte.HistoryScreen(self.cols, self.rows - 1, history=HISTORY_LINES)
+        _history_screen_init(self.chat_screen, self.rows - 1)
         self.chat_stream = pyte.Stream(self.chat_screen)
         self.tape = ChatTape(self.cols, thought_cap=int(ui_cfg.get("crt_thoughts_max", 600)),
                              cps=int(ui_cfg.get("crt_type_cps", 160)))
@@ -336,6 +350,14 @@ class CRTTerminal(QWidget):
         self._static_key = None
         self._cursor_rect: QRectF | None = None  # where the cursor was last drawn
 
+        # mouse selection, in visible-screen cells: (row, col)
+        self._sel_anchor: tuple[int, int] | None = None
+        self._sel_end: tuple[int, int] | None = None
+        self._sel_text = ""  # what was selected, captured when the mouse let go
+        self._selecting = False
+        self._last_dclick = 0.0
+        self.menu_extras = lambda: []  # the window adds its own items to the right-click menu
+
         self._cursor_on = True
         self._repaint = QTimer(self, singleShot=True, interval=16, timeout=self._schedule_dirty)
         self._blink = QTimer(self, interval=530, timeout=self._toggle_cursor)
@@ -355,6 +377,7 @@ class CRTTerminal(QWidget):
         self.channel = name
         self._activity[name] = False
         self._full = True
+        self._clear_selection()
         self.channel_changed.emit(name)
         self.update()
 
@@ -372,6 +395,13 @@ class CRTTerminal(QWidget):
     def chat_print(self, text: str, style: str = "note") -> None:
         """Print lines on CH2 straight away (command output, help, explanations)."""
         self.tape.add("print", text, style)
+        if not self._type_timer.isActive():
+            self._last_tick = time.monotonic()
+            self._type_timer.start()
+
+    def chat_tokens(self, pieces: list) -> None:
+        """Show streamed pieces in alternating colours on CH2 (/tokens)."""
+        self.tape.add("tokens", pieces)
         if not self._type_timer.isActive():
             self._last_tick = time.monotonic()
             self._type_timer.start()
@@ -476,10 +506,13 @@ class CRTTerminal(QWidget):
         if (cols, rows) != (self.cols, self.rows):
             self.cols, self.rows = cols, rows
             self.term_screen.resize(rows, cols)
+            _history_screen_init(self.term_screen, rows)
             self.proc.resize(cols, rows)
             # CH2: one row is the prompt. Laying the whole conversation out again is
             # the slow part, so it waits until the window stops changing size.
             self.chat_screen.resize(rows - 1, cols)
+            _history_screen_init(self.chat_screen, rows - 1)
+            self._clear_selection()
             self._relayout_timer.start()
         self._frame = None
         self._full = True
@@ -488,7 +521,8 @@ class CRTTerminal(QWidget):
     def _relayout_chat(self) -> None:
         chunks = self.tape.relayout(self.cols)
         self.chat_screen.reset()
-        self.chat_stream.feed(tail_text(chunks, self.rows * 3))
+        _history_screen_init(self.chat_screen, self.rows - 1)
+        self.chat_stream.feed(tail_text(chunks, self.RELAYOUT_LINES))
         if self.channel == "chat":
             self._full = True
             self.update()
@@ -498,8 +532,21 @@ class CRTTerminal(QWidget):
         if event.key() == Qt.Key_F9:  # reserved for push-to-talk
             event.ignore()
             return
-        if event.modifiers() & Qt.AltModifier and event.key() in (Qt.Key_1, Qt.Key_2):
+        mods = event.modifiers()
+        if mods & Qt.AltModifier and event.key() in (Qt.Key_1, Qt.Key_2):
             self.show_channel("strata" if event.key() == Qt.Key_1 else "chat")
+            return
+        # the usual terminal keys: Ctrl+C on its own still interrupts
+        if mods & Qt.ControlModifier and mods & Qt.ShiftModifier:
+            if event.key() == Qt.Key_C:
+                self.copy_selection()
+                return
+            if event.key() == Qt.Key_V:
+                self.paste(QApplication.clipboard().text())
+                return
+        if mods & Qt.ShiftModifier and event.key() in (Qt.Key_PageUp, Qt.Key_PageDown):
+            page = max(1, self.screen.lines - 1)
+            self.scroll_lines(-page if event.key() == Qt.Key_PageUp else page)
             return
         if self.channel == "chat":
             self._chat_key(event)
@@ -513,6 +560,8 @@ class CRTTerminal(QWidget):
     def _chat_key(self, event) -> None:
         key, mods, text = event.key(), event.modifiers(), event.text()
         ctrl = bool(mods & Qt.ControlModifier)
+        if key not in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta):
+            self.scroll_to_bottom()  # typing brings you back to the live screen
         if key in (Qt.Key_Return, Qt.Key_Enter):
             line = self.chat_buffer.strip()
             self.chat_buffer = ""
@@ -533,9 +582,7 @@ class CRTTerminal(QWidget):
         elif ctrl and key == Qt.Key_L:
             self.clear_chat_screen()
         elif ctrl and key == Qt.Key_V:
-            from PySide6.QtWidgets import QApplication
-            clip = QApplication.clipboard().text().replace("\n", " ")
-            self.chat_buffer += clip
+            self.chat_buffer += QApplication.clipboard().text().replace("\n", " ")
         elif key == Qt.Key_Up and self._chat_history:
             self._hist_pos = max(0, self._hist_pos - 1)
             self.chat_buffer = self._chat_history[self._hist_pos]
@@ -584,12 +631,229 @@ class CRTTerminal(QWidget):
         self.update(QRectF(w - 52, h - 28, 24, 24).toAlignedRect())
 
     def mousePressEvent(self, event) -> None:
+        pos = event.position()
         for name, _label, rect in self._channel_buttons():
-            if rect.contains(event.position()):
+            if rect.contains(pos):
                 self.show_channel(name)
-                break
+                self.setFocus()
+                return
         self.setFocus()
+        if event.button() == Qt.RightButton:
+            self._show_menu(event.globalPosition().toPoint())
+            return
+        if event.button() == Qt.MiddleButton:  # the X11/Wayland way to paste a selection
+            clip = QApplication.clipboard()
+            if clip.supportsSelection():
+                self.paste(clip.text(QClipboard.Selection))
+            return
+        if event.button() == Qt.LeftButton:
+            cell = self._cell_at(pos)
+            if cell is None:
+                self._clear_selection()
+                return
+            if time.monotonic() - self._last_dclick < QApplication.doubleClickInterval() / 1000:
+                self._last_dclick = 0.0  # third click: the whole line
+                self._select_span(cell[0], 0, self.screen.columns - 1)
+                return
+            self._clear_selection()
+            self._sel_anchor = self._sel_end = cell
+            self._selecting = True
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._selecting:
+            cell = self._cell_at(event.position(), clamp=True)
+            if cell is not None and cell != self._sel_end:
+                old = self._sel_rows()
+                self._sel_end = cell
+                self._update_rows(old | self._sel_rows())
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._selecting and event.button() == Qt.LeftButton:
+            self._selecting = False
+            if self._sel_anchor == self._sel_end:
+                self._clear_selection()  # only a click
+            else:
+                self._finish_selection()
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        cell = self._cell_at(event.position())
+        if event.button() == Qt.LeftButton and cell is not None:
+            self._selecting = False
+            self._last_dclick = time.monotonic()
+            row, col = cell
+            line = self.screen.display[row]
+            if col < len(line) and not line[col].isspace():
+                a = b = col
+                while a > 0 and not line[a - 1].isspace():
+                    a -= 1
+                while b + 1 < len(line) and not line[b + 1].isspace():
+                    b += 1
+                self._select_span(row, a, b)
+
+    def wheelEvent(self, event) -> None:
+        notches = event.angleDelta().y() / 120
+        if notches:
+            self.scroll_lines(-round(notches * 3) or (-1 if notches > 0 else 1))
+        event.accept()
+
+    # ---------------------------------------------------------------- selection
+    def _cell_at(self, pos, clamp: bool = False) -> tuple[int, int] | None:
+        inner = self._inner_rect()
+        scr = self.screen
+        x, y = pos.x() - inner.left(), pos.y() - inner.top()
+        if not clamp and (x < 0 or y < 0 or x >= inner.width() or y >= scr.lines * self.ch):
+            return None
+        col = min(max(0, int(x // self.cw)), scr.columns - 1)
+        row = min(max(0, int(y // self.ch)), scr.lines - 1)
+        return row, col
+
+    def _ordered(self) -> tuple[tuple[int, int], tuple[int, int]]:
+        a, b = self._sel_anchor, self._sel_end
+        return (a, b) if a <= b else (b, a)
+
+    def _sel_rows(self) -> set[int]:
+        if self._sel_anchor is None:
+            return set()
+        (r0, _), (r1, _) = self._ordered()
+        return set(range(r0, r1 + 1))
+
+    def _update_rows(self, rows: set[int]) -> None:
+        region = QRegion()
+        for y in rows:
+            region += self._row_rect(y).toAlignedRect()
+        if not region.isEmpty():
+            self.update(region)
+
+    def _select_span(self, row: int, a: int, b: int) -> None:
+        self._clear_selection()
+        self._sel_anchor, self._sel_end = (row, a), (row, b)
+        self._finish_selection()
+
+    def _finish_selection(self) -> None:
+        self._sel_text = self.selected_text()
+        clip = QApplication.clipboard()
+        if self._sel_text and clip.supportsSelection():
+            clip.setText(self._sel_text, QClipboard.Selection)
+        self._update_rows(self._sel_rows())
+
+    def _clear_selection(self) -> None:
+        rows = self._sel_rows()
+        self._sel_anchor = self._sel_end = None
+        self._sel_text = ""
+        self._selecting = False
+        self._update_rows(rows)
+
+    def selected_text(self) -> str:
+        """The selected cells as text, a line break at the end of each row."""
+        if self._sel_anchor is None:
+            return ""
+        (r0, c0), (r1, c1) = self._ordered()
+        disp = self.screen.display
+        lines = []
+        for r in range(r0, r1 + 1):
+            line = disp[r]
+            a = c0 if r == r0 else 0
+            b = c1 + 1 if r == r1 else len(line)
+            lines.append(line[a:b].rstrip())
+        return "\n".join(lines).strip("\n")
+
+    def copy_selection(self) -> bool:
+        text = self._sel_text or self.selected_text()
+        if not text:
+            return False
+        return self.copy_text(text)
+
+    def copy_text(self, text: str) -> bool:
+        if not text:
+            return False
+        QApplication.clipboard().setText(text)
+        self.copied.emit(len(text))
+        return True
+
+    def paste(self, text: str) -> None:
+        if not text:
+            return
+        if self.channel == "chat":
+            self.scroll_to_bottom()
+            self.chat_buffer += text.replace("\r\n", "\n").replace("\n", " ")
+            self.update(self._prompt_rect().toAlignedRect())
+            return
+        if not self.proc.running:
+            return
+        data = text.replace("\r\n", "\n").replace("\n", "\r")
+        if (2004 << 5) in self.term_screen.mode:  # the program asked for bracketed paste
+            data = f"\x1b[200~{data}\x1b[201~"
+        self.proc.write(data.encode())
+
+    def screen_text(self, with_history: bool = True) -> str:
+        """Everything on the shown channel as text, scrollback included."""
+        scr = self.screen
+        cols = scr.columns
+
+        def text(line) -> str:
+            return "".join(line[x].data for x in range(cols)).rstrip()
+        lines = [text(line) for line in scr.history.top] if with_history else []
+        lines += [ln.rstrip() for ln in scr.display]
+        if with_history:
+            lines += [text(line) for line in scr.history.bottom]
+        return "\n".join(lines).strip("\n")
+
+    # ---------------------------------------------------------------- scrollback
+    @property
+    def lines_back(self) -> int:
+        h = self.screen.history
+        return max(0, h.size - h.position)
+
+    def scroll_lines(self, n: int) -> None:
+        """Negative: back into the scrollback. Positive: toward the live screen."""
+        scr = self.screen
+        step = scr.prev_page if n < 0 else scr.next_page
+        moved = 0
+        for _ in range(abs(n)):
+            before = scr.history.position
+            step()
+            if scr.history.position == before:
+                break
+            moved += 1
+        if moved:
+            self._clear_selection()
+            self._schedule_dirty()
+
+    def scroll_to_bottom(self) -> None:
+        if self.lines_back:
+            self.scroll_lines(self.lines_back)
+
+    def _show_menu(self, where) -> None:
+        self.build_menu().exec(where)
+
+    def build_menu(self) -> QMenu:
+        """The right-click menu: copy and paste, then whatever the window adds."""
+        menu = QMenu(self)
+        copy = menu.addAction("Copy", self.copy_selection)
+        copy.setShortcut(QKeySequence("Ctrl+Shift+C"))
+        copy.setEnabled(bool(self._sel_text))
+        paste = menu.addAction("Paste", lambda: self.paste(QApplication.clipboard().text()))
+        paste.setShortcut(QKeySequence("Ctrl+Shift+V"))
+        menu.addSeparator()
+        label = "CH1" if self.channel == "strata" else "CH2"
+        menu.addAction(f"Copy everything on {label} (with scrollback)",
+                       lambda: self.copy_text(self.screen_text()))
+        extras = self.menu_extras()
+        if extras:
+            menu.addSeparator()
+            for item in extras:
+                if item is None:
+                    menu.addSeparator()
+                else:
+                    menu.addAction(item[0], item[1])
+        if self.channel == "chat":
+            menu.addSeparator()
+            clear = menu.addAction("Clear CH2", self.clear_chat_screen)
+            clear.setShortcut(QKeySequence("Ctrl+L"))
+        return menu
 
     # ---------------------------------------------------------------- color
     @property
@@ -669,7 +933,7 @@ class CRTTerminal(QWidget):
             return None
         scr = self.term_screen
         cur = scr.cursor
-        if cur.hidden or cur.y >= scr.lines or cur.x >= scr.columns:
+        if cur.hidden or cur.y >= scr.lines or cur.x >= scr.columns or self.lines_back:
             return None
         inner = self._inner_rect()
         return QRectF(inner.left() + cur.x * self.cw - 1, inner.top() + cur.y * self.ch - 1,
@@ -804,8 +1068,34 @@ class CRTTerminal(QWidget):
                         p.drawText(QPointF(left + k * cw, top + asc), glyph)
             i = j
 
+    def _draw_selection(self, p: QPainter, inner: QRectF) -> None:
+        if self._sel_anchor is None:
+            return
+        (r0, c0), (r1, c1) = self._ordered()
+        cw, ch = self.cw, self.ch
+        color = self._qcolor("default", theme.DEFAULT_FG, alpha=80)
+        for r in range(r0, r1 + 1):
+            a = c0 if r == r0 else 0
+            b = c1 if r == r1 else self.screen.columns - 1
+            p.fillRect(QRectF(inner.left() + a * cw, inner.top() + r * ch,
+                              (b - a + 1) * cw, ch), color)
+
+    def _draw_scrollback_badge(self, p: QPainter, inner: QRectF) -> None:
+        back = self.lines_back
+        if not back:
+            return
+        text = f" ▲ {back} lines back · Shift+PgDn "
+        w = len(text) * self.cw
+        rect = QRectF(inner.right() - w, inner.top(), w, self.ch)
+        p.fillRect(rect, QColor(0, 0, 0, 200))
+        p.setFont(self.font_)
+        p.setPen(self._qcolor("brightbrown", theme.DEFAULT_FG))
+        p.drawText(QPointF(rect.left(), rect.top() + self.ascent), text)
+
     def _draw_live(self, p: QPainter, inner: QRectF) -> None:
-        """The parts that change most: CH1's cursor, or CH2's command line."""
+        """The parts that change most: the selection, CH1's cursor, CH2's command line."""
+        self._draw_selection(p, inner)
+        self._draw_scrollback_badge(p, inner)
         if self.channel == "strata":
             rect = self._current_cursor_rect()
             self._cursor_rect = rect

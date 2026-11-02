@@ -190,3 +190,25 @@ def test_plain_persona_means_no_hidden_instructions(app, win):
     assert [m["role"] for m in win.handler.requests[-1]["messages"]] == ["user"]
     win._send_text("/web on")  # with lookups on it needs the date and the tool note only
     assert win.engine.system_prompt().startswith("Today's date is")
+
+
+def test_copy_commands_put_the_right_text_on_the_clipboard(app, win):
+    clip = QApplication.clipboard()
+    win._send_text("/copy")
+    assert "Nothing to copy yet." in printed(win)
+    win._send_text("what is a mixture of experts?")
+    assert pump(app, lambda: win._stats["answers"] == 1)
+    win._send_text("/copy")
+    assert clip.text().startswith("Mixture of experts models")
+    win._send_text("/copy all")
+    assert clip.text().startswith("# Phosphor conversation") and "**You:**" in clip.text()
+    win._send_text("/copy raw")
+    assert clip.text().startswith("=== Phosphor") and "--- reply 1" in clip.text()
+    win._send_text("/copy screen")
+    assert "what is a mixture of experts?" in clip.text()
+    win._send_text("/raw")
+    assert "content, exactly as streamed" in printed(win)
+    win._send_text("/tokens")
+    assert any(k == "tokens" for k, _ in win.term.tape.events)
+    labels = [item[0] for item in win.term.menu_extras() if item]
+    assert "Copy the last exchange, raw (for troubleshooting)" in labels

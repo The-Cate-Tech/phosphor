@@ -196,3 +196,113 @@ def test_hidden_animations_rest_when_nothing_happens(app):
     assert wave._timer.interval() == VoiceWave.LIVE_MS
     lamps.set_state("idle")
     assert not lamps._timer.isActive()
+
+
+# ------------------------------------------------------------------ copy, paste, scrollback
+def _point(term, row, col):
+    from PySide6.QtCore import QPoint
+    inner = term._inner_rect()
+    return QPoint(int(inner.left() + col * term.cw + term.cw / 2),
+                  int(inner.top() + row * term.ch + term.ch / 2))
+
+
+def _chat_term(app, lines):
+    term = CRTTerminal({"bloom": False, "crt_type_cps": 100000})
+    term.resize(820, 520)
+    term.show()
+    app.processEvents()
+    term.show_channel("chat")
+    for line in lines:
+        term.chat_print(line, "raw")
+    _settle(app, term)
+    return term
+
+
+def _row_of(term, needle):
+    return next(i for i, line in enumerate(term.chat_screen.display) if needle in line)
+
+
+def test_drag_select_and_copy_with_ctrl_shift_c(app):
+    from PySide6.QtTest import QTest
+    term = _chat_term(app, ["alpha beta gamma", "delta epsilon zeta"])
+    r = _row_of(term, "alpha")
+    QTest.mousePress(term, Qt.LeftButton, Qt.NoModifier, _point(term, r, 6))
+    QTest.mouseMove(term, _point(term, r + 1, 12))
+    QTest.mouseRelease(term, Qt.LeftButton, Qt.NoModifier, _point(term, r + 1, 12))
+    assert term.selected_text() == "beta gamma\ndelta epsilon"
+    QApplication.clipboard().clear()
+    QTest.keyClick(term, Qt.Key_C, Qt.ControlModifier | Qt.ShiftModifier)
+    assert QApplication.clipboard().text() == "beta gamma\ndelta epsilon"
+    term.grab()  # the highlight paints
+
+
+def test_double_click_takes_a_word_and_triple_click_the_line(app):
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtTest import QTest
+    term = _chat_term(app, ["the quick brown fox"])
+    r = _row_of(term, "quick")
+    p = QPointF(_point(term, r, 6))
+    term.mouseDoubleClickEvent(QMouseEvent(QEvent.MouseButtonDblClick, p, p, Qt.LeftButton,
+                                           Qt.LeftButton, Qt.NoModifier))
+    assert term.selected_text() == "quick"
+    QTest.mousePress(term, Qt.LeftButton, Qt.NoModifier, _point(term, r, 6))
+    assert term.selected_text() == "the quick brown fox"
+
+
+def test_a_plain_click_clears_the_selection(app):
+    from PySide6.QtTest import QTest
+    term = _chat_term(app, ["some words here"])
+    r = _row_of(term, "some")
+    term._select_span(r, 0, 3)
+    QTest.mouseClick(term, Qt.LeftButton, Qt.NoModifier, _point(term, r, 8))
+    assert term.selected_text() == "" and not term.copy_selection()
+
+
+def test_scrollback_with_the_wheel_and_back_by_typing(app):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtTest import QTest
+    term = _chat_term(app, [f"history line {i:03d}" for i in range(120)])
+    assert term.lines_back == 0 and "history line 119" in "\n".join(term.chat_screen.display)
+    pos = QPointF(_point(term, 3, 3))
+    term.wheelEvent(QWheelEvent(pos, pos, QPoint(), QPoint(0, 120), Qt.NoButton,
+                                Qt.NoModifier, Qt.NoScrollPhase, False))
+    assert term.lines_back == 3
+    QTest.keyClick(term, Qt.Key_PageUp, Qt.ShiftModifier)
+    assert term.lines_back > 3
+    term.grab()  # the "lines back" badge paints
+    assert "history line 119" not in "\n".join(term.chat_screen.display)
+    QTest.keyClick(term, Qt.Key_A)
+    assert term.lines_back == 0 and term.chat_buffer == "a"
+    everything = term.screen_text()
+    assert "history line 000" in everything and "history line 119" in everything
+
+
+def test_paste_goes_to_the_prompt_or_to_the_program(app):
+    term = _chat_term(app, ["x"])
+    term.paste("two\nlines")
+    assert term.chat_buffer == "two lines"
+    sent = []
+    term.show_channel("strata")
+    term.proc.pid = 999999  # pretend a program is running
+    term.proc.write = sent.append
+    try:
+        term.paste("ls -la\npwd")
+        term.stream.feed(b"\x1b[?2004h")  # bash turns bracketed paste on
+        term.paste("echo hi")
+    finally:
+        term.proc.pid = None
+    assert sent == [b"ls -la\rpwd", b"\x1b[200~echo hi\x1b[201~"]
+
+
+def test_right_click_menu_offers_the_windows_items(app):
+    term = _chat_term(app, ["x"])
+    called = []
+    term.menu_extras = lambda: [("Copy raw", lambda: called.append(1)), None]
+    menu = term.build_menu()
+    actions = {a.text(): a for a in menu.actions() if a.text()}
+    assert list(actions)[:2] == ["Copy", "Paste"] and "Clear CH2" in actions
+    assert not actions["Copy"].isEnabled()  # nothing selected yet
+    actions["Copy raw"].trigger()
+    assert called == [1]

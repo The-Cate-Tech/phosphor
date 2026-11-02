@@ -9,6 +9,7 @@ Each turn gets an id; cancelling bumps the id and later stages drop stale work.
 
 from __future__ import annotations
 
+import collections
 import difflib
 import json
 import queue
@@ -16,7 +17,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Callable
 
 import numpy as np
@@ -60,6 +61,10 @@ def date_prompt(today: date | None = None) -> str:
 PHANTOMS_ALWAYS = ("thanks for watching", "thank you for watching", "subtitles by",
                    "amara.org", "[blank_audio]", "(silence)", "[music]", "(music)", "♪")
 PHANTOMS_AFTER_SPEECH = {"thank you", "thanks", "you", "bye", "okay", "ok"}
+
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _norm_words(text: str) -> list[str]:
@@ -123,6 +128,9 @@ class VoiceEngine:
         self._guard_noted = False
         self._last_spoken = ""  # the last answer read aloud, to recognise its echo
         self._spoke_until = 0.0
+        # the raw story of recent exchanges (requests, streamed pieces, what Phosphor
+        # did about them) for /raw and /copy raw. Kept in memory only.
+        self.traces: collections.deque = collections.deque(maxlen=20)
         # the tool calls and results behind the most recent answer, so a follow-up like
         # "read me what you found" still has them; older turns keep only plain Q&A
         self._last_tools: list[dict] = []
@@ -397,13 +405,15 @@ class VoiceEngine:
                         continue
                     why = self._ignore_heard(text)
                     if why:
+                        self.traces.append({"time": _now(), "input": text, "heard": True,
+                                            "ignored": True, "notes": [why], "rounds": []})
                         self.cb.info(why)
                         self._set_state(self._rest_state())
                         continue
                 else:
                     text = payload
                 self.cb.user_text(text)
-                self._respond(turn, text)
+                self._respond(turn, text, heard=kind == "audio")
             except Exception as exc:
                 self.cb.error(f"{type(exc).__name__}: {exc}")
                 self._set_state(self._rest_state())
@@ -433,10 +443,18 @@ class VoiceEngine:
             out.append(msg)
         return out
 
-    def _respond(self, turn: int, text: str) -> None:
+    def _respond(self, turn: int, text: str, heard: bool = False) -> None:
         s = self.settings
+        prof = self.profile
+        tt = {"time": _now(), "input": text, "heard": heard, "rounds": [], "notes": [],
+              "model": self.client.model or "", "answer": None, "files": [],
+              "profile": prof.name if prof is not None else "Strata",
+              "persona": prof.resolved_persona() if prof is not None else "assistant"}
+        self.traces.append(tt)
+        note = tt["notes"].append
         if self._attachments:
             docs, self._attachments = self._attachments, []
+            tt["files"] = [d.name for d in docs]
             files = "\n\n".join(
                 f'<file name="{d.name}">\n{d.text}\n</file>'
                 + ("\n(The file was longer; this is the beginning.)" if d.truncated else "")
@@ -480,6 +498,8 @@ class VoiceEngine:
             stats = {}
             guard = TurnGuard() if guarded else None
             stream = None
+            rt: dict = {}
+            tt["rounds"].append(rt)
             try:
                 budget = THINK_BUDGET.get(effort, 3000)
                 if not thinks and self.profile is not None and self.profile.thinks:
@@ -491,7 +511,7 @@ class VoiceEngine:
                     tools=self.toolbox.specs() if offer else None,
                     reasoning_effort=effort,
                     stop=TURN_STOPS if guarded and self._stops_supported else None,
-                    implicit_think=self._implicit_think)
+                    implicit_think=self._implicit_think, trace=rt)
                 for kind, payload in stream:
                     if not self._current(turn):
                         break
@@ -502,6 +522,9 @@ class VoiceEngine:
                         calls.append(payload)
                         continue
                     if kind == "orphan_close":
+                        note("A bare </think> arrived: everything before it was the "
+                             "model's thinking. It was taken out of the answer, and thinking "
+                             "is expected from the start from now on.")
                         self._thinking_leaked(answer_chunker, round_text, answer_parts)
                         continue
                     if kind == "thought":
@@ -520,17 +543,21 @@ class VoiceEngine:
                             say_answer(payload)
                         if guard.stopped:  # it began writing your next message: stop it
                             stats = {"finish_reason": "turn_guard"}
+                            note("Turn guard: the model began writing the user's side of "
+                                 "the conversation, so the reply was cut off there.")
                             break
                         continue
                     say_answer(payload)
             except ToolsUnsupported as exc:
                 self._tools_supported = False
                 use_tools = False
+                note(f"The server refused the tools ({exc}); asked again without them.")
                 self.cb.info(f"The model server refused the web tools, continuing without them ({exc}).")
                 messages = self._messages(self.system_prompt(with_tools=False))
                 continue
             except StopUnsupported:
                 self._stops_supported = False  # this server wants no `stop` list
+                note("The server refused the stop list; asked again without it.")
                 continue
             finally:
                 if stream is not None:
@@ -555,6 +582,7 @@ class VoiceEngine:
                     effort = "none"
                     why = ("thinking ran out of room" if stats.get("finish_reason") == "length"
                            else "no answer came back")
+                    note(f"The model's {why}; asked again with thinking off.")
                     self.cb.info(f"The model's {why}; answering again without thinking.")
                     self._set_state(THINKING)
                     continue
@@ -604,8 +632,10 @@ class VoiceEngine:
             # interrupted: drop the unanswered question so the history stays paired
             if self.history and self.history[-1]["role"] == "user":
                 self.history.pop()
+            note("Interrupted (HUSH, or a new question) before the reply finished.")
             return
         answer = "".join(answer_parts).strip()
+        tt["answer"] = answer
         if answer:
             reply = {"role": "assistant", "content": answer}
             self.history.append(reply)
@@ -620,8 +650,11 @@ class VoiceEngine:
                 self.history.pop()
             self._last_tools, self._last_tools_answer = [], None
         if answer and stats.get("finish_reason") == "length":
+            note(f"The answer hit max_tokens ({int(s['max_tokens'])}).")
             self.cb.info(f"That answer hit the length limit ({int(s['max_tokens'])} tokens) "
                          "and was cut off.")
+        if not answer:
+            note("No answer came back; the question was left out of the history.")
         # how full the model's context is: everything sent plus the reply (an estimate)
         stats = dict(stats or {})
         stats["ctx_tokens"] = sum(approx_tokens(m.get("content") or "")

@@ -1,3 +1,3 @@
 """Phosphor: a retro voice front-end for the Strata local LLM engine."""
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"

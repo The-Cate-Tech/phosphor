@@ -175,17 +175,21 @@ class Formatter:
     def print(self, text: str, style: str = "help") -> list:
         """Lines exactly as given (tables stay lined up), cut to the screen width.
 
-        A line starting with "## " is a heading; "$ " starts a command line.
+        A line starting with "## " is a heading; "$ " starts a command line. The
+        "raw" style shows text untouched (for model output in /raw).
         """
         self.section = None
         out: list = []
         self._ensure_line_start(out)
         self.indent = 0
+        raw = style == "raw"
         for line in text.split("\n"):
-            kind = style
-            if line.startswith("## "):
+            kind = "result" if raw else style
+            if raw and line.startswith(("=== ", "--- ")):
+                kind = "title"
+            elif not raw and line.startswith("## "):
                 kind, line = "title", line[3:]
-            elif line.lstrip().startswith("$ "):
+            elif not raw and line.lstrip().startswith("$ "):
                 kind = "command"
             out.append(("raw", STYLE.get(kind, STYLE["help"])))
             while len(line) > self.cols:
@@ -195,6 +199,38 @@ class Formatter:
             if line:
                 out.append(("text", line))
             out.append(("raw", RESET + "\r\n"))
+        self.col = 0
+        return out
+
+    TOKEN_COLORS = ("\x1b[38;2;255;210;140m", "\x1b[38;2;90;170;115m")  # bright / dim
+
+    def tokens(self, pieces: list) -> list:
+        """Streamed pieces in alternating colours, so you can see where each one ends."""
+        self.section = None
+        out: list = []
+        self._ensure_line_start(out)
+        self.indent = 0
+        self.col = 0
+        for i, piece in enumerate(pieces):
+            out.append(("raw", self.TOKEN_COLORS[i % 2]))
+            parts = piece.split("\n")
+            for j, seg in enumerate(parts):
+                while seg:
+                    room = self.cols - self.col
+                    if room <= 0:
+                        out.append(("raw", "\r\n"))
+                        self.col, room = 0, self.cols
+                    out.append(("text", seg[:room]))
+                    self.col += len(seg[:room])
+                    seg = seg[room:]
+                if j < len(parts) - 1:  # a line break inside the piece
+                    if self.col >= self.cols:
+                        out.append(("raw", "\r\n"))
+                        self.col = 0
+                    out.append(("text", "⏎"))
+                    out.append(("raw", "\r\n"))
+                    self.col = 0
+        out.append(("raw", RESET + "\r\n"))
         self.col = 0
         return out
 
@@ -216,7 +252,7 @@ class ChatTape:
         self._quiet = 0.0
 
     STREAMED = ("answer", "thought")
-    ASIDES = ("note", "print")
+    ASIDES = ("note", "print", "tokens")
     ASIDE_WAIT = 1.5  # seconds without new text before a waiting note is shown anyway
 
     def add(self, kind: str, *args) -> None:

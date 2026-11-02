@@ -167,6 +167,16 @@ class MainWindow(QMainWindow):
         self.term.chat_submit.connect(self._send_text)
         self.term.chat_interrupt.connect(lambda: self.engine.cancel())
         self.term.chat_complete.connect(self._complete)
+        self.term.copied.connect(lambda n: self.statusBar().showMessage(
+            f"Copied {n:,} characters to the clipboard.", 3000))
+        self.term.menu_extras = lambda: [
+            ("Copy the last answer", lambda: self.commands.handle("/copy")),
+            ("Copy the whole conversation (Markdown)", lambda: self.commands.handle("/copy all")),
+            None,
+            ("Copy the last exchange, raw (for troubleshooting)",
+             lambda: self.commands.handle("/copy raw")),
+            ("Show the last exchange's tokens", lambda: self.commands.handle("/tokens")),
+        ]
         self.term.process_finished.connect(self._on_ch1_finished)
         lcol.addWidget(self.term, 1)
         self.gauges = HardwarePanel(self.hw)
@@ -566,18 +576,22 @@ class MainWindow(QMainWindow):
                      + f"FILE › {doc.name} ({doc.words:,} words) goes with your next "
                        "question\n", theme.AMBER, italic=True)
 
-    def save_transcript(self, name: str | None = None) -> Path | None:
+    def transcript_text(self) -> str:
         if not any(role == "user" for role, _ in self.session):
+            return ""
+        prof = self.engine.profile
+        persona = prof.resolved_persona() if prof is not None else "assistant"
+        return transcript_markdown(self.session, self.current_model_name(), persona)
+
+    def save_transcript(self, name: str | None = None) -> Path | None:
+        text = self.transcript_text()
+        if not text:
             return None
         folder = transcript_dir()
         folder.mkdir(parents=True, exist_ok=True)
         stem = name or datetime.now().strftime("phosphor-%Y-%m-%d-%H%M")
         path = folder / (stem if stem.endswith(".md") else stem + ".md")
-        persona = ""
-        for key, style in models.STYLES.items():
-            if style["system_prompt"] == self.engine.settings.get("system_prompt"):
-                persona = key
-        path.write_text(transcript_markdown(self.session, self.current_model_name(), persona))
+        path.write_text(text)
         return path
 
     def _complete(self, buffer: str) -> None:

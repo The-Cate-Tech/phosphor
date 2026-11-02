@@ -78,6 +78,13 @@ The bottom line of CH2 is a **command line**. Type a question and press Enter, t
 - **Ctrl+V** to paste
 - **Ctrl+C** to hush the current answer
 
+On both channels, like a real terminal:
+
+- **drag** to select, **double-click** a word, **triple-click** a line. On Linux the selection is also ready for **middle-click** paste.
+- **Ctrl+Shift+C** copies, **Ctrl+Shift+V** pastes. On CH1 a paste goes to the program, wrapped as a bracketed paste when bash asks for one.
+- **mouse wheel** or **Shift+PgUp / Shift+PgDn** scrolls back through 1,000 lines. A badge shows how far back you are, and typing returns to the live screen.
+- **right-click** for the menu: copy the selection, everything on the channel, the last answer, the whole conversation, or the last exchange raw.
+
 The right end of that line shows what the AI is doing (thinking…, searching…, speaking).
 
 When you ask something, the CRT jumps to CH2 on its own (`ui.crt_follow`). Press Alt+1 to watch Strata's tok/s while it answers. The teletype speeds up when the model gets ahead of it, so it never lags behind the voice.
@@ -100,6 +107,9 @@ Type these on CH2 (or in the text box). Tab completes them.
 | `/system` | shows the hidden instructions the model gets before your first message |
 | `/stats` | this session: questions, average speed, tokens, lookups, how full the context is |
 | `/save` | the conversation as Markdown in `~/Documents/Phosphor/` |
+| `/copy [all, screen, raw]` | copies the last answer, the whole conversation, everything on the CRT channel, or the last exchange raw |
+| `/raw [n]` | shows what was really sent and streamed in the last (or nth last) exchange |
+| `/tokens` | the last reply in alternating colours, one colour change per streamed token |
 | `/forget`, `/clear` | clear the model's memory; clear the screen |
 
 Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), and so does the status bar. It turns amber near the limit, which is when a long chat starts forgetting its beginning.
@@ -160,6 +170,17 @@ Things to know:
 - **THINK shows n/a** for these models. Reasoning switches are only sent to Strata, or to profiles with `reasoning = true`. Models LM Studio marks as thinking models get extra token room so the thinking doesn't eat the answer.
 - **Speed on 8 GB.** A 7–8B model at Q4 (about 5 GB) fits entirely in the laptop's VRAM, usually beating Strata's 35B in tokens per second. It is noticeably less knowledgeable. `/fit` and `/bench` show the difference.
 - Any OpenAI-compatible server works through a `[[profiles]]` entry: llama.cpp's `llama-server`, Ollama on port 11434, or LM Studio on another machine on your tailnet. A profile can carry an `api_key`. See the end of `config.example.toml`.
+
+## Troubleshooting a model: `/raw` and `/copy raw`
+
+When a model does something odd, the visible answer doesn't tell you why. Phosphor records each exchange (the last 20, in memory only, gone when you close it):
+
+- **what was sent:** the URL, sampling, stop list, tools, and every message including the system prompt, or "(no system prompt)" for *plain*
+- **what came back,** exactly as streamed: thinking the server sent separately, the raw answer text with any stray `</think>` or `User:` still in it, tool-call pieces, and the tokens with `│` between streamed pieces
+- **what Phosphor did about it:** the turn guard cutting a reply, thinking that leaked, retries without tools, stops or thinking, the length limit, transcripts it ignored and why
+- **the answer it kept** in the conversation
+
+`/raw` shows this on CH2. `/copy raw` (or right-click → *Copy the last exchange, raw*) puts all of it, tokens included, on the clipboard, ready to paste into a bug report or a chat. This record would have shown the 0.5.0 system prompt problem at a glance.
 
 ## When it hears itself
 
@@ -242,7 +263,7 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, 171 tests, plus offscreen screenshots and CPU measurements):
+Tested in a Linux sandbox (`python -m pytest`, 182 tests, plus offscreen screenshots and CPU measurements):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
@@ -253,6 +274,7 @@ Tested in a Linux sandbox (`python -m pytest`, 171 tests, plus offscreen screens
 - every `/command` through a real (offscreen) window: Tab completion including file paths, `/read` then a question then `/save`, `/bench` then the board, `/stats`, `/fit`, `/model`, the personalities, and the first-run tour
 - the name decoder, the glossary, the fit estimates, and reading text, Word and LibreOffice files
 - that HUSH frees the app at once while a slow server is still reading the prompt (this test fails on 0.4)
+- copy and paste with real mouse and keyboard events: drag, double- and triple-click selection, Ctrl+Shift+C into the clipboard, paste into the prompt and into a program (bracketed when asked), wheel and Shift+PgUp scrollback, the right-click menu, and every `/copy` variant. The raw record of a reply that wrote the user's turn shows the exact text up to the cut, and the note saying why.
 - what models are told: no personality prompt contains a hypothetical about what you might say or a story about being a voice, *plain* sends no system message, and old saved profiles are upgraded. Mock servers cover a model that writes your next turn, one whose thinking has no opening tag, and a server that refuses a stop list. The echo and phantom-phrase filters are tested too.
 - the CRT terminal and both channels: word-wrapping that never splits a streamed word, notes that wait until an answer pauses, the teletype pacing, the CH2 prompt and its keys, re-layout on resize, and that redrawing only the changed rows gives exactly the same pixels as redrawing everything
 - the voice display timing, the audio plumbing (with stand-in commands), and the installer's config upgrade over untouched and edited configs
