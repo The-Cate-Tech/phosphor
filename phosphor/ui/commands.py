@@ -478,6 +478,11 @@ class Commands:
             self.out("No model is answering. Start one first (/model, or /start if you have none).",
                      "error")
             return
+        extra = [w for w in arg.split() if w.startswith("/")]
+        if extra:
+            self.say(f"One command at a time: {' '.join(extra)} was not run. /bench takes "
+                     "only 'full'; send the others separately.")
+            arg = arg.split()[0] if arg.split() and not arg.split()[0].startswith("/") else ""
         full = arg.lower() == "full"
         name = self.win.current_model_name()
         if full:
@@ -486,7 +491,8 @@ class Commands:
                      "prompt, hardware sampled twice a second", "help")
         else:
             self.out(f"$ bench {name}   {benchmark.MAX_TOKENS} tokens, temperature 0, "
-                     "thinking off   (/bench full for the whole picture)", "help")
+                     "thinking off for this test only, your THINK setting is untouched   "
+                     "(/bench full for the whole picture)", "help")
         self.win.engine.run_bench("full" if full else "quick")
 
     def bench_done(self, result: dict) -> None:

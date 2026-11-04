@@ -498,6 +498,11 @@ class Server:
 
     def last_error(self) -> str:
         with self._lock:
+            # the last error line is usually llama.cpp's generic "exiting due to model
+            # loading error"; the line before it says what actually went wrong
+            real = [e for e in self.report.errors if "exiting due to" not in e]
+            if real:
+                return real[-1]
             if self.report.errors:
                 return self.report.errors[-1]
             tail = [ln for ln in self.lines[-8:] if ln.strip()]

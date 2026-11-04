@@ -290,3 +290,16 @@ def test_default_context_is_capped_and_one_slot(fake_server):
         llamacpp.stop_current()
     assert cmd[cmd.index("-c") + 1] == "32768"
     assert cmd[cmd.index("-np") + 1] == "1"
+
+
+def test_last_error_prefers_the_real_cause_over_the_generic_exit_line():
+    srv = llamacpp.Server.__new__(llamacpp.Server)
+    import threading
+    srv._lock = threading.Lock()
+    srv.lines = []
+    srv.exit_code = 1
+    srv.report = llamacpp.LoadReport()
+    srv.report.errors = [
+        "0.00.7 E llama_model_load: error loading model: unknown model architecture: 'foo'",
+        "0.00.7 E srv  server_run_i: exiting due to model loading error"]
+    assert "unknown model architecture" in srv.last_error()

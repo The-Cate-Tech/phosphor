@@ -382,6 +382,7 @@ class MainWindow(QMainWindow):
         if self.term.running:
             return
         self._ch1_engine = False
+        self._autostart = None  # you chose Strata: the folder model must not also start
         prof = self.engine.profile
         if prof is not None and prof.source != "builtin":
             # LAUNCH STRATA means "talk to Strata": switch back to it, and free the GPU
