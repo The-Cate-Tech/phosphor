@@ -187,3 +187,14 @@ def test_no_model_and_no_strata_means_the_guide(app, tmp_path, monkeypatch):
     finally:
         w.closeEvent = lambda e: (w.engine.shutdown(), e.accept())
         w.close()
+
+
+def test_shell_button_opens_a_shell_and_closes_it(app, win):
+    assert win.shell_btn.text() == "$ SHELL" and win.shell_btn.isEnabled()
+    win.shell_btn.click()
+    assert pump(app, lambda: win.term.running, 10)
+    assert win.shell_btn.text() == "✕ CLOSE SHELL" and win.shell_btn.isEnabled()
+    assert not win.launch_btn.isEnabled()
+    win.shell_btn.click()
+    assert pump(app, lambda: not win.term.running, 10)
+    assert win.shell_btn.text() == "$ SHELL" and win.launch_btn.isEnabled()

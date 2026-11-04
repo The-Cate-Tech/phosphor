@@ -152,6 +152,7 @@ class MainWindow(QMainWindow):
         self._scanning = False
         self._scan_waiters: list = []
         self._ch1_strata = False  # is CH1 running Strata (not a shell)?
+        self._ch1_shell = False  # is CH1 a shell you opened?
         self._ch1_engine = False  # is CH1 showing llama-server's log?
         self._strata_model_path = ""
         self._live: dict = {}  # the latest hardware sample
@@ -401,13 +402,18 @@ class MainWindow(QMainWindow):
         self.term.setFocus()
 
     def _shell(self) -> None:
+        if self._ch1_shell and self.term.running:
+            self.term.terminate()  # the button reads "CLOSE SHELL" while one is open
+            return
         self._ch1_strata = False
         self._ch1_engine = False
+        self._ch1_shell = True
         self.term.run("exec bash -il")
         self.term.setFocus()
 
     def _on_ch1_finished(self, _code: int) -> None:
         self._ch1_strata = False
+        self._ch1_shell = False
 
     def _close_strata_monitor(self) -> None:
         """After Strata is stopped, close its monitor on CH1 (never a shell you opened)."""
@@ -432,7 +438,9 @@ class MainWindow(QMainWindow):
     def _update_buttons(self) -> None:
         running = self.term.running
         self.launch_btn.setEnabled(not running)
-        self.shell_btn.setEnabled(not running)
+        shell_open = running and self._ch1_shell
+        self.shell_btn.setText("✕ CLOSE SHELL" if shell_open else "$ SHELL")
+        self.shell_btn.setEnabled(not running or shell_open)
 
     def _poll_server(self) -> None:
         def run():
