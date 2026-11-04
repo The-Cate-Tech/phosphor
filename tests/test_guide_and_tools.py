@@ -216,3 +216,27 @@ def test_cate_tech_is_credited_in_the_boot_screen_about_card_and_copies(app, win
     win._send_text("/copy bench")
     assert pump(app, lambda: "ready to paste" in printed(win), 5)
     assert "by Cate-Tech" in win._last_bench_text and "example.org/phosphor" in win._last_bench_text
+
+
+def test_closing_hides_at_once_and_cleans_up_on_another_thread(app, win, monkeypatch):
+    import threading
+
+    from PySide6.QtGui import QCloseEvent
+    from PySide6.QtWidgets import QApplication
+
+    from phosphor import llamacpp
+    from phosphor.ui import window as window_mod
+    stopped = {}
+    monkeypatch.setattr(llamacpp, "stop_current",
+                        lambda: stopped.setdefault("thread", threading.current_thread()))
+    quits = []
+    monkeypatch.setattr(QApplication, "quit", lambda *a: quits.append(1))
+    monkeypatch.setattr(window_mod.QTimer, "singleShot", staticmethod(lambda *a: None))
+    win.show()
+    ev = QCloseEvent()
+    window_mod.MainWindow.closeEvent(win, ev)
+    assert not ev.isAccepted() and win.isHidden()  # the window is gone at once
+    assert pump(app, lambda: bool(stopped), 5)
+    assert stopped["thread"] is not threading.main_thread()  # the slow part is not on the GUI thread
+    QApplication.setQuitOnLastWindowClosed(True)
+    win._closing = False

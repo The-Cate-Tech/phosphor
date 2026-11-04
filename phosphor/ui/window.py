@@ -9,7 +9,7 @@ import threading
 from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
@@ -1136,6 +1136,10 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:
+        if getattr(self, "_closing", False):
+            super().closeEvent(event)
+            return
+        stop_strata = False
         if self.term.running:
             box = QMessageBox(self)
             box.setWindowTitle("Phosphor")
@@ -1149,13 +1153,29 @@ class MainWindow(QMainWindow):
             if clicked not in (stop, quit_only):
                 event.ignore()
                 return
-            if clicked is stop and self.cfg["strata"].get("stop_command"):
-                try:
-                    subprocess.run(["bash", "-lc", self.cfg["strata"]["stop_command"]],
-                                   capture_output=True, timeout=30)
-                except (OSError, subprocess.SubprocessError):
-                    pass
+            stop_strata = clicked is stop
             self.term.terminate()
-        self.engine.shutdown()
-        llamacpp.stop_current()
-        super().closeEvent(event)
+        # Stopping Strata and llama-server can take many seconds. Do it out of sight, on
+        # another thread, so the window never freezes: hide it now, leave when it's done.
+        self._closing = True
+        event.ignore()
+        self.hide()
+        app = QApplication.instance()
+        app.setQuitOnLastWindowClosed(False)
+        cmd = self.cfg["strata"].get("stop_command") if stop_strata else ""
+
+        def cleanup():
+            try:
+                if cmd:
+                    try:
+                        subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=20,
+                                       stdin=subprocess.DEVNULL)
+                    except (OSError, subprocess.SubprocessError):
+                        pass
+                self.engine.shutdown()
+                llamacpp.stop_current()
+            finally:
+                QMetaObject.invokeMethod(app, "quit", Qt.QueuedConnection)
+        threading.Thread(target=cleanup, daemon=True).start()
+        # a stuck cleanup must never leave an invisible Phosphor running
+        QTimer.singleShot(45000, lambda: os._exit(0))
