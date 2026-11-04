@@ -289,6 +289,6 @@ def report_lines(findings: list[Finding], width: int, head: str = "") -> list[st
         if f.action:
             for i, part in enumerate(textwrap.wrap(f.action, w - 5)):
                 out.append(("        try: " if i == 0 else "             ") + part)
-    out.append("Estimates come from memory bandwidth. /bench before and after shows the real "
-               "change.")
+    out += textwrap.wrap("Estimates come from memory bandwidth. /bench before and after shows "
+                         "the real change.", w)
     return out

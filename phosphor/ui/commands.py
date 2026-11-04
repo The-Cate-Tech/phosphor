@@ -936,6 +936,7 @@ class Commands:
         if g is None:
             return
         was_on = g.active
+        before = g.current()
         hits = g.mark(event)
         if not hits or not was_on:
             return
@@ -947,7 +948,7 @@ class Commands:
             self.say("That was the last step of /start. You now know more about running AI "
                      "locally than most people who use it. /compare and /card are next if "
                      "you want them.")
-        else:
+        elif nxt is not before:  # the same step again would only repeat itself
             self._show_step(nxt)
 
     # ------------------------------------------------------------ bringing models over
