@@ -121,3 +121,22 @@ def test_copy_refuses_without_room(tmp_path, monkeypatch):
     monkeypatch.setattr(importer, "_free_bytes", lambda _f: 10)
     pl = importer.plan(importer.find_lmstudio([lms]), tmp_path / "m", "copy")
     assert pl.problems and "needs" in pl.problems[0]
+
+
+def test_two_models_sharing_one_mmproj_move_without_a_failure(tmp_path):
+    lms = tmp_path / "lms"
+    repo = lms / "pub" / "Repo-GGUF"
+    repo.mkdir(parents=True)
+    for n in ("m-Q4_0.gguf", "m-q2_0.gguf", "mmproj-BF16.gguf"):
+        gguf(repo / n, 100)
+    found = importer.find_lmstudio([lms])
+    assert len(found) == 2
+    dest = tmp_path / "models"
+    pl = importer.plan(found, dest, "move")
+    res = importer.run(pl, log_path=tmp_path / "log.jsonl")
+    assert res["failed"] == [] and res["done"] == 2
+    assert sorted(p.name for p in (dest / "pub" / "Repo-GGUF").iterdir()) == [
+        "m-Q4_0.gguf", "m-q2_0.gguf", "mmproj-BF16.gguf"]
+    importer.undo(log_path=tmp_path / "log.jsonl")
+    assert sorted(p.name for p in repo.iterdir()) == [
+        "m-Q4_0.gguf", "m-q2_0.gguf", "mmproj-BF16.gguf"]

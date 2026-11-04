@@ -253,11 +253,17 @@ def plan(found: list[Found], folder: Path, mode: str = "move") -> Plan:
     folder = Path(os.path.expanduser(str(folder)))
     pl = Plan(mode, folder)
     backup = folder / ".imported-manifests"
+    coming: set[Path] = set()  # destinations an earlier model in this plan already brings
     for f in found:
         steps: list[Step] = []
         for src, rel in zip(f.files, f.dest):
             dst = folder / rel
             skip = f.note
+            if not skip and dst in coming:
+                # e.g. two quantizations of one repo share a single mmproj (vision) file
+                skip = "shared: it comes along with another model above"
+            elif not skip:
+                coming.add(dst)
             if not skip and dst.exists():
                 skip = ("already in your folder" if _size(dst) == _size(src)
                         else f"a different file already has the name {dst.name}")
