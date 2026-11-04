@@ -100,6 +100,91 @@ _FTYPES = {0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 7: "Q8_0", 8: "Q5_0", 9: "Q
            37: "TQ2_0", 38: "MXFP4"}
 
 
+_SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?",
+           10: "<Q", 11: "<q", 12: "<d"}
+
+
+class _Field:
+    def __init__(self, value):
+        self.value = value
+
+    def contents(self):
+        return self.value
+
+
+class _Tensor:
+    def __init__(self, name, n_elements, n_bytes):
+        self.name, self.n_elements, self.n_bytes = name, n_elements, n_bytes
+
+
+class _FastReader:
+    """Reads a GGUF header without decoding the tokenizer lists. The reference reader
+    turns every one of ~150,000 tokens into a Python object (about 12 s per model);
+    this one jumps over them (well under a second). Same .fields / .tensors shape."""
+
+    def __init__(self, path: str):
+        import mmap
+        import struct
+
+        import gguf
+        self.fields: dict = {}
+        self.tensors: list = []
+        with open(path, "rb") as fh:
+            mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+        try:
+            if mm[:4] != b"GGUF":
+                raise ValueError("not a GGUF file")
+            version, n_tensors, n_kv = struct.unpack_from("<IQQ", mm, 4)
+            if version < 2:
+                raise ValueError(f"GGUF version {version} is too old")
+            pos = 24
+
+            def string(p):
+                (n,) = struct.unpack_from("<Q", mm, p)
+                return bytes(mm[p + 8:p + 8 + n]).decode("utf-8", "replace"), p + 8 + n
+
+            def skip(t, p):
+                if t in _SCALAR:
+                    return p + struct.calcsize(_SCALAR[t])
+                if t == 8:
+                    (n,) = struct.unpack_from("<Q", mm, p)
+                    return p + 8 + n
+                if t == 9:
+                    et, n = struct.unpack_from("<IQ", mm, p)
+                    p += 12
+                    if et in _SCALAR:
+                        return p + n * struct.calcsize(_SCALAR[et])
+                    for _ in range(n):
+                        p = skip(et, p)
+                    return p
+                raise ValueError(f"unknown value type {t}")
+
+            for _ in range(n_kv):
+                key, pos = string(pos)
+                (t,) = struct.unpack_from("<I", mm, pos)
+                pos += 4
+                if t in _SCALAR:
+                    (v,) = struct.unpack_from(_SCALAR[t], mm, pos)
+                    self.fields[key] = _Field(v)
+                elif t == 8:
+                    v, _end = string(pos)
+                    self.fields[key] = _Field(v if len(v) < 500 else v[:500])
+                pos = skip(t, pos)
+            for _ in range(n_tensors):
+                name, pos = string(pos)
+                (nd,) = struct.unpack_from("<I", mm, pos)
+                dims = struct.unpack_from(f"<{nd}Q", mm, pos + 4)
+                (ty,) = struct.unpack_from("<I", mm, pos + 4 + 8 * nd)
+                pos += 4 + 8 * nd + 4 + 8
+                n_el = 1
+                for d in dims:
+                    n_el *= d
+                block, size = gguf.GGML_QUANT_SIZES[gguf.GGMLQuantizationType(ty)]
+                self.tensors.append(_Tensor(name, n_el, n_el // block * size))
+        finally:
+            mm.close()
+
+
 def _parts(path: Path) -> list[Path]:
     m = _SHARD.search(path.name)
     if not m:
@@ -133,7 +218,10 @@ def read_info(path: str | Path) -> ModelInfo:
     layers: dict[int, LayerBytes] = {}
     for i, part in enumerate(parts):
         try:
-            r = gguf.GGUFReader(str(part))
+            try:
+                r = _FastReader(str(part))
+            except Exception:  # anything unusual: the reference reader decides
+                r = gguf.GGUFReader(str(part))
         except Exception as exc:  # a truncated download, or not a gguf at all
             info.error = f"{part.name}: {type(exc).__name__}: {exc}"
             return info

@@ -140,3 +140,19 @@ def test_two_models_sharing_one_mmproj_move_without_a_failure(tmp_path):
     importer.undo(log_path=tmp_path / "log.jsonl")
     assert sorted(p.name for p in repo.iterdir()) == [
         "m-Q4_0.gguf", "m-q2_0.gguf", "mmproj-BF16.gguf"]
+
+
+def test_fast_header_reader_matches_the_reference_reader(tmp_path):
+    import gguf
+
+    from make_gguf import write_tiny
+    from phosphor import gguf_info
+    f = tmp_path / "tiny.gguf"
+    write_tiny(f)
+    fast, ref = gguf_info._FastReader(str(f)), gguf.GGUFReader(str(f))
+    assert [(t.name, int(t.n_elements), int(t.n_bytes)) for t in fast.tensors] == \
+           [(t.name, int(t.n_elements), int(t.n_bytes)) for t in ref.tensors]
+    arch = ref.fields["general.architecture"].contents()
+    assert fast.fields["general.architecture"].contents() == arch
+    assert fast.fields[f"{arch}.block_count"].contents() == \
+           ref.fields[f"{arch}.block_count"].contents()
