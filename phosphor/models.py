@@ -359,6 +359,12 @@ def active_profile(cfg: dict, path: Path | None = None) -> Profile | None:
         return None
     for p in all_profiles(cfg, None, state):
         if p.name == want:
+            # LM Studio can keep listing a model whose file has been moved into your
+            # folder; asking it to load that would hang, so use the copy you have
+            if p.is_lmstudio and p.path and not find_lmstudio_file(p.path, p.key, p.name):
+                moved = _folder_copy_of(cfg, p, path)
+                if moved is not None:
+                    return moved
             return p
     raw = state.get("active_profile")
     if isinstance(raw, dict) and raw.get("name") == want:

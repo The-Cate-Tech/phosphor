@@ -493,3 +493,20 @@ def test_imported_ollama_models_are_not_named_twice(tmp_path):
     d.mkdir(parents=True)
     make_gguf.write_tiny(d / "qwen3-8b.gguf")
     assert [p.name for p in models.scan_folders([tmp_path])] == ["ollama/qwen3-8b"]
+
+
+def test_a_stale_lm_studio_listing_does_not_beat_the_moved_copy(tmp_path, monkeypatch):
+    cfg = config.load(tmp_path / "none.toml")
+    state = tmp_path / "models.json"
+    folder = tmp_path / "Phosphor"
+    cfg["models"]["folders"] = [str(folder)]
+    import make_gguf
+    (folder / "pub" / "Tiny-GGUF").mkdir(parents=True)
+    make_gguf.write_tiny(folder / "pub" / "Tiny-GGUF" / "Tiny-Q4_K_M.gguf")
+    stale = Profile(name="tiny-model", source="lmstudio", key="tiny-model",
+                    path="pub/Tiny-GGUF/Tiny-Q4_K_M.gguf")
+    models.set_active(stale, state)
+    monkeypatch.setattr(models, "lmstudio_roots", lambda home=None: [tmp_path / "nothing"])
+    monkeypatch.setattr(models, "all_profiles", lambda *a, **k: [stale])
+    got = models.default_profile(cfg, state)
+    assert got.is_folder and got.path.endswith("Tiny-Q4_K_M.gguf")
