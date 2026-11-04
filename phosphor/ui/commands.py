@@ -326,7 +326,10 @@ class Commands:
     def cmd_think(self, arg: str) -> None:
         prof = self.win.engine.profile
         if prof is not None and not prof.reasoning:
-            self.say("This model's thinking can't be switched from here. /explain reasoning")
+            self.say("This model " + ("always thinks before it answers: its template has no "
+                                      "off switch." if prof is not None and prof.thinks
+                                      else "doesn't think before answering.")
+                     + " /explain reasoning")
             return
         levels = ["none", "low", "medium", "high"]
         if arg.lower() not in levels:

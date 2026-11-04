@@ -57,3 +57,20 @@ def test_not_a_gguf_reports_an_error(tmp_path):
 def test_missing_file(tmp_path):
     info = gguf_info.read_info(tmp_path / "nope.gguf")
     assert info.error
+
+
+def test_chat_template_decides_whether_thinking_can_be_switched(tmp_path):
+    import gguf
+    import numpy as np
+
+    from phosphor import gguf_info
+    cases = {"switch": "{% if enable_thinking %}<think>{% endif %}", "always": "<think>\n",
+             "": "{{ messages }}"}
+    for want, tpl in cases.items():
+        f = tmp_path / f"t-{want or 'none'}.gguf"
+        w = gguf.GGUFWriter(str(f), "llama")
+        w.add_block_count(1)
+        w.add_chat_template(tpl + " " * 600)  # longer than the 500-character cut
+        w.add_tensor("blk.0.attn_q.weight", np.zeros((8, 8), dtype=np.float16))
+        w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
+        assert gguf_info.read_info(f).think == want

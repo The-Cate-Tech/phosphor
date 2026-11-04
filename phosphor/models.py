@@ -650,8 +650,12 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 path=str(gguf), url=url, size_gb=round(size / 1e9, 1), note="; ".join(bits),
                 quant=(info.file_type or (quant.group(1).upper() if quant else "")),
                 params=params_s, arch=info.arch, max_context=info.n_ctx_train,
-                thinks=_thinks_by_name(rel) or "qwen3" in info.arch.lower(),
-                reasoning=_thinks_by_name(rel) or "qwen3" in info.arch.lower(),
+                # the chat template knows best: "enable_thinking" means it can be switched
+                # off from here; a <think> without it means the model always thinks
+                thinks=(_thinks_by_name(rel) or "qwen3" in info.arch.lower()
+                        or info.think in ("switch", "always")),
+                reasoning=(info.think == "switch" or _thinks_by_name(rel)
+                           or "qwen3" in info.arch.lower()),
             ).with_style("plain")
     return list(out.values())
 

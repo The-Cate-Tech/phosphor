@@ -519,7 +519,13 @@ class MainWindow(QMainWindow):
     def _show_effort(self) -> None:
         prof = self.engine.profile
         if prof is not None and not prof.reasoning:
-            self.effort_btn.setText("◐ THINK: n/a")
+            if prof.thinks:
+                self.effort_btn.setText("◐ THINK: always on")
+                self.effort_btn.setToolTip("This model thinks before every answer and its "
+                                           "template has no off switch. /explain reasoning")
+            else:
+                self.effort_btn.setText("◐ THINK: n/a")
+                self.effort_btn.setToolTip("This model doesn't think before answering.")
             self.effort_btn.setEnabled(False)
             return
         self.effort_btn.setEnabled(True)

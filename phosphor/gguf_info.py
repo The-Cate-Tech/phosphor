@@ -48,6 +48,7 @@ class ModelInfo:
     embed_bytes: int = 0  # token embeddings
     output_bytes: int = 0  # output projection and final norm
     parts: int = 1
+    think: str = ""  # from the chat template: "switch" (can be turned off), "always", or ""
     error: str = ""
 
     @property
@@ -168,7 +169,10 @@ class _FastReader:
                     self.fields[key] = _Field(v)
                 elif t == 8:
                     v, _end = string(pos)
-                    self.fields[key] = _Field(v if len(v) < 500 else v[:500])
+                    # long strings are cut, except the chat template: it says whether the
+                    # model thinks, and whether that can be switched off
+                    self.fields[key] = _Field(v if (len(v) < 500 or key == "tokenizer.chat_template")
+                                              else v[:500])
                 pos = skip(t, pos)
             for _ in range(n_tensors):
                 name, pos = string(pos)
@@ -238,6 +242,9 @@ def read_info(path: str | Path) -> ModelInfo:
             info.n_expert_used = int(_scalar(r, f"{arch}.expert_used_count", 0) or 0)
             info.n_ctx_train = int(_scalar(r, f"{arch}.context_length", 0) or 0)
             info.n_embd = int(_scalar(r, f"{arch}.embedding_length", 0) or 0)
+            tpl = str(_scalar(r, "tokenizer.chat_template", "") or "")
+            info.think = ("switch" if "enable_thinking" in tpl
+                          else "always" if "<think>" in tpl else "")
             ft = _scalar(r, "general.file_type", None)
             if isinstance(ft, int):
                 info.file_type = _FTYPES.get(ft, f"type {ft}")
