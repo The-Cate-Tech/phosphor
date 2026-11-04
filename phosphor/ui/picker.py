@@ -1,26 +1,32 @@
-"""The MODEL picker: Strata, your saved profiles and everything in LM Studio's library.
+"""The MODEL picker: Strata, your models folder, your saved profiles and everything in
+LM Studio's library.
 
 Selecting a model explains it: what its name means (size, fine-tune, quantization)
-and whether it will fit in this machine's graphics memory.
+and whether it will fit in this machine's graphics memory. Models from your own
+folder also get the engine settings Phosphor controls: which graphics card, how much
+context, and whether a mixture of experts keeps its experts in system RAM.
 """
 
 from __future__ import annotations
 
 import copy
 import html
+import subprocess
 import threading
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
-    QListWidget, QListWidgetItem, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
+    QLabel, QListWidget, QListWidgetItem, QPushButton, QSpinBox, QSplitter, QTextBrowser,
+    QVBoxLayout, QWidget,
 )
 
-from .. import learn, models
+from .. import learn, llamacpp, models
 from ..models import Profile
 from . import theme
 
-SOURCE_TAG = {"builtin": "STRATA", "config": "CONFIG", "saved": "SAVED", "lmstudio": "LM STUDIO"}
+SOURCE_TAG = {"builtin": "STRATA", "config": "CONFIG", "saved": "SAVED", "lmstudio": "LM STUDIO",
+              "folder": "FOLDER"}
 FIT_COLOR = {"fits": theme.GREEN, "tight": theme.AMBER, "spills": theme.AMBER,
              "too big": theme.RED, "unknown": theme.DIM}
 
@@ -34,9 +40,7 @@ class ModelPicker(QDialog):
         self.setWindowTitle("Phosphor: choose a model")
         self.resize(980, 600)
         self.cfg = cfg
-        lm = cfg.get("lmstudio", {})
-        self._discover = discover or (lambda: models.discover_lmstudio(
-            lm.get("url", models.LMSTUDIO_URL), lm.get("api_key", "")))
+        self._discover = discover or (lambda: models.discover_all(cfg))
         self._state_path = state_path
         self._active = active
         self._hw = hw
@@ -78,15 +82,49 @@ class ModelPicker(QDialog):
         self.temp.setSingleStep(0.05)
         self.web = QCheckBox("allow web search for this model")
         self.free = QCheckBox("free GPU memory first", checked=True)
+        # Phosphor's own engine (folder models): where and how it runs
+        self.device_box = QComboBox()
+        self.device_box.setToolTip("Which graphics card llama-server uses for this model.")
+        self.device_box.addItem("auto: every card it sees", "auto")
+        for g in (hw.gpus if hw is not None else []):
+            label = f"GPU {g.index}: {g.short} ({g.vram_mb / 1024:.0f} GB" + (
+                f", PCIe {g.pcie}" if g.pcie else "") + (", integrated" if g.integrated else "") + ")"
+            self.device_box.addItem(label, f"gpu:{g.index}")
+        if hw is not None and len([g for g in hw.gpus if not g.integrated]) > 1:
+            self.device_box.addItem("all cards, split by layers", "gpu:all")
+        self.device_box.addItem("CPU only (no graphics card)", "cpu")
+        self.ctx = QSpinBox()
+        self.ctx.setRange(0, 1_048_576)
+        self.ctx.setSingleStep(4096)
+        self.ctx.setSpecialValueText("model default (trimmed to fit)")
+        self.ctx.setToolTip("How many tokens of conversation the model keeps in view. "
+                            "More needs more memory. /explain context")
+        self.moe = QSpinBox()
+        self.moe.setRange(-1, 512)
+        self.moe.setSpecialValueText("all experts in system RAM")
+        self.moe.setToolTip("For a mixture of experts too big for the card: keep the first N "
+                            "layers' experts in system RAM (0 = none, the lowest value = all, "
+                            "like Strata). CH4 shows where they end up.")
         form.addRow("Personality", self.style_box)
         form.addRow("Temperature", self.temp)
+        form.addRow("Run on", self.device_box)
+        form.addRow("Context", self.ctx)
+        form.addRow("Experts in RAM", self.moe)
         form.addRow("", self.web)
         form.addRow("", self.free)
+        self._engine_rows = (self.device_box, self.ctx, self.moe)
         col.addLayout(form)
 
         row = QHBoxLayout()
-        self.refresh_btn = QPushButton("⟳ RESCAN LM STUDIO")
+        self.refresh_btn = QPushButton("⟳ RESCAN")
+        self.refresh_btn.setToolTip("Look through your models folders and LM Studio again.")
         self.refresh_btn.clicked.connect(self.rescan)
+        self.add_folder_btn = QPushButton("+ ADD FOLDER")
+        self.add_folder_btn.setToolTip("Another folder with .gguf files: Downloads, a big drive...")
+        self.add_folder_btn.clicked.connect(self._add_folder)
+        self.open_folder_btn = QPushButton("▤ OPEN FOLDER")
+        self.open_folder_btn.setToolTip("Open your models folder: drop downloaded .gguf files in.")
+        self.open_folder_btn.clicked.connect(self._open_folder)
         self.save_btn = QPushButton("★ SAVE PROFILE")
         self.save_btn.setToolTip("Keep these settings under this model's name.")
         self.save_btn.clicked.connect(self._save)
@@ -97,7 +135,8 @@ class ModelPicker(QDialog):
         self.use_btn.clicked.connect(self._use)
         cancel = QPushButton("CANCEL")
         cancel.clicked.connect(self.reject)
-        for b in (self.refresh_btn, self.save_btn, self.drop_btn):
+        for b in (self.refresh_btn, self.add_folder_btn, self.open_folder_btn, self.save_btn,
+                  self.drop_btn):
             row.addWidget(b)
         row.addStretch(1)
         row.addWidget(cancel)
@@ -117,7 +156,7 @@ class ModelPicker(QDialog):
         pick = 0
         for i, p in enumerate(self._profiles):
             size = f"  {p.size_gb:.1f} GB" if p.size_gb else ""
-            star = "★ " if p.source == "lmstudio" and p.uncensored_looking else "  "
+            star = "★ " if p.source in ("lmstudio", "folder") and p.uncensored_looking else "  "
             here = "● " if self._active and p.name == self._active.name else "  "
             item = QListWidgetItem(f"{here}{star}[{SOURCE_TAG.get(p.source, p.source)}] "
                                    f"{p.name}{size}")
@@ -132,7 +171,7 @@ class ModelPicker(QDialog):
 
     def rescan(self) -> None:
         self.refresh_btn.setEnabled(False)
-        self.status.setText("Looking through LM Studio's library...")
+        self.status.setText("Looking through your models folders and LM Studio's library...")
 
         def run():
             try:
@@ -146,11 +185,17 @@ class ModelPicker(QDialog):
         self._found_lm = list(found)
         self.scanned = True
         self.refresh_btn.setEnabled(True)
-        n = len(self._found_lm)
-        self.status.setText(
-            f"{n} LM Studio model{'s' if n != 1 else ''} found. ★ marks names that look "
-            "uncensored (a guess from the file name)." if n else
-            "No LM Studio models found. Download one in LM Studio, then rescan.")
+        mine = sum(p.is_folder for p in self._found_lm)
+        lms = len(self._found_lm) - mine
+        folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
+        if self._found_lm:
+            self.status.setText(
+                f"{mine} in your folders, {lms} in LM Studio. ★ marks names that look "
+                "uncensored (a guess from the file name).")
+        else:
+            self.status.setText(
+                f"No models found yet. Put .gguf files in {folder} (OPEN FOLDER), type /get "
+                "on CH2 for a small starter, or download one in LM Studio. Then rescan.")
         keep = self.current().name if self.current() else None
         self._rebuild()
         if keep:
@@ -178,8 +223,22 @@ class ModelPicker(QDialog):
         self.style_box.blockSignals(False)
         self.temp.setValue(p.temperature)
         self.web.setChecked(p.tools)
+        for w in self._engine_rows:
+            w.setEnabled(p.is_folder)
+        if p.is_folder:
+            i = self.device_box.findData(p.device or "auto")
+            self.device_box.setCurrentIndex(i if i >= 0 else 0)
+            self.ctx.setValue(int(p.want_context or 0))
+            self.moe.setValue(int(p.cpu_moe or 0))
+        else:
+            self.device_box.setCurrentIndex(0)
+            self.ctx.setValue(0)
+            self.moe.setValue(0)
         if p.source == "builtin":
-            self.free.setText("unload LM Studio's models first (frees GPU memory)")
+            self.free.setText("stop Phosphor's engine and unload LM Studio's models first "
+                              "(frees GPU memory)")
+        elif p.is_folder:
+            self.free.setText("stop Strata and unload LM Studio's models first (frees GPU memory)")
         elif p.is_lmstudio:
             self.free.setText("stop Strata and unload other models first (frees GPU memory)")
         else:
@@ -201,8 +260,16 @@ class ModelPicker(QDialog):
         persona = p.resolved_persona()
         rows += row("persona", persona + (" (no hidden instructions, as in LM Studio)"
                                           if persona == "plain" else ""))
+        if p.is_folder:
+            exe = llamacpp.server_binary(self.cfg)
+            rows += row("engine", f"Phosphor's llama-server ({llamacpp.backend_of(exe)} build)"
+                        if exe else "llama-server is not installed: run install.sh again",
+                        theme.LABEL if exe else theme.RED)
+            rows += row("file", p.path)
+            if p.note:
+                rows += row("inside", p.note)
         if p.size_gb:
-            rows += row("file", f"{p.size_gb:.1f} GB")
+            rows += row("size", f"{p.size_gb:.1f} GB")
         if p.max_context:
             rows += row("context", f"up to {p.max_context:,} tokens (/explain context)")
         caps = [w for f, w in ((p.vision, "sees images"), (p.tool_use, "trained for tools"),
@@ -241,6 +308,10 @@ class ModelPicker(QDialog):
             p.with_style(key)
         p.temperature = round(self.temp.value(), 2)
         p.tools = self.web.isChecked()
+        if p.is_folder:
+            p.device = self.device_box.currentData() or "auto"
+            p.want_context = int(self.ctx.value())
+            p.cpu_moe = int(self.moe.value())
         return p
 
     def _use(self) -> None:
@@ -259,6 +330,33 @@ class ModelPicker(QDialog):
         models.save_profile(p, self._state_path)
         self.status.setText(f"Saved {p.name}.")
         self._rebuild()
+
+    def _folders(self) -> list:
+        try:
+            return models.model_folders(self.cfg, self._state_path)
+        except Exception:
+            return [llamacpp.DEFAULT_FOLDER]
+
+    def _add_folder(self) -> None:
+        start = str(self._folders()[0]) if self._folders() else ""
+        folder = QFileDialog.getExistingDirectory(self, "A folder with .gguf models", start)
+        if folder:
+            models.add_folder(folder, self._state_path)
+            self.status.setText(f"Added {folder}. Rescanning...")
+            self.rescan()
+
+    def _open_folder(self) -> None:
+        folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
+        if folder == llamacpp.DEFAULT_FOLDER:
+            llamacpp.ensure_default_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            subprocess.Popen(["xdg-open", str(folder)], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+        self.status.setText(f"Your models folder is {folder}. Drop .gguf files in, then "
+                            "RESCAN.")
 
     def _drop(self) -> None:
         p = self.current()

@@ -1,13 +1,16 @@
-"""Model profiles: Strata, anything else that speaks the OpenAI API, and LM Studio's library.
+"""Model profiles: Strata, your own models folder, LM Studio's library, and anything
+else that speaks the OpenAI API.
 
 A profile is a server address, a model name and the personality and sampling to use
-with it. Profiles come from four places:
+with it. Profiles come from five places:
 
   builtin   the [strata] section of config.toml (the default)
   config    [[profiles]] tables you write in config.toml
   saved     profiles saved from the picker (~/.local/share/phosphor/models.json)
-  lmstudio  models found in LM Studio's library (through its `lms` command when it is
-            installed, otherwise by scanning the .gguf files on disk)
+  folder    .gguf files in your models folders (~/Phosphor/models by default); Phosphor
+            runs them itself with llama.cpp's llama-server (see llamacpp.py)
+  lmstudio  models found in LM Studio's library (through its REST API or `lms` command
+            when it is installed, otherwise by scanning the .gguf files on disk)
 """
 
 from __future__ import annotations
@@ -106,8 +109,8 @@ class Profile:
     name: str  # unique id, also what is shown in the picker
     url: str = LMSTUDIO_URL
     model: str = ""  # the id the server expects; empty = ask the server
-    kind: str = "openai"  # strata | openai  (strata also gets reasoning_effort)
-    source: str = "config"  # builtin | config | saved | lmstudio
+    kind: str = "openai"  # strata | openai | llamacpp  (strata also gets reasoning_effort)
+    source: str = "config"  # builtin | config | saved | folder | lmstudio
     persona: str = ""  # plain | assistant | creative | teacher | coach | custom
     system_prompt: str = ""  # the instructions when persona is "custom"
     temperature: float = 0.7
@@ -130,6 +133,10 @@ class Profile:
     tool_use: bool = False  # trained for tool calling
     thinks: bool = False  # a reasoning model: give it room to think before answering
     context: int = 0  # the context length it is loaded with (0 = unknown)
+    # how Phosphor's own llama-server should run a folder model
+    device: str = "auto"  # auto | cpu | CUDA0 | Vulkan1 | CUDA0,CUDA1 ...
+    want_context: int = 0  # 0 = the model's default, trimmed to fit memory
+    cpu_moe: int = 0  # experts in system RAM: 0 none, N first N layers, -1 all
 
     @property
     def uncensored_looking(self) -> bool:
@@ -159,13 +166,29 @@ class Profile:
         p.reasoning = bool(p.reasoning)
         if p.kind == "strata":
             p.reasoning = True
+        p.want_context = int(p.want_context or 0)
+        p.cpu_moe = int(p.cpu_moe or 0)
+        p.device = str(p.device or "auto")
         if not isinstance(p.extra, dict):
             p.extra = {}
         return p
 
     @property
     def is_lmstudio(self) -> bool:
-        return self.source == "lmstudio" or bool(self.key)
+        return self.source == "lmstudio" or (bool(self.key) and self.kind != "llamacpp")
+
+    @property
+    def is_folder(self) -> bool:
+        return self.kind == "llamacpp" or self.source == "folder"
+
+    @property
+    def think_switch(self) -> str:
+        """How to turn thinking on and off for this profile's server (see llm.py)."""
+        if self.kind == "strata":
+            return "strata"
+        if self.kind == "llamacpp":
+            return "template" if self.reasoning else ""
+        return "strata" if self.reasoning else ""
 
     def resolved_persona(self) -> str:
         """Which personality this profile uses (older saved profiles are worked out)."""
@@ -179,7 +202,7 @@ class Profile:
                 if style["system_prompt"] and text == style["system_prompt"]:
                     return key
             return "custom"
-        return "plain" if self.is_lmstudio else "assistant"
+        return "plain" if (self.is_lmstudio or self.is_folder) else "assistant"
 
     def with_style(self, style: str) -> "Profile":
         s = STYLES[style]
@@ -470,6 +493,102 @@ def scan_disk(roots: list[Path], url: str = LMSTUDIO_URL) -> list[Profile]:
     return list(out.values())
 
 
+def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
+    """Your own models: every .gguf under the folders, run by Phosphor's llama-server.
+    The file's header is read for the real size, layer and expert counts."""
+    from . import gguf_info, llamacpp
+    url = f"http://127.0.0.1:{port or llamacpp.DEFAULT_PORT}"
+    out: dict[str, Profile] = {}
+    for root in roots:
+        root = Path(os.path.expanduser(str(root)))
+        if not root.is_dir():
+            continue
+        for gguf in sorted(root.rglob("*.gguf")):
+            name = gguf.name
+            if "mmproj" in name.lower():
+                continue
+            shard = _SHARD.search(name)
+            if shard and shard.group(1) != "00001":
+                continue
+            rel = gguf.relative_to(root).as_posix()
+            label = re.sub(r"\.gguf$", "", _SHARD.sub(".gguf", name), flags=re.I)
+            full = f"{rel.rsplit('/', 1)[0]}/{label}" if "/" in rel else label
+            if full in out:
+                continue
+            info = gguf_info.read_info(gguf)
+            size = info.size_bytes if not info.error else gguf.stat().st_size
+            quant = _QUANT.search(label)
+            params = _PARAMS.search(label)
+            params_s = params.group(1).upper() if params else ""
+            if info.n_params and not params_s:
+                params_s = f"{info.n_params / 1e9:.1f}B".replace(".0B", "B")
+            bits = []
+            if not info.error:
+                bits.append(info.summary())
+            else:
+                bits.append(f"could not read the header: {info.error}")
+            if len(roots) > 1:
+                bits.append(f"in {root}")
+            out[full] = Profile(
+                name=full, source="folder", kind="llamacpp", key=rel, model=label,
+                path=str(gguf), url=url, size_gb=round(size / 1e9, 1), note="; ".join(bits),
+                quant=(info.file_type or (quant.group(1).upper() if quant else "")),
+                params=params_s, arch=info.arch, max_context=info.n_ctx_train,
+                thinks=_thinks_by_name(rel) or "qwen3" in info.arch.lower(),
+                reasoning=_thinks_by_name(rel) or "qwen3" in info.arch.lower(),
+            ).with_style("plain")
+    return list(out.values())
+
+
+def model_folders(cfg: dict, path: Path | None = None) -> list[Path]:
+    """The config's folders plus the ones added from the app (kept in models.json)."""
+    from . import llamacpp
+    return llamacpp.folders(cfg, load_state(path).get("folders") or [])
+
+
+def add_folder(folder: str | Path, path: Path | None = None) -> bool:
+    state = load_state(path)
+    have = state.setdefault("folders", [])
+    text = str(Path(os.path.expanduser(str(folder))))
+    if text in have:
+        return False
+    have.append(text)
+    save_state(state, path)
+    return True
+
+
+def remove_folder(folder: str | Path, path: Path | None = None) -> bool:
+    state = load_state(path)
+    text = str(Path(os.path.expanduser(str(folder))))
+    have = state.get("folders") or []
+    if text not in have:
+        return False
+    state["folders"] = [f for f in have if f != text]
+    save_state(state, path)
+    return True
+
+
+def discover_folders(cfg: dict, path: Path | None = None) -> list[Profile]:
+    from . import llamacpp
+    lc = cfg.get("llamacpp", {}) or {}
+    return scan_folders(model_folders(cfg, path), int(lc.get("port") or llamacpp.DEFAULT_PORT))
+
+
+def discover_all(cfg: dict, path: Path | None = None) -> list[Profile]:
+    """Your folder models first, then LM Studio's library. Never raises."""
+    found: list[Profile] = []
+    try:
+        found += discover_folders(cfg, path)
+    except Exception:
+        pass
+    lm = cfg.get("lmstudio", {}) or {}
+    try:
+        found += discover_lmstudio(lm.get("url", LMSTUDIO_URL), lm.get("api_key", ""))
+    except Exception:
+        pass
+    return found
+
+
 _THINKING_NAME = re.compile(r"thinking|reason|qwq|(?<![a-z])r1(?![0-9])|magistral|"
                             r"deepseek-r1|distill", re.I)
 
@@ -601,11 +720,16 @@ def unload_all(url: str, say: Callable[[str], None], api_key: str = "",
 
 
 def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = True,
-            wait_s: float = 40.0, load_timeout: float = 900.0) -> str | None:
-    """Make sure the profile's server is up and, for LM Studio, the model is loaded.
+            wait_s: float = 40.0, load_timeout: float = 900.0, cfg: dict | None = None,
+            hw=None, on_line=None) -> str | None:
+    """Make sure the profile's server is up and its model loaded: LM Studio's server
+    for its library, Phosphor's own llama-server for a folder model.
 
     Returns the model id to request, or None if the server could not be reached.
     """
+    if profile.is_folder:
+        return prepare_folder(profile, say, cfg=cfg, hw=hw, load_timeout=load_timeout,
+                              on_line=on_line)
     lmstudio = profile.is_lmstudio
     key = profile.api_key
     ids = server_ids(profile.url, api_key=key)
@@ -670,6 +794,65 @@ def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = 
         say("I couldn't load this model myself. Load it in LM Studio, or turn on "
             "just-in-time model loading in its server settings.")
     return resolve_model_id(profile, ids)
+
+
+def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | None = None,
+                   hw=None, load_timeout: float = 900.0, on_line=None) -> str | None:
+    """Run the profile's .gguf with Phosphor's llama-server (or keep the one already
+    running it with the same settings). Returns the model id, or None."""
+    from . import llamacpp
+    cfg = cfg or {}
+    exe = llamacpp.server_binary(cfg)
+    if not exe:
+        say("llama-server is not installed. Run install.sh again (it fetches llama.cpp), "
+            "or set command under [llamacpp] in config.toml.")
+        return None
+    if not profile.path or not os.path.exists(profile.path):
+        say(f"The model file is gone: {profile.path or profile.name}. Rescan your folder.")
+        return None
+    lc = cfg.get("llamacpp", {}) or {}
+    port = int(lc.get("port") or llamacpp.DEFAULT_PORT)
+    alias = profile.model or Path(profile.path).stem
+    threads = int(lc.get("threads") or 0)
+    if not threads and hw is not None:
+        threads = max(1, int(getattr(hw, "physical_cores", 0) or 0))
+    extra = lc.get("extra_args") or []
+    if isinstance(extra, str):
+        extra = extra.split()
+    device = llamacpp.resolve_device(profile.device or "auto", exe,
+                                     getattr(hw, "gpus", []) or [], say)
+    cmd = llamacpp.build_command(exe, profile.path, port=port, alias=alias,
+                                 device=device,
+                                 context=int(profile.want_context or 0), threads=threads,
+                                 cpu_moe=int(profile.cpu_moe or 0), extra=list(extra))
+    profile.url = f"http://127.0.0.1:{port}"
+    cur = llamacpp.current
+    if cur is not None and cur.running and cur.cmd == cmd and cur.health():
+        profile.context = cur.report.n_ctx or profile.context
+        return alias
+    say(f"Starting llama-server on {Path(profile.path).name}"
+        + (f" ({device})" if device and device != "auto" else "")
+        + "... (the first load reads the whole file; that can take a minute)")
+    srv = llamacpp.start(cmd, port, say=say, timeout=load_timeout, on_line=on_line)
+    if srv is None:
+        return None
+    rep = srv.report
+    profile.context = rep.n_ctx
+    if not profile.context:
+        p = llamacpp.props(srv.url)
+        try:
+            profile.context = int(p["default_generation_settings"]["n_ctx"])
+        except (TypeError, KeyError, ValueError):
+            pass
+    where = []
+    if rep.gpu_mb:
+        where.append(f"{rep.gpu_mb / 1024:.1f} GB on " + ", ".join(rep.devices()))
+    if rep.cpu_mb:
+        where.append(f"{rep.cpu_mb / 1024:.1f} GB in system RAM")
+    say(f"Loaded in {time.monotonic() - srv.started:.0f} s"
+        + (": " + ", ".join(where) if where else "")
+        + (f"; context {profile.context:,} tokens" if profile.context else "") + ".")
+    return alias
 
 
 def all_profiles(cfg: dict, discovered: list[Profile] | None = None,

@@ -369,3 +369,54 @@ def test_api_keys_are_never_written_to_the_state_file(tmp_path):
     models.save_profile(p, path)
     models.set_active(p, path)
     assert "s3cret" not in path.read_text()
+
+
+def test_picker_folder_models_get_engine_settings(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from phosphor import hardware
+    from phosphor.ui.picker import ModelPicker
+
+    app = QApplication.instance() or QApplication([])
+    cfg = config.load(tmp_path / "none.toml")
+    hw = hardware.Hardware(gpus=[
+        hardware.GPU(0, "NVIDIA GeForce RTX 4070 Ti SUPER", 16376, pcie_gen=4, pcie_width=16,
+                     pcie_gen_max=4, pcie_width_max=16),
+        hardware.GPU(1, "NVIDIA GeForce RTX 4060", 8188, pcie_gen=3, pcie_width=4,
+                     pcie_gen_max=3, pcie_width_max=4)], ram_gb=125.0)
+    found = [Profile(name="Qwen3-30B-A3B-Q4_K_M", source="folder", kind="llamacpp",
+                     path="/m/Qwen3-30B-A3B-Q4_K_M.gguf", size_gb=18.6).with_style("plain"),
+             Profile(name="google/gemma-3-4b", source="lmstudio", size_gb=3.3)]
+    dlg = ModelPicker(cfg, models.builtin_profile(cfg), discover=lambda: found, hw=hw,
+                      state_path=tmp_path / "models.json")
+    end = time.time() + 5
+    while dlg.list.count() < 3 and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    rows = [dlg.list.item(i).text() for i in range(dlg.list.count())]
+    assert "[FOLDER] Qwen3-30B-A3B-Q4_K_M" in rows[1] and "1 in your folders, 1 in LM Studio" \
+        in dlg.status.text()
+    labels = [dlg.device_box.itemText(i) for i in range(dlg.device_box.count())]
+    assert labels[1].startswith("GPU 0: RTX 4070 Ti SUPER (16 GB, PCIe Gen4 x16")
+    assert "all cards, split by layers" in labels and labels[-1].startswith("CPU only")
+    dlg.list.setCurrentRow(2)  # LM Studio: the engine rows are not ours to set
+    assert not dlg.device_box.isEnabled() and not dlg.moe.isEnabled()
+    dlg.list.setCurrentRow(1)
+    assert dlg.device_box.isEnabled() and dlg.ctx.isEnabled()
+    assert "llama-server" in dlg.details.toPlainText()
+    dlg.device_box.setCurrentIndex(dlg.device_box.findData("gpu:1"))
+    dlg.ctx.setValue(16384)
+    dlg.moe.setValue(-1)
+    dlg._use()
+    p = dlg.chosen
+    assert (p.device, p.want_context, p.cpu_moe, p.is_folder) == ("gpu:1", 16384, -1, True)
+
+
+def test_folders_added_from_the_app_are_kept(tmp_path):
+    cfg = config.load(tmp_path / "none.toml")
+    state = tmp_path / "models.json"
+    d = tmp_path / "Downloads"
+    d.mkdir()
+    assert models.add_folder(d, state) and not models.add_folder(d, state)
+    assert models.model_folders(cfg, state)[-1] == d
+    assert models.remove_folder(d, state) and d not in models.model_folders(cfg, state)

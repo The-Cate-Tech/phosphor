@@ -6,7 +6,14 @@
 #   ./install.sh --gpu-whisper   also install CUDA libraries so Whisper can use a
 #                                spare NVIDIA GPU (about 1.5 GB download; only
 #                                useful on machines with two NVIDIA cards)
-#   PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh   skip the voice and Whisper downloads
+#   ./install.sh --llama=BUILD   which llama.cpp build for the models folder:
+#                                auto (default), cuda, vulkan, rocm, cpu or none
+#   ./install.sh --starter       also download a small starter model that suits
+#                                this machine into ~/Phosphor/models
+#   PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh   skip the voice, Whisper and llama.cpp downloads
+#
+# Tested on Rocky Linux 10; written for Fedora, Bazzite, CachyOS and Linux Mint too
+# (docs/HARDWARE.md says what has been tried where).
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -20,10 +27,14 @@ ICONS="$SHARE/icons/hicolor"
 VOICE="${PHOSPHOR_VOICE:-en_US-lessac-medium}"
 WHISPER="${PHOSPHOR_WHISPER:-small.en}"
 GPU_WHISPER=0
+LLAMA=auto
+STARTER=0
 for arg in "$@"; do
     case "$arg" in
         --gpu-whisper) GPU_WHISPER=1 ;;
-        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+        --llama=*) LLAMA="${arg#--llama=}" ;;
+        --starter) STARTER=1 ;;
+        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg"; exit 2 ;;
     esac
 done
@@ -32,6 +43,13 @@ export HF_HUB_DISABLE_TELEMETRY=1
 say() { printf '\n\033[32m==>\033[0m %s\n' "$*"; }
 
 pkg_install() {  # pkg_install <dnf name> <apt name> <pacman name> <zypper name>
+    if [ -e /run/ostree-booted ]; then
+        # Bazzite, Silverblue, Kinoite: the system is image-based. Phosphor itself lives
+        # in your home folder; a missing system tool needs rpm-ostree and a reboot.
+        echo "This is an image-based system (rpm-ostree). Install $1 with:"
+        echo "    rpm-ostree install $1   (then reboot), or use a Distrobox."
+        return 1
+    fi
     if command -v dnf >/dev/null; then sudo dnf install -y "$1"
     elif command -v apt-get >/dev/null; then sudo apt-get install -y "$2"
     elif command -v pacman >/dev/null; then sudo pacman -S --needed --noconfirm "$3"
@@ -60,12 +78,20 @@ grep -m1 'model name' /proc/cpuinfo | sed 's/.*: /  cpu: /' || true
 grep -qw avx2 /proc/cpuinfo && echo "  AVX2: yes" || echo "  AVX2: NO (Strata needs it)"
 grep -qw avx512f /proc/cpuinfo && echo "  AVX-512: yes" || true
 awk '/MemTotal/ {printf "  ram: %.1f GB\n", $2/1048576}' /proc/meminfo
+[ -r /etc/os-release ] && . /etc/os-release && echo "  os: ${PRETTY_NAME:-$NAME}"
 if command -v nvidia-smi >/dev/null; then
-    nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader \
-        | sed 's/^/  gpu /' || true
-else
-    echo "  no NVIDIA GPU (fine: Whisper and the voice run on the CPU)"
+    nvidia-smi --query-gpu=index,name,memory.total,driver_version,pcie.link.gen.max,pcie.link.width.max \
+        --format=csv,noheader | sed 's/^/  nvidia gpu /' || true
 fi
+for card in /sys/class/drm/card[0-9]*; do
+    case "$card" in *-*) continue ;; esac
+    vendor="$(cat "$card/device/vendor" 2>/dev/null || true)"
+    case "$vendor" in
+        0x1002) echo "  amd gpu: $(cat "$card/device/product_name" 2>/dev/null || cat "$card/device/device")," \
+                     "PCIe $(cat "$card/device/max_link_speed" 2>/dev/null) x$(cat "$card/device/max_link_width" 2>/dev/null)" ;;
+        0x8086) echo "  intel gpu: $(cat "$card/device/device") (Intel graphics: experimental, see docs/HARDWARE.md)" ;;
+    esac
+done
 
 say "Checking audio tools"
 have_rec=0; have_play=0
@@ -105,9 +131,33 @@ EOF
 chmod +x "$BIN/phosphor"
 echo "wrote $BIN/phosphor"
 
+say "llama.cpp: Phosphor's own engine for the models in your folder"
+mkdir -p "$HOME/Phosphor/models"
+[ -f "$HOME/Phosphor/models/README.txt" ] || cat > "$HOME/Phosphor/models/README.txt" <<'EOF'
+Put .gguf model files in this folder and Phosphor will list them under MODEL.
+Download them from Hugging Face (search for the model name plus GGUF), or type
+/get in Phosphor's chat for a small starter model. Models are files you run:
+only take them from publishers you trust. Split models (-00001-of-00003.gguf)
+need all of their parts in the same folder.
+EOF
+echo "models folder: $HOME/Phosphor/models"
+if [ "$LLAMA" = none ]; then
+    echo "skipped (--llama=none): folder models need llama-server on your PATH"
+elif [ "${PHOSPHOR_SKIP_DOWNLOADS:-0}" = 1 ]; then
+    echo "skipped (PHOSPHOR_SKIP_DOWNLOADS=1); later: $SRC/scripts/get-llama.sh"
+else
+    if [ "$LLAMA" != cpu ] && ! command -v nvidia-smi >/dev/null \
+            && ! (ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1'); then
+        echo "Installing the Vulkan loader so llama.cpp can use the graphics card"
+        pkg_install vulkan-loader libvulkan1 vulkan-icd-loader libvulkan1 || true
+    fi
+    PHOSPHOR_DATA="$DATA" "$SRC/scripts/get-llama.sh" "$LLAMA" || \
+        echo "llama.cpp could not be installed; Strata and LM Studio still work. Retry: $SRC/scripts/get-llama.sh"
+fi
+
 say "Config"
 # configs written by earlier installers and never edited get replaced quietly
-UNTOUCHED="1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60 3ad05e02480b0309cfa010d76fe47f5b65c23d6ec098d3027d6c545c497e2b4f b946f74954b9ceae2e43a01792c9214bfa91906e50d92111c8daafca40078774 5c5cd9956f8256490135489520cf068bcf5983d16d77220e4d66a7168ecfa16e 56a042917602ca2a64f69807cb5608aa45fa0dfdfd61fb105c8059f7853266ba"
+UNTOUCHED="c3d56b16d2a66403d0963ddea022b95cc046f04a5b778ee0d0de9ac69294999a 1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60 3ad05e02480b0309cfa010d76fe47f5b65c23d6ec098d3027d6c545c497e2b4f b946f74954b9ceae2e43a01792c9214bfa91906e50d92111c8daafca40078774 5c5cd9956f8256490135489520cf068bcf5983d16d77220e4d66a7168ecfa16e 56a042917602ca2a64f69807cb5608aa45fa0dfdfd61fb105c8059f7853266ba"
 if [ -f "$CONF/config.toml" ]; then
     cur="$(sha256sum "$CONF/config.toml" | cut -d' ' -f1)"
     if cmp -s "$CONF/config.toml" "$SRC/config.example.toml"; then
@@ -130,6 +180,16 @@ if [ -f "$CONF/config.toml" ]; then
             printf '\n' >> "$CONF/config.toml"
             sed -n '/^\[lmstudio\]/,/^unload_others/p' "$SRC/config.example.toml" >> "$CONF/config.toml"
             echo "  added the [lmstudio] section"
+        }
+        grep -q '^\[models\]' "$CONF/config.toml" || {
+            printf '\n' >> "$CONF/config.toml"
+            sed -n '/^\[models\]/,/^folders/p' "$SRC/config.example.toml" >> "$CONF/config.toml"
+            echo "  added the [models] section (your models folder)"
+        }
+        grep -q '^\[llamacpp\]' "$CONF/config.toml" || {
+            printf '\n' >> "$CONF/config.toml"
+            sed -n '/^\[llamacpp\]/,/^extra_args/p' "$SRC/config.example.toml" >> "$CONF/config.toml"
+            echo "  added the [llamacpp] section (Phosphor's own engine)"
         }
         grep -q '^reasoning_effort' "$CONF/config.toml" || \
             sed -i '/^\[strata\]/a reasoning_effort = "none"   # none, low, medium, high' "$CONF/config.toml"
@@ -159,6 +219,11 @@ print('whisper', sys.argv[1], 'ready')
 " "$WHISPER"
 fi
 
+if [ "$STARTER" = 1 ]; then
+    say "Starter model (one-time download from Hugging Face)"
+    "$BIN/phosphor" --get-model auto || echo "could not download it; in the app, /get tries again"
+fi
+
 say "Menu entry and icons"
 mkdir -p "$ICONS/scalable/apps" "$ICONS/256x256/apps" "$ICONS/48x48/apps"
 cp "$SRC/data/phosphor.svg" "$ICONS/scalable/apps/phosphor.svg"
@@ -171,12 +236,12 @@ cat > "$APPS/phosphor.desktop" <<EOF
 Type=Application
 Name=Phosphor
 GenericName=Voice chat for local AI
-Comment=Talk to your local Strata model through a retro terminal
+Comment=Talk to local AI models through a retro terminal
 Exec=$BIN/phosphor
 Icon=phosphor
 Terminal=false
 Categories=Utility;Development;
-Keywords=AI;LLM;Strata;voice;whisper;chat;
+Keywords=AI;LLM;Strata;llama.cpp;GGUF;voice;whisper;chat;benchmark;
 StartupNotify=true
 StartupWMClass=phosphor
 Actions=launch;

@@ -135,6 +135,8 @@ class VoiceEngine:
         # "read me what you found" still has them; older turns keep only plain Q&A
         self._last_tools: list[dict] = []
         self._last_tools_answer: dict | None = None
+        self.monitor_factory = None  # () -> hardware.BenchMonitor, set by the window
+        self.bench_mode = "quick"
         self.listening = False  # the VOICE switch
         self._state = IDLE
         self._lock = threading.RLock()
@@ -334,7 +336,7 @@ class VoiceEngine:
         self._guard_noted = False
         self.client = StrataClient(profile.url, model_id if model_id is not None
                                    else profile.model, api_key=profile.api_key)
-        self.client.send_reasoning = bool(profile.reasoning)
+        self.client.think_switch = profile.think_switch
         self.client.extra = profile.request_extra()
         self.reasoning_effort = (base.get("reasoning_effort") or None) if profile.reasoning \
             else None
@@ -375,11 +377,12 @@ class VoiceEngine:
             parts.append(TOOL_PROMPT)
         return " ".join(parts)
 
-    def run_bench(self) -> None:
-        """Measure this model's speed (queued like a question, so it never overlaps one)."""
+    def run_bench(self, mode: str = "quick") -> None:
+        """Measure this model's speed (queued like a question, so it never overlaps one).
+        mode: quick = one run; full = several runs, a long-prompt run, hardware sampled."""
         if self._state in BUSY:
             self.cancel()
-        self._submit(("bench", None))
+        self._submit(("bench", mode))
 
     # ---------------------------------------------------------------- worker
     def _current(self, turn: int) -> bool:
@@ -392,7 +395,7 @@ class VoiceEngine:
                 continue
             try:
                 if kind == "bench":
-                    self._bench(turn)
+                    self._bench(turn, payload or "quick")
                     continue
                 if kind == "audio":
                     self._set_state(TRANSCRIBING)
@@ -712,34 +715,81 @@ class VoiceEngine:
                         "Headphones stop this for good.")
         return None
 
-    def _bench(self, turn: int) -> None:
-        """Same prompt every time, greedy, thinking off where possible: comparable runs."""
+    def _bench(self, turn: int, mode: str = "quick") -> None:
+        """Same prompt every time, greedy, thinking off where possible: comparable runs.
+        The full mode repeats the run, adds a long-prompt run for reading speed, and
+        samples the hardware throughout."""
         self._set_state(THINKING)
         p = self.profile
         switchable = p is None or p.reasoning
         effort = "none" if switchable else None
         budget = THINK_BUDGET["medium"] if (p is not None and p.thinks and not switchable) else 0
-        messages = [{"role": "system", "content": benchmark.SYSTEM},
-                    {"role": "user", "content": benchmark.PROMPT}]
-        stats: dict = {}
-        error = None
-        try:
+        monitor = None
+        if self.monitor_factory is not None:
+            try:
+                monitor = self.monitor_factory()
+                monitor.start()
+            except Exception:
+                monitor = None
+        result: dict = {"model": self.client.model or "", "mode": mode, "runs": [],
+                        "prompt": None, "monitor": None, "error": None}
+
+        def one(messages: list[dict], max_tokens: int) -> dict:
+            stats: dict = {}
             for kind, payload in self.client.stream_chat(
-                    messages, cancel=self._cancel, max_tokens=benchmark.MAX_TOKENS + budget,
+                    messages, cancel=self._cancel, max_tokens=max_tokens,
                     temperature=0.0, reasoning_effort=effort):
                 if not self._current(turn):
                     break
                 if kind == "done":
                     stats = payload
+            return {"tok_s": stats.get("approx_tok_s"), "gen_tok_s": stats.get("gen_tok_s"),
+                    "first_token_s": stats.get("first_token_s"),
+                    "tokens": stats.get("pieces", 0), "gen_tokens": stats.get("gen_tokens"),
+                    "prompt_tokens": stats.get("prompt_tokens"),
+                    "prompt_tok_s": stats.get("prompt_tok_s"), "seconds": stats.get("seconds", 0.0),
+                    "model": stats.get("model", ""), "finish_reason": stats.get("finish_reason")}
+
+        try:
+            runs = benchmark.FULL_RUNS if mode == "full" else 1
+            messages = [{"role": "system", "content": benchmark.SYSTEM},
+                        {"role": "user", "content": benchmark.PROMPT}]
+            for i in range(runs):
+                if not self._current(turn):
+                    break
+                r = one(messages, benchmark.MAX_TOKENS + budget)
+                result["runs"].append(r)
+                result["model"] = result["model"] or r["model"]
+                self.cb.info(f"bench run {i + 1}/{runs}: "
+                             f"{(r['gen_tok_s'] or r['tok_s'] or 0):.1f} tok/s")
+            if mode == "full" and self._current(turn):
+                self.cb.info("bench: reading a long prompt (prompt processing speed)...")
+                long_msgs = [{"role": "user", "content": benchmark.long_prompt(_now())}]
+                r = one(long_msgs, benchmark.PROMPT_RUN_TOKENS + budget)
+                if r.get("prompt_tok_s") is None and r.get("first_token_s"):
+                    # no server counts: estimate from the time to the first token
+                    r["prompt_tokens"] = approx_tokens(long_msgs[0]["content"])
+                    r["prompt_tok_s"] = r["prompt_tokens"] / r["first_token_s"]
+                    r["estimated"] = True
+                result["prompt"] = r
         except Exception as exc:  # report it like any other failed run
-            error = f"{type(exc).__name__}: {exc}"
+            result["error"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            if monitor is not None:
+                try:
+                    result["monitor"] = monitor.stop()
+                except Exception:
+                    result["monitor"] = None
         if not self._current(turn):
             return
-        self.cb.bench_done({
-            "model": self.client.model or stats.get("model", ""),
-            "tok_s": stats.get("approx_tok_s"), "first_token_s": stats.get("first_token_s"),
-            "tokens": stats.get("pieces", 0), "seconds": stats.get("seconds", 0.0),
-            "error": error})
+        first = result["runs"][0] if result["runs"] else {}
+        # the old flat fields, for anything that still reads them
+        result.update({"tok_s": benchmark.median([r.get("gen_tok_s") or r.get("tok_s")
+                                                  for r in result["runs"]]),
+                       "first_token_s": first.get("first_token_s"),
+                       "tokens": first.get("gen_tokens") or first.get("tokens", 0),
+                       "seconds": first.get("seconds", 0.0)})
+        self.cb.bench_done(result)
         self._set_state(self._rest_state())
 
     # ---------------------------------------------------------------- speech

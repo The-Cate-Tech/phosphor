@@ -1,0 +1,546 @@
+"""Phosphor's own engine: llama.cpp's `llama-server`, run on .gguf files from your
+models folder.
+
+Drop a model into ~/Phosphor/models (or any folder you point Phosphor at), pick it
+in the MODEL picker, and Phosphor starts llama-server on it: on the graphics card you
+choose, with the context you choose, with an OpenAI-style API on a local port, the
+same API Strata and LM Studio speak. While it loads, Phosphor reads the server's log
+to learn where the model's bytes went (each card's memory, system RAM) for the
+EXPERTS screen.
+
+Nothing here needs LM Studio. The server binary comes from llama.cpp's own releases
+(install.sh fetches the right build: CUDA for NVIDIA, Vulkan for AMD and everything
+else, plain CPU as a last resort) or from your distro's package.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import signal
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config import DATA_DIR
+
+DEFAULT_PORT = 8083
+LOG_LINES = 600  # of the server's output kept for /copy log and the EXPERTS screen
+DEFAULT_FOLDER = Path.home() / "Phosphor" / "models"
+
+
+# ------------------------------------------------------------------ finding things
+
+def server_binary(cfg: dict | None = None, data_dir: Path | None = None) -> str | None:
+    """The llama-server to run: the config's, Phosphor's own copy, or the system's."""
+    want = ((cfg or {}).get("llamacpp", {}) or {}).get("command", "auto") or "auto"
+    if want != "auto":
+        exe = os.path.expanduser(want)
+        return exe if os.access(exe, os.X_OK) else shutil.which(exe)
+    if os.environ.get("PHOSPHOR_LLAMA_SERVER"):
+        exe = os.environ["PHOSPHOR_LLAMA_SERVER"]
+        if os.access(exe, os.X_OK):
+            return exe
+    data_dir = data_dir or DATA_DIR
+    current = data_dir / "llama.cpp" / "current" / "llama-server"
+    own = [current] + sorted((data_dir / "llama.cpp").glob("*/llama-server"), reverse=True)
+    for exe in own:
+        if os.access(exe, os.X_OK):
+            return str(exe)
+    for name in ("llama-server", "llama-cpp-server"):
+        found = shutil.which(name)
+        if found:
+            return found
+    for guess in ("/usr/local/bin/llama-server", "/opt/llama.cpp/bin/llama-server",
+                  Path.home() / ".local" / "bin" / "llama-server"):
+        if os.access(guess, os.X_OK):
+            return str(guess)
+    return None
+
+
+def backend_of(exe: str) -> str:
+    """cuda | vulkan | rocm | sycl | cpu, from the libraries next to the binary."""
+    folder = Path(exe).resolve().parent
+    names = " ".join(p.name for p in folder.glob("libggml-*"))
+    for key in ("cuda", "hip", "vulkan", "sycl", "metal"):
+        if f"libggml-{key}" in names:
+            return "rocm" if key == "hip" else key
+    parent = folder.name.lower()
+    for key in ("cuda", "rocm", "vulkan", "sycl"):
+        if key in parent:
+            return key
+    return "cpu"
+
+
+_DEVICE = re.compile(r"^\s*([A-Za-z]+\d+):\s*(.+?)\s*\((\d+)\s*MiB,\s*(\d+)\s*MiB free\)")
+
+
+@dataclass
+class Device:
+    id: str  # CUDA0, Vulkan1, ROCm0, SYCL0
+    name: str
+    total_mb: int
+    free_mb: int
+
+    @property
+    def backend(self) -> str:
+        return re.sub(r"\d+$", "", self.id)
+
+
+def parse_devices(text: str) -> list[Device]:
+    out = []
+    for line in text.splitlines():
+        m = _DEVICE.match(line)
+        if m:
+            out.append(Device(m.group(1), m.group(2), int(m.group(3)), int(m.group(4))))
+    return out
+
+
+_devices_cache: dict[str, tuple[float, list[Device]]] = {}
+
+
+def list_devices(exe: str, timeout: float = 20.0, max_age: float = 30.0) -> list[Device]:
+    """What `llama-server --list-devices` reports: the accelerators this build can use
+    (the CPU is never listed). Cached briefly: the call initialises the backend."""
+    hit = _devices_cache.get(exe)
+    if hit and time.monotonic() - hit[0] < max_age:
+        return hit[1]
+    try:
+        r = subprocess.run([exe, "--list-devices"], capture_output=True, text=True,
+                           timeout=timeout, stdin=subprocess.DEVNULL)
+        devs = parse_devices(r.stdout + r.stderr)
+    except (OSError, subprocess.SubprocessError):
+        devs = []
+    _devices_cache[exe] = (time.monotonic(), devs)
+    return devs
+
+
+def match_device(devices: list[Device], gpu, all_gpus: list | None = None) -> Device | None:
+    """The llama.cpp device that is this GPU (hardware.GPU), by name and memory.
+    Two identical cards are matched in order: both lists follow the PCI bus order."""
+    name = gpu.short.lower()
+    cands = [d for d in devices if name and name in d.name.lower()]
+    if len(cands) > 1:
+        same = [g for g in (all_gpus or []) if g.short == gpu.short]
+        pos = next((i for i, g in enumerate(same) if g.index == gpu.index), 0)
+        return cands[min(pos, len(cands) - 1)]
+    if cands:
+        return cands[0]
+    by_mem = [d for d in devices if abs(d.total_mb - gpu.vram_mb) < 600]
+    return by_mem[0] if len(by_mem) == 1 else None
+
+
+def resolve_device(spec: str, exe: str, gpus: list, say=None) -> str:
+    """The picker stores what you meant ('auto', 'cpu', 'gpu:1', 'gpu:all'); llama-server
+    wants its own device names ('CUDA0', 'Vulkan1,Vulkan0'). Already-real names pass
+    through. When a GPU can't be matched, 'auto' is used and the reason said."""
+    spec = (spec or "auto").strip()
+    if spec in ("auto", "cpu", "none") or not spec.startswith("gpu:"):
+        return "cpu" if spec == "none" else spec
+    devs = list_devices(exe)
+    if not devs:
+        if say:
+            say("This llama-server sees no graphics card (a CPU-only build, or the driver "
+                "is missing), so the model runs on the CPU.")
+        return "cpu"
+    want = spec[4:]
+    pool = [g for g in gpus if not g.integrated] or list(gpus)
+    if want == "all":
+        ids = []
+        for g in pool:
+            d = match_device(devs, g, gpus)
+            if d is not None and d.id not in ids:
+                ids.append(d.id)
+        return ",".join(ids) if ids else "auto"
+    try:
+        idx = int(want)
+    except ValueError:
+        return "auto"
+    gpu = next((g for g in gpus if g.index == idx), None)
+    d = match_device(devs, gpu, gpus) if gpu is not None else None
+    if d is None:
+        if say:
+            say(f"llama-server can't see GPU {idx}"
+                + (f" ({gpu.short})" if gpu is not None else "")
+                + f"; it sees {', '.join(x.id + ' ' + x.name for x in devs)}. Using auto.")
+        return "auto"
+    return d.id
+
+
+def describe_device(spec: str, gpus: list) -> str:
+    """'GPU 1: RTX 4060' for the picker and the STATS page."""
+    if spec in ("", "auto"):
+        return "auto (every card it sees)"
+    if spec in ("cpu", "none"):
+        return "CPU only"
+    if spec == "gpu:all":
+        return "all cards, split by layers"
+    if spec.startswith("gpu:"):
+        try:
+            idx = int(spec[4:])
+        except ValueError:
+            return spec
+        g = next((g for g in gpus if g.index == idx), None)
+        return f"GPU {idx}: {g.short}" if g is not None else f"GPU {idx}"
+    return spec
+
+
+# ------------------------------------------------------------------ the folders
+
+def folders(cfg: dict | None = None, extra: list | None = None) -> list[Path]:
+    """Where Phosphor looks for .gguf files: [models] folders in config.toml (else
+    ~/Phosphor/models), then folders added with ADD FOLDER or /folder add. Missing
+    folders are listed too (the picker offers to create the default one)."""
+    raw = ((cfg or {}).get("models", {}) or {}).get("folders") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    out: list[Path] = []
+    for item in list(raw or [str(DEFAULT_FOLDER)]) + list(extra or []):
+        p = Path(os.path.expanduser(str(item)))
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def ensure_default_folder() -> Path:
+    DEFAULT_FOLDER.mkdir(parents=True, exist_ok=True)
+    readme = DEFAULT_FOLDER / "README.txt"
+    if not readme.exists():
+        readme.write_text(
+            "Put .gguf model files in this folder and Phosphor will list them under\n"
+            "MODEL. Download them from Hugging Face (search for the model name plus\n"
+            "GGUF) or let Phosphor fetch a small starter model with /get.\n"
+            "Models from the internet are files you run: only take them from publishers\n"
+            "you trust. Split models (-00001-of-00003.gguf) need all of their parts.\n")
+    return DEFAULT_FOLDER
+
+
+# ------------------------------------------------------------------ the command
+
+def build_command(exe: str, model_path: str, port: int = DEFAULT_PORT, alias: str = "",
+                  device: str = "auto", context: int = 0, threads: int = 0,
+                  cpu_moe: int = 0, extra: list[str] | None = None,
+                  split: str = "layer") -> list[str]:
+    """The llama-server command line.
+
+    device: 'auto' (every accelerator the build sees, layers split across them),
+            'cpu' (no offloading), one id ('CUDA0'), or several ('CUDA0,CUDA1').
+    context: 0 lets the model's own default stand (then --fit trims it to memory).
+    cpu_moe: 0 = experts where llama.cpp puts them; N = the first N layers' experts
+            in system RAM; -1 = all experts in system RAM (what Strata does).
+    """
+    cmd = [exe, "-m", model_path, "--host", "127.0.0.1", "--port", str(port),
+           "--jinja", "--log-colors", "off", "-lv", "4", "--metrics", "--fit", "on"]
+    if alias:
+        cmd += ["-a", alias]
+    if context > 0:
+        cmd += ["-c", str(context)]
+    if threads > 0:
+        cmd += ["-t", str(threads)]
+    if device == "cpu":
+        cmd += ["--device", "none"]
+    elif device and device != "auto":
+        cmd += ["--device", device]
+        if "," in device and split:
+            cmd += ["-sm", split]
+    elif split and split != "layer":
+        cmd += ["-sm", split]
+    if cpu_moe < 0:
+        cmd.append("--cpu-moe")
+    elif cpu_moe > 0:
+        cmd += ["--n-cpu-moe", str(cpu_moe)]
+    cmd += list(extra or [])
+    return cmd
+
+
+def shell_line(cmd: list[str]) -> str:
+    import shlex
+    return " ".join(shlex.quote(c) for c in cmd)
+
+
+# ------------------------------------------------------------------ the server's log
+
+_BUF = re.compile(r"(\S+)\s+model buffer size\s*=\s*([\d.]+)\s*MiB")
+_KV = re.compile(r"(\S+)\s+KV buffer size\s*=\s*([\d.]+)\s*MiB")
+_COMPUTE = re.compile(r"(\S+)\s+compute buffer size\s*=\s*([\d.]+)\s*MiB")
+_OFFLOAD = re.compile(r"offloaded (\d+)/(\d+) layers to GPU")
+_ASSIGNED = re.compile(r"layer\s+(\d+) assigned to device ([A-Za-z0-9_]+)")
+_INFO = re.compile(r"print_info:\s+(n_layer|n_expert|n_expert_used|n_ctx_train)\s*=\s*(\d+)")
+_PARAMS = re.compile(r"print_info:\s+model params\s*=\s*([\d.]+)\s*([KMBT]?)")
+_FILESIZE = re.compile(r"print_info:\s+file size\s*=\s*([\d.]+)\s*(MiB|GiB)")
+_FTYPE = re.compile(r"print_info:\s+file type\s*=\s*(\S+)")
+_ARCH = re.compile(r"print_info:\s+arch\s*=\s*(\S+)")
+_CTX = re.compile(r"n_ctx\s*=\s*(\d+)")
+_ERROR = re.compile(r"(error|failed to|cannot|unable to|out of memory)", re.I)
+_LOADING = re.compile(r"loading model tensors")
+_MUL = {"": 1, "K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}
+
+
+@dataclass
+class LoadReport:
+    """What the server said while loading: where the bytes went."""
+    model_buffers_mb: dict[str, float] = field(default_factory=dict)  # device -> MiB
+    kv_buffers_mb: dict[str, float] = field(default_factory=dict)
+    compute_buffers_mb: dict[str, float] = field(default_factory=dict)
+    layers_offloaded: int = 0
+    layers_total: int = 0
+    layer_devices: dict[int, str] = field(default_factory=dict)  # only at debug verbosity
+    n_layer: int = 0
+    n_expert: int = 0
+    n_expert_used: int = 0
+    n_ctx_train: int = 0
+    n_ctx: int = 0
+    params: float = 0.0
+    file_size_mb: float = 0.0
+    file_type: str = ""
+    arch: str = ""
+    errors: list[str] = field(default_factory=list)
+    ready: bool = False
+
+    @property
+    def gpu_mb(self) -> float:
+        return sum(v for k, v in self.model_buffers_mb.items() if not k.startswith("CPU")
+                   and k != "AMX")
+
+    @property
+    def cpu_mb(self) -> float:
+        return sum(v for k, v in self.model_buffers_mb.items() if k.startswith("CPU")
+                   or k == "AMX")
+
+    def devices(self) -> list[str]:
+        return [k for k in self.model_buffers_mb if not k.startswith("CPU") and k != "AMX"]
+
+    def feed(self, line: str) -> None:
+        if _LOADING.search(line):
+            # llama-server loads twice when --fit measures first: keep the last pass
+            self.model_buffers_mb.clear()
+            self.kv_buffers_mb.clear()
+            self.compute_buffers_mb.clear()
+            self.layer_devices.clear()
+        m = _BUF.search(line)
+        if m:
+            self.model_buffers_mb[m.group(1)] = self.model_buffers_mb.get(m.group(1), 0.0) \
+                + float(m.group(2))
+            return
+        m = _KV.search(line)
+        if m:
+            self.kv_buffers_mb[m.group(1)] = self.kv_buffers_mb.get(m.group(1), 0.0) \
+                + float(m.group(2))
+            return
+        m = _COMPUTE.search(line)
+        if m:
+            self.compute_buffers_mb[m.group(1)] = float(m.group(2))
+            return
+        m = _OFFLOAD.search(line)
+        if m:
+            self.layers_offloaded, self.layers_total = int(m.group(1)), int(m.group(2))
+            return
+        m = _ASSIGNED.search(line)
+        if m:
+            self.layer_devices[int(m.group(1))] = m.group(2)
+            return
+        m = _INFO.search(line)
+        if m:
+            setattr(self, m.group(1), int(m.group(2)))
+            return
+        m = _PARAMS.search(line)
+        if m:
+            self.params = float(m.group(1)) * _MUL.get(m.group(2), 1)
+            return
+        m = _FILESIZE.search(line)
+        if m:
+            self.file_size_mb = float(m.group(1)) * (1024 if m.group(2) == "GiB" else 1)
+            return
+        m = _FTYPE.search(line)
+        if m:
+            self.file_type = m.group(1)
+            return
+        m = _ARCH.search(line)
+        if m:
+            self.arch = m.group(1)
+            return
+        if "model loaded" in line or "server is listening" in line:
+            self.ready = True
+            return
+        m = _CTX.search(line)
+        if m and "n_ctx_slot" not in line and "n_ctx_train" not in line \
+                and "n_ctx_seq" not in line:
+            self.n_ctx = int(m.group(1))
+        if _ERROR.search(line) and " E " in line[:40]:
+            self.errors.append(line.strip())
+
+
+# ------------------------------------------------------------------ running it
+
+class Server:
+    """One llama-server under Phosphor's control. Its log is kept in memory; the
+    load report fills in as it reads the model."""
+
+    def __init__(self, cmd: list[str], port: int = DEFAULT_PORT) -> None:
+        self.cmd = cmd
+        self.port = port
+        self.url = f"http://127.0.0.1:{port}"
+        self.proc: subprocess.Popen | None = None
+        self.lines: list[str] = []
+        self.report = LoadReport()
+        self.started = 0.0
+        self.exit_code: int | None = None
+        self._lock = threading.Lock()
+        self.on_line = None  # optional callback(str) for the CRT
+
+    def start(self) -> None:
+        env = dict(os.environ)
+        exe_dir = str(Path(self.cmd[0]).resolve().parent)
+        env["LD_LIBRARY_PATH"] = exe_dir + os.pathsep + env.get("LD_LIBRARY_PATH", "")
+        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, text=True, errors="replace",
+                                     env=env, start_new_session=True, bufsize=1)
+        self.started = time.monotonic()
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self) -> None:
+        assert self.proc is not None and self.proc.stdout is not None
+        for line in self.proc.stdout:
+            line = line.rstrip("\n")
+            with self._lock:
+                self.lines.append(line)
+                if len(self.lines) > LOG_LINES:
+                    del self.lines[: len(self.lines) - LOG_LINES]
+                self.report.feed(line)
+            if self.on_line is not None:
+                try:
+                    self.on_line(line)
+                except Exception:
+                    pass
+        self.exit_code = self.proc.wait()
+
+    @property
+    def running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def log_text(self) -> str:
+        with self._lock:
+            return "\n".join(self.lines)
+
+    def health(self, timeout: float = 2.0) -> bool:
+        try:
+            with urllib.request.urlopen(f"{self.url}/health", timeout=timeout) as r:
+                return r.status == 200
+        except urllib.error.HTTPError:
+            return False  # 503 while loading
+        except (OSError, ValueError):
+            return False
+
+    def wait_ready(self, timeout: float = 900.0, say=None) -> bool:
+        """Until /health answers, the process dies, or the time is up."""
+        end = time.monotonic() + timeout
+        told = time.monotonic()
+        while time.monotonic() < end:
+            if not self.running:
+                return False
+            if self.health():
+                self.report.ready = True
+                return True
+            now = time.monotonic()
+            if say is not None and now - told > 15:
+                told = now
+                mb = self.report.gpu_mb + self.report.cpu_mb
+                say(f"Still loading{f' ({mb / 1024:.1f} GB placed so far)' if mb else ''}...")
+            time.sleep(0.5)
+        return False
+
+    def last_error(self) -> str:
+        with self._lock:
+            if self.report.errors:
+                return self.report.errors[-1]
+            tail = [ln for ln in self.lines[-8:] if ln.strip()]
+        return tail[-1] if tail else f"llama-server exited with code {self.exit_code}"
+
+    def stop(self, timeout: float = 10.0) -> None:
+        if self.proc is None:
+            return
+        if self.proc.poll() is None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                return
+            end = time.monotonic() + timeout
+            while self.proc.poll() is None and time.monotonic() < end:
+                time.sleep(0.1)
+            if self.proc.poll() is None:
+                try:
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.exit_code = self.proc.poll()
+
+
+current: Server | None = None
+_current_lock = threading.Lock()
+
+
+def stop_current() -> bool:
+    """Stop the llama-server Phosphor started, if any. Returns whether there was one."""
+    global current
+    with _current_lock:
+        srv, current = current, None
+    if srv is None:
+        return False
+    srv.stop()
+    return True
+
+
+def start(cmd: list[str], port: int, say=None, timeout: float = 900.0,
+          on_line=None) -> Server | None:
+    """Stop any server Phosphor runs, start this one, wait until it answers.
+    Returns the Server, or None (with the reason said) when it could not start."""
+    global current
+    stop_current()
+    srv = Server(cmd, port)
+    srv.on_line = on_line
+    try:
+        srv.start()
+    except OSError as exc:
+        if say:
+            say(f"Could not start llama-server: {exc}")
+        return None
+    with _current_lock:
+        current = srv
+    if not srv.wait_ready(timeout, say=say):
+        why = srv.last_error()
+        srv.stop()
+        with _current_lock:
+            if current is srv:
+                current = None
+        if say:
+            say(f"llama-server did not come up: {why}")
+        return None
+    return srv
+
+
+def free_port(preferred: int = DEFAULT_PORT) -> int:
+    import socket
+    for port in range(preferred, preferred + 20):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    return preferred
+
+
+def props(url: str, timeout: float = 3.0) -> dict | None:
+    """GET /props: the loaded model's path, context size and build info."""
+    try:
+        import json
+        with urllib.request.urlopen(f"{url.rstrip('/')}/props", timeout=timeout) as r:
+            data = json.load(r)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError, urllib.error.URLError):
+        return None

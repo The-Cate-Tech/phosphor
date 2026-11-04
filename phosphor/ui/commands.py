@@ -13,7 +13,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from .. import __version__, learn, models
+from .. import __version__, getmodel, learn, llamacpp, models, testlog
 from .. import bench as benchmark
 from ..config import DATA_DIR
 from ..reader import ReadError, read_document
@@ -29,18 +29,26 @@ HELP = """## PHOSPHOR COMMANDS
   /web [on|off]      allow web lookups
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory
-  /bench [list]      measure this model's speed, or show the board
+  /bench [full|list] measure speed; full adds reading speed and hardware
+  /gpu [n|all|cpu]   your graphics cards, or run the folder model on one
+  /context [n]       context size for a folder model (0 = its default)
+  /moe [n|all|0]     keep the first n layers' experts in system RAM
+  /folder [add|open] your models folders, or add one
+  /get [name]        download a small starter model into your folder
+  /experts [on|off]  CH4, where the model's bytes live
+  /testlog [ok|fail] record that this version works on this machine
   /decode [name]     explain a model name: 8B, A3B, Q4_K_M...
   /explain [term]    the glossary: token, context, quantization...
   /system            the hidden instructions the model gets
   /stats             this session in numbers
   /save              save the conversation as a Markdown file
-  /copy [what]       the last answer; all, screen, or raw (for bug reports)
+  /copy [what]       the last answer; all, screen, raw, log or stats
   /raw [n]           what was really sent and streamed in the last exchange
   /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
   /clear             clear this screen (Ctrl+L)
-Tab completes. Up and Down recall. Ctrl+C stops an answer.
+Alt+1..4 or the bezel buttons switch CH1 STRATA, CH2 CHAT, CH3 STATS and
+CH4 EXPERTS. Tab completes. Up and Down recall. Ctrl+C stops an answer.
 Drag to select, Ctrl+Shift+C copies, right-click for more. Mouse wheel
 or Shift+PgUp/PgDn scrolls back."""
 
@@ -54,20 +62,28 @@ Three parts work together:
   brain   a language model writes the answer        /explain token
   voice   Piper reads the answer out loud           /explain tts
 
-To start: press LAUNCH STRATA, or pick a model with /model. Then
-type a question here and press Enter, or hold F9 and talk.
+To start: press LAUNCH STRATA, or pick a model with /model. No model
+yet? /get fetches a small one into ~/Phosphor/models; put any other
+.gguf you download there too. Then type a question here and press
+Enter, or hold F9 and talk.
+
+CH3 (Alt+3) shows your machine and the numbers: speed, memory, the
+PCIe link. CH4 (Alt+4) shows where a model's experts live: graphics
+memory, system RAM or the disk, and what each costs per token.
 
 Things to try:
   $ /fit                   which of your models fit, and how fast
   $ /persona coach         learn bash with a patient terminal coach
   $ /read ~/notes.txt      ask about your own files, privately
   $ /explain quantization  what Q4_K_M in a model's name means
-  $ /bench                 measure your model's speed
+  $ /bench full            measure your model's speed, properly
+  $ /gpu                   your graphics cards and their PCIe links
 /help lists every command. Tab completes them."""
 
 COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
-            "/forget", "/clear", "/copy", "/raw", "/tokens"]
+            "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
+            "/folder", "/get", "/experts", "/testlog"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -133,14 +149,23 @@ class Commands:
             "/persona": list(models.STYLES),
             "/think": ["none", "low", "medium", "high"],
             "/web": ["on", "off"],
-            "/bench": ["list"],
-            "/copy": ["all", "screen", "raw"],
+            "/bench": ["full", "list"],
+            "/copy": ["all", "screen", "raw", "log", "stats"],
+            "/gpu": ["all", "cpu", "auto"] + [str(g.index) for g in self.win.hw.gpus],
+            "/moe": ["0", "all"],
+            "/folder": ["add", "remove", "open", "scan"],
+            "/get": [s.key for s in getmodel.STARTERS],
+            "/experts": ["on", "off"],
+            "/testlog": ["ok", "fail", "list"],
             "/model": [p.name for p in self.win.known_profiles()],
             "/models": [p.name for p in self.win.known_profiles()],
             "/fit": [p.name for p in self.win.known_profiles()],
         }.get(name.lower())
         if name.lower() == "/read":
             return self._complete_path(name, arg)
+        if name.lower() == "/folder" and arg.lower().startswith(("add ", "remove ")):
+            verb, _, rest = arg.partition(" ")
+            return self._complete_path(f"{name} {verb}", rest)
         if not choices:
             return buffer, []
         options = [c for c in choices if c.lower().startswith(arg.lower())]
@@ -431,18 +456,25 @@ class Commands:
             self.out(f"## SPEED BOARD   {machine}\n"
                      + "\n".join(benchmark.bar_lines(board, self.width,
                                                      mark=self.win.engine.client.model)))
+            self.say("CH3 (Alt+3) shows the board with reading speed, power and PCIe.")
             return
         if not self.win.server_online():
             self.out("No model is answering. Start one first (LAUNCH STRATA or /model).",
                      "error")
             return
+        full = arg.lower() == "full"
         name = self.win.current_model_name()
-        self.out(f"$ bench {name}   {benchmark.MAX_TOKENS} tokens, temperature 0, "
-                 "thinking off", "help")
-        self.win.engine.run_bench()
+        if full:
+            self.out(f"$ bench --full {name}   {benchmark.FULL_RUNS} runs of "
+                     f"{benchmark.MAX_TOKENS} tokens, a {benchmark.PROMPT_TOKENS_WANTED:,}-token "
+                     "prompt, hardware sampled twice a second", "help")
+        else:
+            self.out(f"$ bench {name}   {benchmark.MAX_TOKENS} tokens, temperature 0, "
+                     "thinking off   (/bench full for the whole picture)", "help")
+        self.win.engine.run_bench("full" if full else "quick")
 
     def bench_done(self, result: dict) -> None:
-        if result.get("error"):
+        if result.get("error") and not result.get("runs"):
             self.out(f"bench failed: {result['error']}", "error")
             return
         if not result.get("tok_s"):
@@ -451,16 +483,23 @@ class Commands:
         machine = benchmark.machine_name(self.win.hw)
         prof = self.win.engine.profile.name if self.win.engine.profile else "Strata"
         result["model"] = result.get("model") or self.win.current_model_name()
-        benchmark.record(result, machine, prof, __version__)
-        first = result.get("first_token_s")
-        self.out(f"  {result['tok_s']:.1f} tok/s"
-                 + (f" · first word {first:.2f} s" if first is not None else "")
-                 + f" · {result['tokens']} tokens in {result['seconds']:.1f} s", "help")
+        s = benchmark.record(result, machine, prof, __version__, distro=self.win.hw.distro,
+                             engine=self.win.engine_name(), device=self.win.device_label(),
+                             context=self.win.context_limit())
+        self.win._last_bench = result
+        self.out(f"## BENCH   {result['model']}   ({result.get('mode', 'quick')})\n"
+                 + "\n".join(benchmark.result_lines(result, s)), "help")
+        if result.get("error"):
+            self.out(f"(one part failed: {result['error']})", "note")
+        if s.get("counts") != "server":
+            self.say("These counts are estimated from streamed pieces; Phosphor's own "
+                     "engine (folder models) reports exact token counts.")
         board = benchmark.leaderboard(machine)
         if len(board) > 1:
             self.out("## SPEED BOARD\n" + "\n".join(
                 benchmark.bar_lines(board, self.width, mark=result["model"])))
-        self.out(f"Saved to {benchmark.BENCH_PATH}", "note")
+        self.out(f"Saved to {benchmark.BENCH_PATH}. CH3 (Alt+3) has the full table.", "note")
+        self.win._refresh_pages()
 
     def cmd_stats(self, arg: str) -> None:
         st = self.win.session_stats()
@@ -512,8 +551,23 @@ class Commands:
                 return
             text = format_trace(t, __version__)
             label = "the raw exchange (paste it into a bug report or a chat)"
+        elif what == "log":
+            srv = llamacpp.current
+            text = srv.log_text() if srv is not None else ""
+            if text:
+                text = "$ " + llamacpp.shell_line(srv.cmd) + "\n" + text
+            label = "llama-server's command line and log"
+        elif what in ("stats", "experts"):
+            name = "stats" if what == "stats" else "experts"
+            render = self.win.term.page_render.get(name)
+            raw = render(self.width + 2, 60) if render else ""
+            import re as _re
+            text = _re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw).replace("\r\n", "\n").strip()
+            text = f"Phosphor {__version__} {name.upper()} page\n" + text if text else ""
+            label = f"the {name.upper()} page as text"
         else:
-            self.out("Use /copy, /copy all, /copy screen or /copy raw [n].", "error")
+            self.out("Use /copy, /copy all, /copy screen, /copy raw [n], /copy log or "
+                     "/copy stats.", "error")
             return
         if not text:
             self.out("Nothing to copy yet.", "note")
@@ -542,6 +596,274 @@ class Commands:
         self.say("Each colour change is one piece as the server streamed it, and one piece "
                  "is almost always one token. ⏎ marks a line break. Notice how common "
                  "words are one token and rare words get split. /explain token")
+
+    # ------------------------------------------------------------ 0.6: hardware and engine
+    def _folder_profile(self, what: str):
+        prof = self.win.engine.profile
+        if prof is not None and prof.is_folder:
+            return prof
+        engine = self.win.engine_name()
+        where = {"strata": "Strata picks this itself (its launch command is in config.toml)",
+                 "lmstudio": "LM Studio decides this: set it in LM Studio's load settings"}.get(
+            engine, "the server you are using decides this")
+        self.say(f"{what} applies to models from your own folder, which Phosphor runs "
+                 f"itself. For this model, {where}. /folder shows your folder models.")
+        return None
+
+    def _restart(self, prof, change: str) -> None:
+        if prof.source == "saved":
+            models.save_profile(prof)
+        self.say(f"{change} Restarting llama-server with it (conversation memory is "
+                 "cleared)...")
+        self.win.switch_model(prof, free_memory=True)
+
+    def cmd_gpu(self, arg: str) -> None:
+        hw = self.win.hw
+        a = arg.lower().strip()
+        if not a:
+            lines = []
+            for g in hw.gpus:
+                kind = "integrated" if g.integrated else g.vendor.upper()
+                pcie = f"PCIe {g.pcie}" if g.pcie else "PCIe unknown"
+                bw = learn.gpu_bandwidth(g.name)
+                lines.append(f"  {g.index}  {g.short:<26} {g.vram_mb / 1024:5.1f} GB  {kind:<10} "
+                             f"{pcie}" + (f"  ~{bw:.0f} GB/s" if bw else ""))
+            if not lines:
+                lines.append("  none found: models run on the CPU")
+            self.out("## GRAPHICS CARDS\n" + "\n".join(lines))
+            prof = self.win.engine.profile
+            if prof is not None and prof.is_folder:
+                self.say(f"This model runs on: {llamacpp.describe_device(prof.device, hw.gpus)}"
+                         f" (now {self.win.device_label() or 'not loaded'}). /gpu 1 picks a "
+                         "card, /gpu all splits it across every card, /gpu cpu uses none. "
+                         "The PCIe link drops when a card idles: /bench full measures it "
+                         "under load.")
+            else:
+                self.say("Pick a card for a folder model with /gpu N. /explain pcie says "
+                         "what the link means.")
+            self._show_engine_devices()
+            return
+        prof = self._folder_profile("Choosing the graphics card")
+        if prof is None:
+            return
+        if a in ("auto", "cpu"):
+            spec = a
+        elif a in ("all", "both"):
+            spec = "gpu:all"
+        elif a.isdigit() and any(g.index == int(a) for g in hw.gpus):
+            spec = f"gpu:{int(a)}"
+        else:
+            self.out(f"No GPU '{arg}'. /gpu lists them.", "error")
+            return
+        prof.device = spec
+        self._restart(prof, f"Device: {llamacpp.describe_device(spec, hw.gpus)}.")
+
+    def _show_engine_devices(self) -> None:
+        exe = llamacpp.server_binary(self.win.cfg)
+        if not exe:
+            self.out("llama-server is not installed (install.sh fetches it).", "note")
+            return
+
+        def done(devs):
+            if isinstance(devs, Exception) or not devs:
+                self.out(f"llama-server ({llamacpp.backend_of(exe)} build) sees no graphics "
+                         "card: folder models run on the CPU.", "note")
+                return
+            self.out(f"llama-server ({llamacpp.backend_of(exe)} build) sees: " + ", ".join(
+                f"{d.id} {d.name} ({d.free_mb / 1024:.1f} of {d.total_mb / 1024:.1f} GB free)"
+                for d in devs), "note")
+        self.win.run_bg(lambda: llamacpp.list_devices(exe), done)
+
+    def cmd_context(self, arg: str) -> None:
+        prof = self._folder_profile("The context size")
+        if prof is None:
+            return
+        if not arg:
+            self.say(f"Context: {prof.context or '?'} tokens now"
+                     + (f" (set to {prof.want_context})" if prof.want_context else
+                        " (the model's default, trimmed to fit memory)")
+                     + f". The model was trained for up to {prof.max_context or '?'}. "
+                     "/context 16384 asks for more; bigger needs more memory. /explain context")
+            return
+        a = arg.lower().strip()
+        mult = 1024 if a.endswith("k") else 1
+        digits = a[:-1] if a.endswith("k") else a
+        if not digits.isdigit():
+            self.out("Give a number of tokens, like /context 8192 or /context 16k (0 = default).",
+                     "error")
+            return
+        n = int(digits) * mult
+        prof.want_context = n
+        self._restart(prof, f"Context: {n:,} tokens." if n else "Context: the model's default.")
+
+    def cmd_moe(self, arg: str) -> None:
+        prof = self._folder_profile("Moving experts to system RAM")
+        if prof is None:
+            return
+        a = arg.lower().strip()
+        if not a:
+            cur = prof.cpu_moe
+            self.say("Experts in system RAM: " + ("all layers" if cur < 0 else
+                                                  f"the first {cur} layers" if cur else "none")
+                     + ". For a mixture-of-experts model too big for the card, /moe all keeps "
+                     "every expert in RAM (what Strata does) and the rest on the card; "
+                     "/moe 20 moves only the first 20 layers' experts. CH4 shows the result.")
+            return
+        if a == "all":
+            prof.cpu_moe = -1
+        elif a.isdigit():
+            prof.cpu_moe = int(a)
+        else:
+            self.out("Use /moe all, /moe 0 or /moe N (a number of layers).", "error")
+            return
+        self._restart(prof, "Experts in system RAM: "
+                      + ("all layers." if prof.cpu_moe < 0 else
+                         f"the first {prof.cpu_moe} layers." if prof.cpu_moe else "none."))
+
+    def cmd_folder(self, arg: str) -> None:
+        verb, _, rest = arg.partition(" ")
+        verb, rest = verb.lower(), rest.strip()
+        if verb == "add":
+            if not rest:
+                self.out("Give a folder: /folder add ~/Downloads (Tab completes).", "error")
+                return
+            p = Path(rest).expanduser()
+            if not p.is_dir():
+                self.out(f"{p} is not a folder.", "error")
+                return
+            added = models.add_folder(p)
+            self.say(f"{'Added' if added else 'Already listed:'} {p}. Scanning...")
+            self.win._lm_models = None
+            self.win.scan_models(then=lambda: self.cmd_folder(""))
+            return
+        if verb == "remove":
+            if models.remove_folder(rest):
+                self.say(f"Removed {rest} from the list (the files are untouched).")
+                self.win._lm_models = None
+                self.win.scan_models()
+            else:
+                self.out("Only folders added with /folder add can be removed here; the ones "
+                         "in config.toml stay until you edit [models] folders.", "note")
+            return
+        if verb == "open":
+            folder = self.win.model_folders()[0]
+            if folder == llamacpp.DEFAULT_FOLDER:
+                llamacpp.ensure_default_folder()
+            folder.mkdir(parents=True, exist_ok=True)
+            import subprocess
+            try:
+                subprocess.Popen(["xdg-open", str(folder)], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.say(f"Opened {folder}.")
+            except OSError:
+                self.say(f"The folder is {folder}.")
+            return
+        if verb == "scan":
+            self.win._lm_models = None
+            self.out("Scanning...", "note")
+            self.win.scan_models(then=lambda: self.cmd_folder(""))
+            return
+        if not self.win.models_scanned():
+            self.out("Scanning your folders and LM Studio's library...", "note")
+            self.win.scan_models(then=lambda: self.cmd_folder(""))
+            return
+        found = [p for p in self.win.known_profiles() if p.is_folder]
+        lines = []
+        for f in self.win.model_folders():
+            mine = [p for p in found if p.path.startswith(str(f) + "/")]
+            state = f"{len(mine)} model{'s' if len(mine) != 1 else ''}" if f.is_dir() \
+                else "does not exist yet"
+            lines.append(f"  {f}   ({state})")
+            for p in mine[:12]:
+                lines.append(f"      {p.name:<40} {p.size_gb:5.1f} GB")
+        exe = llamacpp.server_binary(self.win.cfg)
+        engine = (f"llama-server: {exe} ({llamacpp.backend_of(exe)} build)" if exe else
+                  "llama-server: not installed (run install.sh again)")
+        self.out("## YOUR MODEL FOLDERS\n" + "\n".join(lines) + "\n  " + engine)
+        self.say("Put .gguf files in a folder and /folder scan. /folder add PATH adds "
+                 "another (Downloads, a big drive). /get fetches a small starter model. "
+                 "Only run models from publishers you trust.")
+
+    def cmd_get(self, arg: str) -> None:
+        hw = self.win.hw
+        best = getmodel.pick_for(hw.ram_gb, hw.max_vram_gb)
+        if not arg:
+            lines = []
+            for s in getmodel.STARTERS:
+                mark = "*" if s is best else " "
+                lines.append(f" {mark}{s.key:<12} {s.size_mb / 1024:4.1f} GB  {s.license:<10} "
+                             f"{s.repo}")
+            self.out("## STARTER MODELS   * suits this machine\n" + "\n".join(lines))
+            self.say(f"/get {best.key} downloads it from Hugging Face into "
+                     f"{self.win.model_folders()[0]}. Nothing else is sent. /get NAME for "
+                     "another; each one is small enough for an iGPU or a plain CPU.")
+            return
+        s = getmodel.by_key(arg)
+        if s is None:
+            self.out(f"No starter '{arg}'. /get lists them.", "error")
+            return
+        folder = self.win.model_folders()[0]
+        if (folder / s.filename).exists():
+            self.say(f"{s.filename} is already in {folder}. /model {s.filename[:-5]} uses it.")
+            return
+        if folder == llamacpp.DEFAULT_FOLDER:
+            llamacpp.ensure_default_folder()
+        self.say(getmodel.describe(s) + f" Downloading into {folder}...")
+        shown = {"pct": -10}
+
+        def progress(done, total):
+            pct = int(100 * done / total) if total else 0
+            if pct >= shown["pct"] + 10:
+                shown["pct"] = pct
+                self.win.bridge.call.emit(lambda: self.out(
+                    f"  {done / 1e6:,.0f} of {total / 1e6:,.0f} MB ({pct}%)", "note"))
+
+        def done(result):
+            if isinstance(result, Exception):
+                self.out(f"Download failed: {result}. Run /get {s.key} again to resume.",
+                         "error")
+                return
+            self.say(f"Saved {result}. Pick it with /model {Path(result).stem} or MODEL.")
+            self.win._lm_models = None
+            self.win.scan_models()
+        self.win.run_bg(lambda: getmodel.download(s, folder, progress), done)
+
+    def cmd_experts(self, arg: str) -> None:
+        a = arg.lower().strip()
+        if a in ("on", "off"):
+            self.win.experts_enabled = a == "on"
+            self.say("The experts screen is " + ("on: CH4 reads the model file's header and "
+                                                 "follows the engine's log." if a == "on" else
+                                                 "off: no headers are read and the engine's log "
+                                                 "is not followed for it."))
+        self.win.term.show_channel("experts")
+        self.win.term.refresh_page("experts")
+
+    def cmd_testlog(self, arg: str) -> None:
+        verb, _, notes = arg.partition(" ")
+        verb = verb.lower()
+        machine = benchmark.machine_name(self.win.hw)
+        distro = self.win.hw.distro or "unknown OS"
+        if verb in ("ok", "fail", "partial"):
+            testlog.record(__version__, machine, distro, verb, notes,
+                           engine=self.win.engine_name())
+            self.say(f"Logged: Phosphor {__version__} on {machine}, {distro}: {verb}"
+                     + (f" ({notes})" if notes else "") + f". The log is {testlog.PATH}.")
+            self.win._refresh_pages()
+            return
+        if verb == "list":
+            self.out("## TEST LOG\n" + "\n".join(testlog.matrix()))
+            return
+        st = testlog.status(machine, distro)
+        if st:
+            self.say(f"Last logged here: Phosphor {st['phosphor']} on {st['date']}: "
+                     f"{st['result']}" + (f" ({st['notes']})" if st.get("notes") else "")
+                     + ". /testlog list shows every machine.")
+        else:
+            self.say(f"Nothing logged yet for {machine} on {distro}.")
+        self.say("After trying this version: /testlog ok, /testlog partial NOTES or "
+                 "/testlog fail NOTES. The machines and distributions to cover are in "
+                 "docs/HARDWARE.md.")
 
     def cmd_save(self, arg: str) -> None:
         path = self.win.save_transcript(arg or None)

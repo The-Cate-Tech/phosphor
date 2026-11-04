@@ -7,8 +7,9 @@ import os
 import tomllib
 from pathlib import Path
 
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "phosphor"
-DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "phosphor"
+# an empty XDG variable means "unset" (the XDG spec), not "the current folder"
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "phosphor"
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "phosphor"
 CONFIG_PATH = CONFIG_DIR / "config.toml"
 
 # Written as plain instructions about the reply, never as a story about the model
@@ -81,6 +82,17 @@ DEFAULTS: dict = {
         "api_key": "",  # only if you switched on authentication in LM Studio
         "unload_others": True,  # free GPU memory: one LM Studio model loaded at a time
     },
+    "models": {
+        # folders Phosphor scans for .gguf files you downloaded yourself (~ is your home);
+        # the first one is where /get puts starter models
+        "folders": ["~/Phosphor/models"],
+    },
+    "llamacpp": {
+        "command": "auto",  # path to llama-server; auto = Phosphor's copy, then the system's
+        "port": 8083,  # where Phosphor's own server listens (localhost only)
+        "threads": 0,  # 0 = one per physical core
+        "extra_args": [],  # anything else for llama-server, e.g. ["--flash-attn", "on"]
+    },
     "ui": {
         "phosphor": "color",  # color | green | amber
         "scanlines": True,
@@ -93,6 +105,8 @@ DEFAULTS: dict = {
         "crt_thoughts": True,  # show the model's thinking (dim) on the chat channel
         "crt_thoughts_max": 600,  # characters of thinking per answer on the CRT
         "crt_type_cps": 160,  # teletype speed, characters per second (speeds up to keep up)
+        "experts_screen": True,  # CH4: read the model file and the engine's log for placement
+        "stats_refresh_s": 2,  # how often CH3 redraws while it is showing
     },
 }
 

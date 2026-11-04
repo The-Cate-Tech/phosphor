@@ -1,4 +1,4 @@
-"""Instrument cluster under the CRT: CPU, RAM and every NVIDIA GPU, live."""
+"""Instrument cluster under the CRT: CPU, RAM and every GPU (NVIDIA, AMD, Intel), live."""
 
 from __future__ import annotations
 
@@ -74,14 +74,16 @@ class HardwarePanel(QWidget):
         gpus = d.get("gpus") or self.hw.gpus
         for g in gpus:
             power = (f" {g.power:.0f}W" if g.power is not None else "")
-            cells.append({"title": f"GPU{g.index} {g.short}", "bars": [
-                ("LOAD", (g.util or 0) / 100,
-                 f"{g.util:.0f}%{power}" if g.util is not None else "--"),
-                ("VRAM", g.used_mb / max(1, g.vram_mb),
-                 f"{g.used_mb / 1024:.1f}/{g.vram_mb / 1024:.0f} GB")],
-                "temp": g.temp})
+            bars = [("LOAD", (g.util or 0) / 100,
+                     f"{g.util:.0f}%{power}" if g.util is not None else "--")]
+            if g.vram_mb:
+                bars.append(("VRAM" if not g.integrated else "MEM", g.used_mb / max(1, g.vram_mb),
+                             f"{g.used_mb / 1024:.1f}/{g.vram_mb / 1024:.0f} GB"))
+            elif g.integrated:
+                bars.append(("MEM", 0.0, "shares RAM"))
+            cells.append({"title": f"GPU{g.index} {g.short}", "bars": bars, "temp": g.temp})
         if not gpus:
-            cells.append({"title": "NO NVIDIA GPU", "bars": [], "temp": None})
+            cells.append({"title": "NO GPU", "bars": [], "temp": None})
         return cells
 
     def paintEvent(self, event) -> None:

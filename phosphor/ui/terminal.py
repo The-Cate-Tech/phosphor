@@ -219,6 +219,8 @@ def key_to_bytes(key: int, text: str, modifiers) -> bytes | None:
 
 # ------------------------------------------------------------------ widget
 
+CHANNEL_KEYS = {Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats", Qt.Key_4: "experts"}
+
 _BLOCKS = {  # block elements drawn as exact rectangles so bars line up
     "█": (0, 0, 1, 1), "▀": (0, 0, 1, .5), "▄": (0, .5, 1, .5), "▌": (0, 0, .5, 1),
     "▐": (.5, 0, .5, 1), "▁": (0, 7 / 8, 1, 1 / 8), "▂": (0, 6 / 8, 1, 2 / 8),
@@ -264,15 +266,22 @@ BOOT_TEXT = [
     "or \x1b[1m[SHELL]\x1b[0m for a command line.",
     "",
     "\x1b[2mCH1 = this screen.  CH2 = chat terminal (ALT+2, or click CH2 below).\x1b[0m",
+    "\x1b[2mCH3 = stats and benchmarks.  CH4 = where the model's experts live.\x1b[0m",
     "\x1b[2mOn CH2, type /help for commands or /tour if you are new to this.\x1b[0m",
     "",
 ]
 
 
+CHANNELS = [("strata", "CH1 STRATA"), ("chat", "CH2 CHAT"), ("stats", "CH3 STATS"),
+            ("experts", "CH4 EXPERTS")]
+PAGES = ("stats", "experts")  # drawn from data by the window, not typed into
+
+
 class CRTTerminal(QWidget):
-    """Two channels on one CRT: CH1 runs a real program (Strata's monitor or a
+    """Four channels on one CRT: CH1 runs a real program (Strata's monitor or a
     shell) in a pty; CH2 is the conversation as a terminal session, with a prompt
-    you can type into.
+    you can type into; CH3 and CH4 are pages (statistics, expert placement) the
+    window renders as text whenever they show or their data changes.
 
     Drawing is layered and cached so the CRT costs little CPU (Strata needs the CPU
     for its experts): the case and the glass effects are pictures made once per
@@ -312,6 +321,9 @@ class CRTTerminal(QWidget):
         self.cw = fm.horizontalAdvance("M")
         self.ch = fm.height()
         self.ascent = fm.ascent()
+        # where an underscore goes: some fonts draw it below the cell, where the row's
+        # clipping would hide it, so it is drawn as a line inside the cell instead
+        self.underline_y = min(self.ascent + max(1.0, fm.underlinePos()), self.ch - 1.5)
 
         self.cols, self.rows = 80, 24
         self.proc = PtyProcess(self)
@@ -322,6 +334,13 @@ class CRTTerminal(QWidget):
         self.chat_screen = pyte.HistoryScreen(self.cols, self.rows - 1, history=HISTORY_LINES)
         _history_screen_init(self.chat_screen, self.rows - 1)
         self.chat_stream = pyte.Stream(self.chat_screen)
+        self.page_screens = {name: pyte.HistoryScreen(self.cols, self.rows, history=HISTORY_LINES)
+                             for name in PAGES}
+        for scr in self.page_screens.values():
+            _history_screen_init(scr, self.rows)
+        self.page_streams = {name: pyte.Stream(scr) for name, scr in self.page_screens.items()}
+        self.page_render: dict = {}  # name -> callable(cols, rows) -> text, set by the window
+        self._page_seen: dict = {}
         self.tape = ChatTape(self.cols, thought_cap=int(ui_cfg.get("crt_thoughts_max", 600)),
                              cps=int(ui_cfg.get("crt_type_cps", 160)))
         self.channel = "strata"
@@ -329,7 +348,7 @@ class CRTTerminal(QWidget):
         self.chat_status = ""
         self._chat_history: list[str] = []
         self._hist_pos = 0
-        self._activity = {"strata": False, "chat": False}
+        self._activity = {name: False for name, _ in CHANNELS}
         self._type_timer = QTimer(self, interval=33, timeout=self._type_tick)
         self._last_tick = 0.0
         self._relayout_timer = QTimer(self, singleShot=True, interval=120,
@@ -369,17 +388,68 @@ class CRTTerminal(QWidget):
     # ---------------------------------------------------------------- channels
     @property
     def screen(self):
-        return self.chat_screen if self.channel == "chat" else self.term_screen
+        if self.channel == "chat":
+            return self.chat_screen
+        if self.channel in self.page_screens:
+            return self.page_screens[self.channel]
+        return self.term_screen
+
+    @property
+    def is_page(self) -> bool:
+        return self.channel in PAGES
 
     def show_channel(self, name: str) -> None:
-        if name not in ("strata", "chat") or name == self.channel:
+        if name not in dict(CHANNELS) or name == self.channel:
             return
         self.channel = name
         self._activity[name] = False
         self._full = True
         self._clear_selection()
+        if name in PAGES:
+            self.refresh_page(name)
         self.channel_changed.emit(name)
         self.update()
+
+    def channel_label(self, name: str | None = None) -> str:
+        label = dict(CHANNELS).get(name or self.channel, "")
+        return label.split(" ")[0] if label else ""
+
+    def refresh_page(self, name: str) -> None:
+        """Draw a page again from its renderer (only costs anything while it shows)."""
+        render = self.page_render.get(name)
+        if render is None or name not in self.page_screens:
+            return
+        try:
+            text = render(self.cols, self.rows)
+        except Exception as exc:  # a page must never take the CRT down
+            text = f"\x1b[2J\x1b[H{name} page failed: {type(exc).__name__}: {exc}"
+        scr = self.page_screens[name]
+        # a page reads from the top: keep the reader where they were, counted from the top
+        down = len(scr.history.top) if self._page_seen.get(name) else 0
+        scr.reset()
+        _history_screen_init(scr, self.rows)
+        self.page_streams[name].feed(text.replace("\n", "\r\n").replace("\r\r", "\r"))
+        self._page_seen[name] = True
+        self._page_scroll(scr, -HISTORY_LINES)
+        if down:
+            self._page_scroll(scr, down)
+        if self.channel == name:
+            self._full = True
+            self.update()
+
+    @staticmethod
+    def _page_scroll(scr, n: int) -> None:
+        step = scr.prev_page if n < 0 else scr.next_page
+        for _ in range(abs(n)):
+            before = scr.history.position
+            step()
+            if scr.history.position == before:
+                break
+
+    def set_page_text(self, name: str, text: str) -> None:
+        """A page from ready-made text (tests, or a one-off message)."""
+        self.page_render[name] = lambda cols, rows, t=text: t
+        self.refresh_page(name)
 
     def chat_event(self, kind: str, *args) -> None:
         self.tape.add(kind, *args)
@@ -512,6 +582,9 @@ class CRTTerminal(QWidget):
             # the slow part, so it waits until the window stops changing size.
             self.chat_screen.resize(rows - 1, cols)
             _history_screen_init(self.chat_screen, rows - 1)
+            for scr in self.page_screens.values():
+                scr.resize(rows, cols)
+                _history_screen_init(scr, rows)
             self._clear_selection()
             self._relayout_timer.start()
         self._frame = None
@@ -526,6 +599,8 @@ class CRTTerminal(QWidget):
         if self.channel == "chat":
             self._full = True
             self.update()
+        if self.channel in PAGES:
+            self.refresh_page(self.channel)
 
     # ---------------------------------------------------------------- input
     def keyPressEvent(self, event) -> None:
@@ -533,8 +608,8 @@ class CRTTerminal(QWidget):
             event.ignore()
             return
         mods = event.modifiers()
-        if mods & Qt.AltModifier and event.key() in (Qt.Key_1, Qt.Key_2):
-            self.show_channel("strata" if event.key() == Qt.Key_1 else "chat")
+        if mods & Qt.AltModifier and event.key() in CHANNEL_KEYS:
+            self.show_channel(CHANNEL_KEYS[event.key()])
             return
         # the usual terminal keys: Ctrl+C on its own still interrupts
         if mods & Qt.ControlModifier and mods & Qt.ShiftModifier:
@@ -550,6 +625,18 @@ class CRTTerminal(QWidget):
             return
         if self.channel == "chat":
             self._chat_key(event)
+            return
+        if self.is_page:
+            if event.key() in (Qt.Key_PageUp, Qt.Key_PageDown, Qt.Key_Up, Qt.Key_Down,
+                               Qt.Key_Home, Qt.Key_End):
+                page = max(1, self.screen.lines - 1)
+                step = {Qt.Key_PageUp: -page, Qt.Key_PageDown: page, Qt.Key_Up: -1,
+                        Qt.Key_Down: 1, Qt.Key_Home: -HISTORY_LINES, Qt.Key_End: HISTORY_LINES}
+                self.scroll_lines(step[event.key()])
+            elif event.key() in (Qt.Key_R, Qt.Key_F5):
+                self.refresh_page(self.channel)
+            else:
+                super().keyPressEvent(event)
             return
         data = key_to_bytes(event.key(), event.text(), event.modifiers())
         if data and self.proc.running:
@@ -622,12 +709,21 @@ class CRTTerminal(QWidget):
 
     def _channel_buttons(self) -> list[tuple[str, str, QRectF]]:
         h = self.height()
-        return [("strata", "CH1 STRATA", QRectF(40, h - 27, 92, 18)),
-                ("chat", "CH2 CHAT", QRectF(138, h - 27, 82, 18))]
+        if not hasattr(self, "_btn_widths"):
+            small = QFont(self.font_)
+            small.setPointSize(7)
+            small.setBold(True)
+            fm = QFontMetricsF(small)
+            self._btn_widths = [22 + fm.horizontalAdvance(label) for _, label in CHANNELS]
+        out, x = [], 40.0
+        for (name, label), width in zip(CHANNELS, self._btn_widths):
+            out.append((name, label, QRectF(x, h - 27, width, 18)))
+            x += width + 6
+        return out
 
     def _update_buttons(self) -> None:
         h, w = self.height(), self.width()
-        self.update(QRectF(30, h - 30, 200, 24).toAlignedRect())
+        self.update(QRectF(30, h - 30, 440, 24).toAlignedRect())
         self.update(QRectF(w - 52, h - 28, 24, 24).toAlignedRect())
 
     def mousePressEvent(self, event) -> None:
@@ -781,7 +877,7 @@ class CRTTerminal(QWidget):
             self.chat_buffer += text.replace("\r\n", "\n").replace("\n", " ")
             self.update(self._prompt_rect().toAlignedRect())
             return
-        if not self.proc.running:
+        if self.is_page or not self.proc.running:
             return
         data = text.replace("\r\n", "\n").replace("\n", "\r")
         if (2004 << 5) in self.term_screen.mode:  # the program asked for bracketed paste
@@ -838,9 +934,11 @@ class CRTTerminal(QWidget):
         paste = menu.addAction("Paste", lambda: self.paste(QApplication.clipboard().text()))
         paste.setShortcut(QKeySequence("Ctrl+Shift+V"))
         menu.addSeparator()
-        label = "CH1" if self.channel == "strata" else "CH2"
+        label = self.channel_label()
         menu.addAction(f"Copy everything on {label} (with scrollback)",
                        lambda: self.copy_text(self.screen_text()))
+        if self.is_page:
+            menu.addAction(f"Redraw {label} now (R)", lambda: self.refresh_page(self.channel))
         extras = self.menu_extras()
         if extras:
             menu.addSeparator()
@@ -920,7 +1018,7 @@ class CRTTerminal(QWidget):
             self.update(self._cursor_rect.toAlignedRect())
         else:
             self._update_cursor_region()
-        if self._activity["strata"] or self._activity["chat"] or self._boot_timer.isActive():
+        if any(self._activity.values()) or self._boot_timer.isActive():
             self._update_buttons()
 
     def _update_cursor_region(self) -> None:
@@ -1066,6 +1164,12 @@ class CRTTerminal(QWidget):
                 else:
                     for k, glyph in enumerate(run):
                         p.drawText(QPointF(left + k * cw, top + asc), glyph)
+                if "_" in run:
+                    thick = max(1.0, round(ch / 16))
+                    for k, glyph in enumerate(run):
+                        if glyph == "_":
+                            p.fillRect(QRectF(left + k * cw, top + self.underline_y,
+                                              cw, thick), fg)
             i = j
 
     def _draw_selection(self, p: QPainter, inner: QRectF) -> None:
@@ -1084,9 +1188,15 @@ class CRTTerminal(QWidget):
         back = self.lines_back
         if not back:
             return
-        text = f" ▲ {back} lines back · Shift+PgDn "
-        w = len(text) * self.cw
-        rect = QRectF(inner.right() - w, inner.top(), w, self.ch)
+        if self.is_page:
+            text = f" ▼ {back} more line{'s' if back != 1 else ''} · PgDn "
+            w = len(text) * self.cw
+            rect = QRectF(inner.right() - w, inner.top() + (self.screen.lines - 1) * self.ch,
+                          w, self.ch)
+        else:
+            text = f" ▲ {back} lines back · Shift+PgDn "
+            w = len(text) * self.cw
+            rect = QRectF(inner.right() - w, inner.top(), w, self.ch)
         p.fillRect(rect, QColor(0, 0, 0, 200))
         p.setFont(self.font_)
         p.setPen(self._qcolor("brightbrown", theme.DEFAULT_FG))
@@ -1102,6 +1212,8 @@ class CRTTerminal(QWidget):
             if rect is not None and self._cursor_on and self.hasFocus():
                 p.fillRect(rect.adjusted(1, 1, -1, -1),
                            self._qcolor("default", theme.DEFAULT_FG, alpha=190))
+            return
+        if self.is_page:
             return
         p.save()
         p.translate(inner.topLeft())
@@ -1194,7 +1306,10 @@ class CRTTerminal(QWidget):
         badge.setBold(True)
         badge.setLetterSpacing(QFont.AbsoluteSpacing, 3)
         p.setFont(badge)
-        p.drawText(QRectF(0, h - 26, w, 20), Qt.AlignCenter, "P H O S P H O R")
+        # the badge sits centred in the room between the channel buttons and the lamp
+        left = self._channel_buttons()[-1][2].right() + 16
+        p.drawText(QRectF(left, h - 26, max(10.0, w - 60 - left), 20), Qt.AlignCenter,
+                   "P H O S P H O R")
         p.end()
 
         # what sits on the glass: scanlines, vignette, a little shine, the rim

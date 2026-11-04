@@ -53,7 +53,8 @@ def check(cfg: dict) -> int:
     strata = shutil.which("strata") or (os.path.expanduser("~/.local/bin/strata")
                                         if os.path.exists(os.path.expanduser("~/.local/bin/strata"))
                                         else None)
-    line(strata is not None, "strata command", strata or "not found on PATH")
+    line(True if strata else None, "strata command", strata or
+         "not found on PATH (optional: your models folder and LM Studio work without it)")
 
     from .llm import StrataClient
     model = StrataClient(cfg["strata"]["url"]).ping()
@@ -82,18 +83,46 @@ def check(cfg: dict) -> int:
          + (f", {starred} with uncensored-looking names" if starred else "")
          if found else "none found in ~/.lmstudio/models")
 
+    from . import llamacpp
+    exe = llamacpp.server_binary(cfg)
+    if exe:
+        devs = llamacpp.list_devices(exe)
+        line(True, "llama-server", f"{exe} ({llamacpp.backend_of(exe)} build)")
+        line(True if devs else None, "llama.cpp devices",
+             ", ".join(f"{d.id} {d.name}" for d in devs) if devs else
+             "none: folder models run on the CPU (GPU driver or Vulkan loader missing?)")
+    else:
+        line(None, "llama-server", "not installed: scripts/get-llama.sh fetches it "
+             "(only needed for models in your own folder)")
+    for folder in models.model_folders(cfg):
+        mine = models.scan_folders([folder]) if folder.is_dir() else []
+        line(True if mine else None, "models folder",
+             f"{folder}: {len(mine)} models" if folder.is_dir() else
+             f"{folder} does not exist yet (install.sh creates it)")
+
     hw = hardware.detect()
     print("\nThis machine")
+    line(True if hw.distro else None, "os", hw.distro or "unknown (no /etc/os-release)")
     line(hw.avx2, "cpu", f"{hw.cpu_short}, {hw.physical_cores} cores / {hw.threads} threads, "
-         + ("AVX-512" if hw.avx512 else "AVX2" if hw.avx2 else "no AVX2 (Strata needs it)"))
+         + ("AVX-512" if hw.avx512 else "AVX2" if hw.avx2 else "no AVX2 (Strata needs it)")
+         + (f", {hw.cpu_generation}" if hw.cpu_generation else ""))
     line(True, "ram", f"{hw.ram_gb:.1f} GB")
     if not hw.gpus:
-        line(None, "nvidia gpu", "none found (no nvidia-smi); Strata can still use AMD/Intel")
+        line(None, "gpu", "none found: models run on the CPU")
     for g in hw.gpus:
-        major = int(g.driver.split(".")[0]) if g.driver[:1].isdigit() else 0
-        line(True if major >= 580 else None, f"gpu {g.index}",
-             f"{g.short}, {g.vram_mb / 1024:.0f} GB, {g.used_mb / 1024:.1f} GB in use, "
-             f"driver {g.driver}" + ("" if major >= 580 else " (Strata wants 580+ for CUDA 13)"))
+        pcie = f", PCIe {g.pcie}" if g.pcie else ""
+        if g.vendor == "nvidia":
+            major = int(g.driver.split(".")[0]) if g.driver[:1].isdigit() else 0
+            line(True if major >= 580 else None, f"gpu {g.index}",
+                 f"{g.short}, {g.vram_mb / 1024:.0f} GB, {g.used_mb / 1024:.1f} GB in use, "
+                 f"driver {g.driver}{pcie}"
+                 + ("" if major >= 580 else " (Strata wants 580+ for CUDA 13)"))
+        elif g.vendor == "amd":
+            line(True, f"gpu {g.index}", f"{g.short} (AMD{', integrated' if g.integrated else ''}),"
+                 f" {g.vram_mb / 1024:.1f} GB{pcie}: llama.cpp's Vulkan build runs on it")
+        else:
+            line(None, f"gpu {g.index}", f"{g.short} (Intel): experimental; small models may "
+                 "run through Vulkan, see docs/HARDWARE.md")
     try:
         import ctranslate2
         cuda = ctranslate2.get_cuda_device_count() > 0
@@ -112,6 +141,39 @@ def check(cfg: dict) -> int:
     return 0 if ok else 1
 
 
+def get_model(key: str, cfg: dict) -> int:
+    """phosphor --get-model qwen3-0.6b (or auto: the starter that suits this machine)."""
+    from . import getmodel, llamacpp, models
+    if key == "list":
+        for s in getmodel.STARTERS:
+            print(getmodel.describe(s))
+        return 0
+    hw = hardware.detect()
+    s = getmodel.pick_for(hw.ram_gb, hw.max_vram_gb) if key == "auto" else getmodel.by_key(key)
+    if s is None:
+        print(f"no starter model '{key}'; phosphor --get-model list shows them")
+        return 2
+    folder = models.model_folders(cfg)[0]
+    if folder == llamacpp.DEFAULT_FOLDER:
+        llamacpp.ensure_default_folder()
+    if (folder / s.filename).exists():
+        print(f"{s.filename} is already in {folder}")
+        return 0
+    print(getmodel.describe(s))
+    print(f"downloading into {folder}")
+
+    def progress(done, total):
+        pct = f" ({100 * done / total:.0f}%)" if total else ""
+        print(f"\r  {done / 1e6:,.0f} MB{pct}   ", end="", flush=True)
+    try:
+        path = getmodel.download(s, folder, progress)
+    except OSError as exc:
+        print(f"\nfailed: {exc} (run it again to resume)")
+        return 1
+    print(f"\nsaved {path}")
+    return 0
+
+
 def get_voice(name: str) -> int:
     dest = config.DATA_DIR / "voices"
     dest.mkdir(parents=True, exist_ok=True)
@@ -125,6 +187,9 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="check dependencies and audio, then exit")
     ap.add_argument("--get-voice", metavar="NAME",
                     help="download a Piper voice, e.g. en_US-lessac-medium")
+    ap.add_argument("--get-model", metavar="NAME",
+                    help="download a small starter model into your models folder: "
+                         "auto (suits this machine), list, or a name from the list")
     ap.add_argument("--config", type=Path, help="use this config file instead of the default")
     ap.add_argument("--launch", action="store_true", help="start Strata right away")
     ap.add_argument("--version", action="version", version=f"phosphor {__version__}")
@@ -136,6 +201,8 @@ def main() -> int:
         return check(cfg)
     if args.get_voice:
         return get_voice(args.get_voice)
+    if args.get_model:
+        return get_model(args.get_model, cfg)
 
     from PySide6.QtWidgets import QApplication
 

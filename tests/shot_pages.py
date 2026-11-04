@@ -1,0 +1,147 @@
+"""Screenshots of CH3 STATS and CH4 EXPERTS for the README.
+
+The sandbox has no GPU, so the hardware readings, the model file's layout and the
+engine's load report are stand-ins shaped like the workstation (5900X, RTX 4070 Ti Super plus an
+RTX 4060 in the chipset slot) running a 30B mixture of experts with half its experts in
+system RAM. The pages, the window and the engine plumbing are the real ones.
+
+QT_QPA_PLATFORM=offscreen python tests/shot_pages.py docs/
+"""
+
+import os
+import stat
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["FAKE_LLAMA_TPS"] = "48"
+os.environ["FAKE_LLAMA_PP"] = "910"
+tmp = Path(tempfile.mkdtemp())
+os.environ["XDG_DATA_HOME"] = str(tmp / "data")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from make_gguf import write_tiny  # noqa: E402
+from mock_strata import serve  # noqa: E402
+from phosphor import config, gguf_info, hardware, llamacpp, models  # noqa: E402
+from phosphor.plugins import load_registry  # noqa: E402
+from phosphor.ui import window as window_mod  # noqa: E402
+
+out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
+GB = 1024 ** 3
+
+
+def gpus(busy: bool):
+    return [hardware.GPU(0, "NVIDIA GeForce RTX 4070 Ti SUPER", 16376,
+                         used_mb=12100 if busy else 11900, util=91.0 if busy else 3.0,
+                         temp=66.0 if busy else 44.0, power=247.0 if busy else 24.0,
+                         power_limit=285.0, driver="580.95.05", bus_id="0000:2b:00.0",
+                         pcie_gen=4 if busy else 1, pcie_width=16, pcie_gen_max=4,
+                         pcie_width_max=16),
+            hardware.GPU(1, "NVIDIA GeForce RTX 4060", 8188, used_mb=310, util=1.0, temp=38.0,
+                         power=11.0, power_limit=115.0, driver="580.95.05",
+                         bus_id="0000:05:00.0", pcie_gen=1, pcie_width=4, pcie_gen_max=3,
+                         pcie_width_max=4)]
+
+
+HW = hardware.Hardware(cpu_model="AMD Ryzen 9 5900X 12-Core Processor", physical_cores=12,
+                       threads=24, avx2=True, ram_gb=125.7, cpu_vendor="amd", cpu_family=25,
+                       cpu_model_id=0x21, distro="Rocky Linux 10.2 (Red Quartz)",
+                       distro_id="rocky", gpus=gpus(False))
+state = {"busy": False}
+hardware.query_gpus = lambda timeout=3.0: gpus(state["busy"])
+models.discover_lmstudio = lambda *a, **k: []
+hardware.storage_of = lambda path: {"device": "nvme0n1", "rotational": False, "kind": "NVMe SSD"}
+
+# a Qwen3-30B-A3B-shaped layout: 48 layers, 128 experts with 8 firing, about 17.3 GB
+info = gguf_info.ModelInfo(path="", arch="qwen3moe", name="Qwen3 30B A3B", n_layer=48,
+                           n_expert=128, n_expert_used=8, n_ctx_train=40960, n_embd=2048,
+                           n_params=30_532_000_000, file_type="Q4_K_M",
+                           embed_bytes=int(0.17 * GB), output_bytes=int(0.25 * GB))
+info.layers = [gguf_info.LayerBytes(i, experts=int(0.336 * GB), shared=0,
+                                    other=int(0.021 * GB)) for i in range(48)]
+info.size_bytes = info.tensor_bytes + 6_000_000
+
+exe = tmp / "bin" / "llama-server"
+exe.parent.mkdir(parents=True)
+fake = HERE / "fake_llama_server.py"
+exe.write_text(f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = {str(fake)!r}\n"
+               f"runpy.run_path({str(fake)!r}, run_name='__main__')\n")
+exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+folder = tmp / "models"
+folder.mkdir()
+write_tiny(folder / "Qwen3-30B-A3B-Q4_K_M.gguf", n_expert=8, n_expert_used=2, n_layer=4)
+info.path = str(folder / "Qwen3-30B-A3B-Q4_K_M.gguf")
+
+srv, _, url = serve("tags")
+cfg = config.load(Path("/nonexistent.toml"))
+cfg["strata"]["url"] = url
+cfg["tts"]["backend"] = "none"
+cfg["ui"]["boot_animation"] = False
+cfg["stt"]["preload"] = False
+cfg["models"]["folders"] = [str(folder)]
+cfg["llamacpp"]["command"] = str(exe)
+cfg["llamacpp"]["port"] = 18777
+
+app = QApplication(sys.argv)
+win = window_mod.MainWindow(cfg, load_registry(), hw=HW)
+win.resize(1440, 900)
+win.show()
+win.model_info = lambda path: info  # the stand-in layout above
+
+
+def pump(pred, timeout=20.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        app.processEvents()
+        if pred():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+pump(lambda: win.server_online(), 5)
+win.scan_models()
+pump(lambda: win.models_scanned())
+prof = next(p for p in win.known_profiles() if p.is_folder)
+prof.device, prof.cpu_moe, prof.want_context = "gpu:0", 24, 16384
+prof.size_gb = round(info.size_bytes / 1e9, 1)
+prof.params, prof.quant = "30B", "Q4_K_M"
+win.switch_model(prof)
+pump(lambda: win.engine.profile is prof and win.model_btn.isEnabled() and win.server_online())
+# what llama-server prints for this layout on a 16 GB card with 24 layers' experts in RAM
+rep = llamacpp.LoadReport()
+for line in ["print_info: n_layer = 48", "print_info: n_expert = 128",
+             "print_info: n_expert_used = 8", "load_tensors: offloaded 49/49 layers to GPU",
+             "load_tensors:  CUDA0 model buffer size =  9612.40 MiB",
+             "load_tensors:  CPU_Mapped model buffer size =  8240.12 MiB",
+             "llama_kv_cache:  CUDA0 KV buffer size =  1536.00 MiB",
+             "sched_reserve:  CUDA0 compute buffer size =   552.00 MiB",
+             "llama_context: n_ctx = 16384", "srv  server_run_i: model loaded"]:
+    rep.feed(line)
+llamacpp.current.report = rep
+prof.context = 16384
+
+win._send_text("explain how a CRT draws a picture")
+pump(lambda: win._stats["answers"] == 1)
+state["busy"] = True
+win._send_text("/bench full")
+pump(lambda: win._last_bench is not None, 60)
+state["busy"] = False
+win.sampler.poll()
+pump(lambda: bool(win._live), 3)
+win._live = {"cpu_util": 31.0, "cpu_temp": 61.0, "ram_used": 23.4, "gpus": gpus(True)}
+
+for name, file in (("stats", "screenshot-stats.png"), ("experts", "screenshot-experts.png")):
+    win.term.show_channel(name)
+    win.term.refresh_page(name)
+    pump(lambda: False, 0.6)
+    win.grab().save(str(out / file))
+    print("saved", out / file)
+
+llamacpp.stop_current()
+srv.shutdown()

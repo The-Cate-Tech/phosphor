@@ -118,7 +118,31 @@ GLOSSARY: dict[str, tuple[str, str]] = {
                   "Phosphor can list its library and load models through it."),
     "llama.cpp": ("llama.cpp", "The open-source engine behind most local AI on PCs. It "
                   "runs GGUF models on CPUs and GPUs, and can split one model across "
-                  "several cards. LM Studio and many other apps use it."),
+                  "several cards. LM Studio and many other apps use it, and Phosphor runs "
+                  "its llama-server itself for the models in your own folder."),
+    "prompt processing": ("Prompt processing", "Before writing a word the model reads "
+                          "everything sent to it: the conversation, any file, the "
+                          "instructions. That reading is done in big batches, so it is "
+                          "many times faster than writing, and the GPU's raw compute "
+                          "matters more than its memory speed. /bench full measures it."),
+    "pcie": ("PCIe lanes and generations", "The slot a graphics card sits in. Each "
+             "generation doubles the speed per lane (Gen3 about 1 GB/s, Gen4 2, Gen5 4) and "
+             "a slot has 1 to 16 lanes. It matters when a model loads, when two cards "
+             "share one model, and when experts move between RAM and the card. Cards drop "
+             "to a slow link when idle, so look at it while they work: /bench full does."),
+    "backend": ("GPU backend: CUDA, ROCm, Vulkan", "How llama.cpp talks to the graphics "
+                "card. CUDA is NVIDIA's, the fastest on NVIDIA cards. ROCm is AMD's, "
+                "fast on the Radeon cards it supports. Vulkan works on almost any GPU "
+                "from NVIDIA, AMD or Intel, including the graphics built into CPUs; it is "
+                "a native backend, not a translation layer, and often close in speed."),
+    "igpu": ("Integrated graphics (iGPU / APU)", "Graphics built into the processor, like "
+             "the Radeon 780M in a Ryzen 8700G. It has no memory of its own: it borrows "
+             "system RAM, so it is only as fast as the RAM. Small models (under about 4B "
+             "parameters) run fine on one, which is the whole point of the starter models."),
+    "bandwidth": ("Memory bandwidth", "How many gigabytes per second a chip can read. "
+                  "Writing each token means reading the active weights once, so for local "
+                  "AI bandwidth sets the speed limit: a card with 672 GB/s reading a 4 GB "
+                  "model tops out around 160 tokens per second. CH4 shows this per level."),
     "embedding": ("Embedding model", "A model that turns text into a list of numbers that "
                   "captures its meaning, used for searching documents by meaning. It "
                   "cannot chat, which is why Phosphor hides embedding models."),
@@ -134,7 +158,10 @@ ALIASES = {
     "top-p": "top_p", "topp": "top_p", "sampling": "top_p", "system": "system prompt",
     "prompt": "system prompt", "speed": "tok/s", "tokens per second": "tok/s",
     "ttft": "first token", "time to first token": "first token",
-    "prompt processing": "first token", "kv": "kv cache", "thinking": "reasoning",
+    "pp": "prompt processing", "reading speed": "prompt processing", "kv": "kv cache",
+    "thinking": "reasoning", "pci": "pcie", "pci-e": "pcie", "lanes": "pcie", "cuda": "backend",
+    "rocm": "backend", "vulkan": "backend", "hip": "backend", "apu": "igpu",
+    "integrated": "igpu", "integrated graphics": "igpu", "memory bandwidth": "bandwidth",
     "tool calling": "tools", "function calling": "tools", "tool": "tools",
     "uncensored": "abliterated", "abliteration": "abliterated", "finetune": "fine-tune",
     "instruct": "fine-tune", "privacy": "local", "offline": "local", "stt": "whisper",
@@ -336,7 +363,19 @@ BANDWIDTH = [
     ("4080", 717), ("4070 ti super", 672), ("4070 ti", 504), ("4070 super", 504),
     ("4070", 504), ("4060 ti", 288), ("4060", 272), ("3090 ti", 1008), ("3090", 936),
     ("3080 ti", 912), ("3080", 760), ("3070 ti", 608), ("3070", 448), ("3060 ti", 448),
-    ("3060", 360), ("a4000", 448), ("a5000", 768), ("a6000", 768),
+    ("3060", 360), ("3050", 224), ("2080 ti", 616), ("2080 super", 496), ("2080", 448),
+    ("2070 super", 448), ("2070", 448), ("2060 super", 448), ("2060", 336),
+    ("1660 ti", 288), ("1660 super", 336), ("1660", 192), ("1650", 128),
+    ("a4000", 448), ("a5000", 768), ("a6000", 768),
+    # AMD Radeon, discrete: the XT/XTX names before the plain ones they contain
+    ("9070 xt", 640), ("9070", 640), ("9060 xt", 320), ("7900 xtx", 960), ("7900 xt", 800),
+    ("7900 gre", 576), ("7800 xt", 624), ("7700 xt", 432), ("7600 xt", 288), ("7600", 288),
+    ("6950 xt", 576), ("6900 xt", 512), ("6800 xt", 512), ("6800", 512), ("6750 xt", 432),
+    ("6700 xt", 384), ("6650 xt", 280), ("6600 xt", 256), ("6600", 224), ("5700 xt", 448),
+    ("5700", 448), ("5600 xt", 288), ("5500 xt", 224),
+    # integrated graphics read system RAM: these are typical DDR5 / LPDDR5X figures
+    ("8060s", 256), ("8050s", 256), ("890m", 120), ("880m", 120), ("780m", 85),
+    ("760m", 85), ("680m", 75), ("660m", 75),
 ]
 RAM_BANDWIDTH = 55.0  # GB/s, a typical dual-channel desktop or laptop
 

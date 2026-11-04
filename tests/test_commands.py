@@ -76,7 +76,8 @@ def test_help_and_a_typo(app, win):
 
 def test_tab_completes_like_a_shell(app, win):
     c = win.commands.complete
-    assert c("/ex") == ("/explain ", [])
+    assert c("/expl") == ("/explain ", [])
+    assert c("/ex") == ("/exp", ["/explain", "/experts"])  # common prefix, then the choices
     assert c("/think m") == ("/think medium", [])
     line, options = c("/persona c")
     assert line == "/persona c" and set(options) == {"creative", "coach"}
@@ -204,6 +205,8 @@ def test_copy_commands_put_the_right_text_on_the_clipboard(app, win):
     assert clip.text().startswith("# Phosphor conversation") and "**You:**" in clip.text()
     win._send_text("/copy raw")
     assert clip.text().startswith("=== Phosphor") and "--- reply 1" in clip.text()
+    # the CRT types at teletype speed: wait until the question is on the screen
+    assert pump(app, lambda: "what is a mixture of experts?" in win.term.screen_text())
     win._send_text("/copy screen")
     assert "what is a mixture of experts?" in clip.text()
     win._send_text("/raw")

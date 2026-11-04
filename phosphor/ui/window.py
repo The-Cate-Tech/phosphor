@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import threading
@@ -15,13 +16,15 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, hardware, learn, models
+from .. import __version__, gguf_info, hardware, learn, llamacpp, models, placement, testlog
+from .. import bench as benchmark
 from ..config import DATA_DIR, strata_command
 from ..engine import Callbacks, VoiceEngine
 from ..llm import StrataClient
 from . import theme
 from .commands import Commands, transcript_dir, transcript_markdown
 from .gauges import HardwarePanel, HardwareSampler
+from . import screens
 from .picker import ModelPicker
 from .scope import Lamps, Oscilloscope, VoiceWave
 from .terminal import CRTTerminal
@@ -50,11 +53,13 @@ class Bridge(QObject):
     doc_ready = Signal(object, str)  # a file read for /read, or the error
     bench_done = Signal(object)
     strata_stopped = Signal()
+    engine_line = Signal(str)  # a line of llama-server's log, for CH1
+    call = Signal(object)  # run this callable on the GUI thread
 
 
 def _system_info(cfg: dict, hw: hardware.Hardware) -> dict:
     isa = "AVX-512" if hw.avx512 else ("AVX2" if hw.avx2 else "no AVX2!")
-    gpu = " + ".join(f"{g.short} {g.vram_mb / 1024:.0f}GB" for g in hw.gpus) or "no NVIDIA GPU"
+    gpu = " + ".join(f"{g.short} {g.vram_mb / 1024:.0f}GB" for g in hw.gpus) or "no GPU found"
     return {"version": __version__, "ram": f"{hw.ram_gb * 1024:.0f} MB",
             "cpu": f"{hw.cpu_short} {hw.physical_cores}c/{hw.threads}t {isa}", "gpu": gpu,
             "stt": f"{cfg['stt']['model']} ({cfg['stt']['device']})",
@@ -100,6 +105,15 @@ class MainWindow(QMainWindow):
         self._scanning = False
         self._scan_waiters: list = []
         self._ch1_strata = False  # is CH1 running Strata (not a shell)?
+        self._ch1_engine = False  # is CH1 showing llama-server's log?
+        self._strata_model_path = ""
+        self._live: dict = {}  # the latest hardware sample
+        self._last_turn: dict = {}
+        self._last_bench: dict | None = None
+        self._infos: dict = {}  # model file -> ModelInfo (headers read once)
+        self._reading: set = set()
+        self.experts_enabled = bool(cfg["ui"].get("experts_screen", True))
+        self.engine.monitor_factory = lambda: hardware.BenchMonitor(self.hw)
 
         self._build()
         b.state.connect(self._on_state)
@@ -120,6 +134,8 @@ class MainWindow(QMainWindow):
         b.doc_ready.connect(self.commands.doc_ready)
         b.bench_done.connect(self.commands.bench_done)
         b.strata_stopped.connect(self._close_strata_monitor)
+        b.engine_line.connect(self._on_engine_line)
+        b.call.connect(lambda fn: fn())
         self.setAcceptDrops(True)
         self._pending_note = None
         self._restore_model()
@@ -178,15 +194,21 @@ class MainWindow(QMainWindow):
             ("Show the last exchange's tokens", lambda: self.commands.handle("/tokens")),
         ]
         self.term.process_finished.connect(self._on_ch1_finished)
+        self.term.page_render = {"stats": self._render_stats, "experts": self._render_experts}
+        self.term.channel_changed.connect(self._on_channel)
         lcol.addWidget(self.term, 1)
         self.gauges = HardwarePanel(self.hw)
         self.sampler = HardwareSampler(self.hw, self)
         self.sampler.sampled.connect(self.gauges.update_data)
+        self.sampler.sampled.connect(self._on_sample)
         if self.cfg["ui"].get("show_hardware", True):
             lcol.addWidget(self.gauges)
             self.sampler.start()
         else:
             self.gauges.hide()
+        # CH3 redraws on this timer while it shows; nothing runs while it is hidden
+        refresh = max(1, int(self.cfg["ui"].get("stats_refresh_s", 2) or 2))
+        self._page_timer = QTimer(self, interval=refresh * 1000, timeout=self._page_tick)
         split.addWidget(left)
 
         panel = QWidget()
@@ -290,6 +312,7 @@ class MainWindow(QMainWindow):
     def _launch(self) -> None:
         if self.term.running:
             return
+        self._ch1_engine = False
         prof = self.engine.profile
         if prof is not None and prof.source != "builtin":
             # LAUNCH STRATA means "talk to Strata": switch back to it, and free the GPU
@@ -298,15 +321,20 @@ class MainWindow(QMainWindow):
             models.set_active(builtin)
             self._note("Back to Strata. Conversation memory was cleared.", theme.GREEN)
             lm, say = self.cfg["lmstudio"], self.bridge.info.emit
-            threading.Thread(target=lambda: models.server_ids(lm["url"]) is not None and
-                             models.unload_all(lm["url"], say, lm.get("api_key", "")),
-                             daemon=True).start()
+
+            def free():
+                if llamacpp.stop_current():
+                    say("Stopped Phosphor's llama-server to free GPU memory.")
+                if models.server_ids(lm["url"]) is not None:
+                    models.unload_all(lm["url"], say, lm.get("api_key", ""))
+            threading.Thread(target=free, daemon=True).start()
         self._ch1_strata = True
         self.term.run(strata_command(self.cfg, self.hw))
         self.term.setFocus()
 
     def _shell(self) -> None:
         self._ch1_strata = False
+        self._ch1_engine = False
         self.term.run("exec bash -il")
         self.term.setFocus()
 
@@ -353,6 +381,17 @@ class MainWindow(QMainWindow):
             shown = prof.name if prof is not None and prof.source != "builtin" else model
             self.server_label.setText(f"SERVER: ONLINE  {shown}")
             self.server_label.setStyleSheet(f"color: {theme.GREEN};")
+            if (prof is None or prof.source == "builtin") and not self._strata_model_path \
+                    and self.experts_enabled and not getattr(self, "_asked_props", False):
+                # Strata is llama.cpp-based: if it answers /props, CH4 can read its file
+                self._asked_props = True
+                url = self.client.base
+
+                def got(p):
+                    path = p.get("model_path") if isinstance(p, dict) else ""
+                    if path and os.path.exists(path):
+                        self._strata_model_path = path
+                self.run_bg(lambda: llamacpp.props(url), got)
 
     # ---------------------------------------------------------------- voice
     def _toggle_voice(self, on: bool) -> None:
@@ -424,11 +463,9 @@ class MainWindow(QMainWindow):
             self._pending_note = f"Model: {p.name} (press MODEL and pick it to start it)."
 
     def _pick_model(self) -> None:
-        lm = self.cfg["lmstudio"]
         dlg = ModelPicker(self.cfg, self.engine.profile or models.builtin_profile(self.cfg),
                           self, hw=self.hw, known=self._lm_models,
-                          discover=lambda: models.discover_lmstudio(lm["url"],
-                                                                    lm.get("api_key", "")))
+                          discover=lambda: models.discover_all(self.cfg))
         accepted = dlg.exec() == ModelPicker.Accepted
         if dlg.found_models() is not None:
             self._lm_models = dlg.found_models()
@@ -449,14 +486,9 @@ class MainWindow(QMainWindow):
         if self._scanning:
             return
         self._scanning = True
-        lm = self.cfg["lmstudio"]
 
         def run():
-            try:
-                found = models.discover_lmstudio(lm["url"], lm.get("api_key", ""))
-            except Exception:
-                found = []
-            self.bridge.models_found.emit(found)
+            self.bridge.models_found.emit(models.discover_all(self.cfg))
         threading.Thread(target=run, daemon=True).start()
 
     def _on_models_found(self, found) -> None:
@@ -475,9 +507,14 @@ class MainWindow(QMainWindow):
         say = self.bridge.info.emit
         strata = self.cfg["strata"]
 
+        if profile.is_folder and not self.term.running:
+            self._ch1_engine = True  # CH1 shows llama-server's log while it loads
+
         def run():
             model_id = None
             try:
+                if not profile.is_folder and free_memory and llamacpp.stop_current():
+                    say("Stopped Phosphor's llama-server to free GPU memory.")
                 if profile.source == "builtin":
                     if free_memory and models.server_ids(lm["url"]) is not None:
                         models.unload_all(lm["url"], say, lm.get("api_key", ""))
@@ -493,9 +530,13 @@ class MainWindow(QMainWindow):
                         subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=30,
                                        stdin=subprocess.DEVNULL)
                         self.bridge.strata_stopped.emit()
+                    if (profile.is_folder and free_memory
+                            and models.server_ids(lm["url"]) is not None):
+                        models.unload_all(lm["url"], say, lm.get("api_key", ""))
                     model_id = models.prepare(
                         profile, say,
-                        unload_others=free_memory and bool(lm.get("unload_others", True)))
+                        unload_others=free_memory and bool(lm.get("unload_others", True)),
+                        cfg=self.cfg, hw=self.hw, on_line=self.bridge.engine_line.emit)
             except Exception as exc:  # a failed switch must leave the old model working
                 self.bridge.error.emit(f"could not switch model: {exc}")
                 model_id = None
@@ -511,6 +552,8 @@ class MainWindow(QMainWindow):
             return
         self._apply_profile(profile, model_id)
         models.set_active(profile)
+        self._last_turn = {}
+        self._refresh_pages()
         web = "web search on" if profile.tools else "web search off"
         self._note(f"Now talking to {profile.name} (personality {profile.resolved_persona()}, "
                    f"{web}, temperature {profile.temperature:g}). Conversation memory was "
@@ -542,6 +585,41 @@ class MainWindow(QMainWindow):
 
     def server_online(self) -> bool:
         return self._server_model is not None
+
+    def engine_name(self) -> str:
+        """strata | llamacpp | lmstudio | openai: who is serving the model."""
+        prof = self.engine.profile
+        if prof is None or prof.source == "builtin" or prof.kind == "strata":
+            return "strata"
+        if prof.is_folder:
+            return "llamacpp"
+        if prof.is_lmstudio:
+            return "lmstudio"
+        return "openai"
+
+    def device_label(self) -> str:
+        prof = self.engine.profile
+        srv = llamacpp.current
+        if prof is not None and prof.is_folder:
+            if srv is not None and srv.running:
+                devs = srv.report.devices()
+                return ",".join(devs) if devs else "CPU"
+            return llamacpp.describe_device(prof.device, self.hw.gpus)
+        return ""
+
+    def model_folders(self) -> list:
+        return models.model_folders(self.cfg)
+
+    def run_bg(self, work, then=None) -> None:
+        """work() on a thread, then(result) back on the GUI thread."""
+        def run():
+            try:
+                result = work()
+            except Exception as exc:
+                result = exc
+            if then is not None:
+                self.bridge.call.emit(lambda: then(result))
+        threading.Thread(target=run, daemon=True).start()
 
     def context_limit(self) -> int:
         """The model's context size in tokens, when it can be known (0 = unknown)."""
@@ -639,8 +717,9 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obj, event) -> bool:
         et = event.type()
         if (et == QEvent.KeyPress and event.modifiers() & Qt.AltModifier
-                and event.key() in (Qt.Key_1, Qt.Key_2)):
-            self.term.show_channel("strata" if event.key() == Qt.Key_1 else "chat")
+                and event.key() in (Qt.Key_1, Qt.Key_2, Qt.Key_3, Qt.Key_4)):
+            self.term.show_channel({Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats",
+                                    Qt.Key_4: "experts"}[event.key()])
             return True
         if et in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_F9:
             if not event.isAutoRepeat():
@@ -732,18 +811,22 @@ class MainWindow(QMainWindow):
     def _on_turn_done(self, stats: dict) -> None:
         self._section = None
         self._answer_open = False
+        self._last_turn = dict(stats)
         st = self._stats
         st["answers"] += 1
-        st["tokens"] += int(stats.get("pieces") or 0)
-        if stats.get("approx_tok_s"):
-            st["tok_s"].append(stats["approx_tok_s"])
+        st["tokens"] += int(stats.get("gen_tokens") or stats.get("pieces") or 0)
+        speed = stats.get("gen_tok_s") or stats.get("approx_tok_s")
+        if speed:
+            st["tok_s"].append(speed)
         if stats.get("first_token_s") is not None:
             st["first"].append(stats["first_token_s"])
         if stats.get("ctx_tokens"):
             st["ctx_tokens"] = int(stats["ctx_tokens"])
             self._show_ctx()
         parts = []
-        if stats.get("approx_tok_s"):
+        if stats.get("gen_tok_s"):
+            parts.append(f"{stats['gen_tok_s']:.1f} tok/s")
+        elif stats.get("approx_tok_s"):
             parts.append(f"~{stats['approx_tok_s']:.1f} tok/s")
         if stats.get("first_token_s") is not None:
             parts.append(f"first word {stats['first_token_s']:.1f}s")
@@ -757,6 +840,154 @@ class MainWindow(QMainWindow):
         else:
             self._append("\n", theme.DIM)
         self.term.chat_event("done", " · ".join(parts))
+        if self.term.channel in ("stats", "experts"):
+            self.term.refresh_page(self.term.channel)
+
+    # ---------------------------------------------------------------- CH3 and CH4
+    def _on_channel(self, name: str) -> None:
+        if name in ("stats", "experts"):
+            self._page_timer.start()
+            if not self.sampler._timer.isActive():
+                self.sampler.poll()
+        else:
+            self._page_timer.stop()
+
+    def _page_tick(self) -> None:
+        if self.term.channel not in ("stats", "experts"):
+            self._page_timer.stop()
+            return
+        if not self.sampler._timer.isActive():
+            self.sampler.poll()  # the gauges are hidden: sample for the page only
+        if self.term.channel == "stats" and not self.term.lines_back:
+            self.term.refresh_page("stats")
+
+    def _on_sample(self, data: dict) -> None:
+        self._live = data
+
+    def _refresh_pages(self) -> None:
+        if self.term.channel in ("stats", "experts"):
+            self.term.refresh_page(self.term.channel)
+
+    def _on_engine_line(self, line: str) -> None:
+        """llama-server's log on CH1 while Phosphor runs it (CH1 is free then)."""
+        if getattr(self, "_ch1_engine", False) and not self.term.running:
+            self.term.feed_text(line + "\n")
+
+    def model_info(self, path: str):
+        """The header of a model file, read once on a worker thread. None until read."""
+        if not path:
+            return None
+        try:
+            key = (path, os.path.getmtime(path))
+        except OSError:
+            return None
+        if key in self._infos:
+            return self._infos[key]
+        if key not in self._reading:
+            self._reading.add(key)
+
+            def done(info):
+                self._reading.discard(key)
+                self._infos[key] = info if not isinstance(info, Exception) else None
+                self._refresh_pages()
+            self.run_bg(lambda: gguf_info.read_info(path), done)
+        return None
+
+    def _model_file(self) -> str:
+        """The .gguf behind the current model, when Phosphor can find it."""
+        prof = self.engine.profile
+        if prof is not None and prof.is_folder:
+            return prof.path
+        if prof is not None and prof.is_lmstudio and prof.path:
+            p = Path(prof.path)
+            if p.is_absolute() and p.exists():
+                return str(p)
+            for root in models.lmstudio_roots():
+                cand = root / prof.path
+                if cand.exists():
+                    return str(cand)
+        return getattr(self, "_strata_model_path", "") or ""
+
+    def _model_card(self) -> dict:
+        prof = self.engine.profile
+        name = self.current_model_name()
+        if not name and not self.server_online():
+            return {}
+        card = {"name": name or "?", "engine": self.engine_name(),
+                "device": self.device_label(),
+                "context": f"{self.context_limit():,}" if self.context_limit() else "",
+                "persona": prof.resolved_persona() if prof is not None else "assistant",
+                "temperature": f"{float(self.engine.settings.get('temperature', 0)):g}"}
+        if prof is not None:
+            if prof.size_gb:
+                card["size"] = f"{prof.size_gb:.1f} GB"
+            card["quant"] = prof.quant
+            card["params"] = prof.params
+            if prof.is_folder and prof.cpu_moe:
+                card["cpu_moe"] = "all layers" if prof.cpu_moe < 0 else f"first {prof.cpu_moe} layers"
+        return card
+
+    def _placement(self):
+        """(ModelInfo, Placement or None, LoadReport or None) for the current model."""
+        if not self.experts_enabled:
+            return None, None, None
+        info = self.model_info(self._model_file())
+        prof = self.engine.profile
+        srv = llamacpp.current
+        rep = srv.report if (srv is not None and srv.running and prof is not None
+                             and prof.is_folder) else None
+        if info is None or info.error or prof is None or not prof.is_folder:
+            return info, None, rep
+        storage = hardware.storage_of(prof.path)
+        pl = placement.estimate(info, self.hw.gpus, self.hw.ram_gb, report=rep,
+                                cpu_moe=prof.cpu_moe, storage_kind=storage["kind"],
+                                device_names=(rep.devices() if rep is not None else []))
+        return info, pl, rep
+
+    def _measured_speed(self) -> float | None:
+        speed = self._last_turn.get("gen_tok_s") or self._last_turn.get("approx_tok_s")
+        if speed:
+            return speed
+        name = self.current_model_name()
+        for b in benchmark.leaderboard(benchmark.machine_name(self.hw)):
+            if b["model"] == name:
+                return b["tok_s"]
+        return None
+
+    def _render_stats(self, cols: int, rows: int) -> str:
+        machine = benchmark.machine_name(self.hw)
+        info, pl, rep = self._placement() if self.experts_enabled else (None, None, None)
+        live = dict(self._live)
+        return screens.render_stats({
+            "hw": self.hw, "live": live, "model": self._model_card(),
+            "last_turn": self._last_turn, "session": self.session_stats(),
+            "context_limit": self.context_limit(),
+            "bench_rows": benchmark.leaderboard(machine),
+            "current_model": self.current_model_name(), "last_bench": self._last_bench,
+            "version": __version__, "refresh": self._page_timer.interval() // 1000,
+            "tested": testlog.status(machine, self.hw.distro, __version__) or {},
+            "placement_line": screens.placement_line(pl, rep)}, cols, rows)
+
+    def _render_experts(self, cols: int, rows: int) -> str:
+        if not self.experts_enabled:
+            return screens.render_experts({"enabled": False}, cols, rows)
+        info, pl, rep = self._placement()
+        path = self._model_file()
+        notes = screens.experts_notes_for(self.engine_name())
+        if not path:
+            notes = ["Phosphor can't find this model's file, so it can't show the layout. "
+                     "Models in your folder (/folder) always show it."] + notes[:1]
+        elif info is None:
+            notes = ["Reading the model file's header..."] + notes
+        prof = self.engine.profile
+        if prof is not None and prof.is_folder and (llamacpp.current is None
+                                                    or not llamacpp.current.running):
+            notes.append("llama-server is not running this model right now: the placement "
+                         "is what the launch settings would do. Pick it with /model to load.")
+        return screens.render_experts({
+            "enabled": True, "model": self._model_card(), "info": info, "placement": pl,
+            "report": rep, "storage": hardware.storage_of(path) if path else {},
+            "measured_tok_s": self._measured_speed(), "notes": notes}, cols, rows)
 
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:
@@ -781,4 +1012,5 @@ class MainWindow(QMainWindow):
                     pass
             self.term.terminate()
         self.engine.shutdown()
+        llamacpp.stop_current()
         super().closeEvent(event)

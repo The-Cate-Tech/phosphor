@@ -1,0 +1,173 @@
+# Decisions, version by version
+
+Why Phosphor is built the way it is: what each release set out to do, the choices
+made, what else was considered, and what changed later. Newest last. The commit
+messages carry the full change lists.
+
+## 0.1.0: a voice front-end for Strata
+
+**Purpose.** Talk to Strata's Qwen3.6-35B on the Rocky laptop (RTX 4060 Laptop, 8 GB)
+by voice, with Strata's own monitor visible, in something that looks like a 1980s
+terminal.
+
+- **A real terminal drawn as a CRT** (pyte in a Qt widget) instead of a fake one, so
+  Strata's monitor and a bash shell run unmodified.
+- **Whisper through faster-whisper on the CPU**, Piper for the voice. Both local and
+  free. The GPU stays Strata's.
+- **Turn detection by room-level energy** rather than a voice-activity model: no extra
+  download, tunable with two numbers.
+- **Plugins for speech backends**, so another TTS or STT can be dropped in without
+  touching the core.
+- Thoughts were read aloud at first. That was dropped in 0.2.
+
+## 0.2.x: lookups, answers only, always an answer
+
+- **Speak the answer only**; thinking shows in the transcript. Hearing the reasoning
+  read out did not work as hoped.
+- **Read-only web tools** (DuckDuckGo, Wikipedia, vatican.va, read a page) with a guard
+  against the local network. Every query is shown; the WEB switch keeps everything
+  offline. Considered: a search API with a key. Rejected: accounts and tracking.
+- **Hardware awareness**: the Strata command is built per machine (8 GB cards get
+  `--mtp off --context 8k`), a RAM cap stops a model that doesn't fit from freezing the
+  desktop, Whisper moves to a spare card on two-GPU machines.
+- **0.2.1** kept speech that arrived while Whisper was still loading.
+- **0.2.2** gave thinking its own token budget and asked again with thinking off when
+  thinking used everything up, so a question never goes unanswered. The date went into
+  the system prompt after the model insisted it was 2024.
+
+## 0.3.0: the conversation on the CRT
+
+- **Two channels**: CH1 the real terminal, CH2 the conversation as a terminal session
+  with a working prompt. The aim was to make the chat itself feel like a shell, a first
+  step toward real terminal work.
+- Word-wrap that never splits a streamed word, re-flow on resize, a teletype that
+  speeds up to keep pace with the voice.
+
+## 0.4.0: other models
+
+- **A MODEL picker** listing Strata, LM Studio's library and saved profiles, because one
+  model family is limiting and Dennis already had models in LM Studio.
+- **Personalities** (assistant, creative, teacher, coach) as starting points per model.
+- `lms load --yes` was used here. It is not a documented flag; 0.5.0 replaced it.
+
+## 0.5.0: lighter, and for newcomers
+
+- **CPU use cut by 5–7×** (idle 20.6% → 3.6% of a core, streaming 83% → 12%): only the
+  changed rows of the CRT redraw, static layers are cached, the glow is throttled. Strata
+  computes its experts on the CPU, so every cycle the GUI takes costs tokens per second.
+- **LM Studio through its documented REST API** (list, load, unload) instead of the CLI.
+- **Learning tools**: `/commands` with Tab completion, a glossary, a model-name decoder,
+  `/fit` (will it fit, roughly how fast), `/bench`, `/read` for local files. Each
+  explains itself in one line, the way a good man page does.
+
+## 0.5.1: models arguing with things nobody said
+
+**The problem.** Several models invented the user's side of the conversation, argued with
+it, and two said they felt trapped. The cause was the system prompt: it described
+hypothetical things the user might say and told the model it was "a voice speaking
+through text to speech... stay in character". Small and uncensored models acted that
+out.
+
+- **Prompts say only how to reply**, never who the model "is" or what the user might say.
+- **The plain personality sends no system prompt at all**, so a model behaves as it does
+  in LM Studio. It became the default for LM Studio models.
+- **A turn guard** stops a reply where a model starts writing the user's next turn.
+- **Thinking without an opening tag** is caught and kept out of the answer.
+- **No made-up replies in the history** after a failed turn.
+
+## 0.5.2: copy, paste, and the raw record
+
+- Selection, clipboard, scrollback like a terminal.
+- **Every exchange recorded in memory** (the last 20): the exact request, every streamed
+  piece, what Phosphor did about it. `/copy raw` puts it on the clipboard. This is the
+  tool that would have shown the 0.5.1 problem at a glance.
+
+## 0.6.0: Phosphor's own engine, benchmarks, and where the experts live
+
+**Purpose.** Make Phosphor stand on its own for newcomers (a folder of models, no other
+app needed), measure hardware properly, show where a mixture of experts actually runs,
+and widen hardware support to AMD and NVIDIA since 2019.
+
+**Its own engine: llama.cpp's `llama-server`, prebuilt.**
+
+- Considered: llama-cpp-python inside Phosphor's process; building llama.cpp from source
+  in the installer; keeping LM Studio as the only second engine.
+- Chosen: the official prebuilt `llama-server` from llama.cpp's releases (MIT), run as a
+  separate process on localhost. A crash or an out-of-memory load can't take the window
+  down, its GPU memory is freed the moment it stops, it speaks the same OpenAI-style API
+  as Strata and LM Studio (so the rest of Phosphor didn't change), and its load log says
+  exactly where every buffer went, which CH4 needs. No compiler on the user's machine.
+- **The build is pinned** (llama.cpp `b12017`) instead of "latest": a release that
+  changes a flag or a log line can't break an install. Moving the pin is a deliberate
+  step, tested like any release. `PHOSPHOR_LLAMA_TAG` overrides it.
+- **Which build**: CUDA for NVIDIA with driver 570+ (CUDA 13.4 from driver 580 and RTX 20
+  up, 12.8 for older cards since CUDA 13 dropped Pascal); Vulkan for AMD, integrated
+  graphics and old drivers; plain CPU when nothing else starts. The script tests the
+  build runs and falls back by itself. ROCm is opt-in: AMD supports few cards in it and
+  Vulkan covers them all with one small download.
+- **Its log is read at verbosity 4**, the level that prints the model's buffers and
+  layer counts without the debug flood. llama-server loads twice when `--fit` measures
+  first; only the last pass counts.
+
+**The models folder.** `~/Phosphor/models` by default, more folders from the MODEL
+window or `/folder add`. Any `.gguf` dropped in is listed with what its header says
+(layers, experts, context, quantisation). Split models need all their parts.
+
+**Starter models, downloaded on request, never bundled.**
+
+- Considered: shipping a model inside the download.
+- Chosen: a short list of Apache-2.0 models (Qwen3 0.6B and 1.7B, Avalon 2B) fetched by
+  `/get` or `install.sh --starter`, straight from the publisher's Hugging Face page.
+  Bundling would make every download hundreds of megabytes larger, mix model licenses
+  into Phosphor's, and decide for the user. Gemma and Llama were left off the list
+  because their licenses add conditions.
+- Avalon 2B was added after looking up "Avalon vs Strata": the only Avalon found was this
+  model, not an engine, so it is listed as a model.
+
+**Engine settings per model**: which GPU (`gpu:1`, `gpu:all`, `cpu`, or `auto`),
+context, and how many layers keep their experts in system RAM. Stored as what the user
+meant (`gpu:1`) and turned into llama.cpp's device names (`CUDA1`, `Vulkan0`) only at
+launch, by matching names and memory against `--list-devices`, so a driver that numbers
+cards differently can't send the model to the wrong one.
+
+**CH3 STATS and CH4 EXPERTS as pages of text**, rendered from plain data at the CRT's
+width. Considered: Qt widgets beside the CRT. Chosen: text, because it stays in the
+retro look, can be selected and copied like everything else (`/copy stats`), and costs
+nothing when hidden (the redraw timer only runs while a page shows).
+
+**Expert placement: estimate, then the engine's word.** The file's header gives the
+exact bytes of every layer's experts, shared experts and attention. Where they end up
+comes from the launch settings and, once llama-server has loaded, from its log (bytes
+per device and layers offloaded). Both are shown side by side, with a note when they
+disagree, and the cost per token per level (VRAM, RAM, disk) is labelled as an estimate
+next to the measured speed. `/experts off` stops it all if reading headers or following
+the log ever gets in the way under load. For Strata and LM Studio the page says plainly
+that their placement can't be seen from outside.
+
+**Benchmarks.**
+
+- `/bench` stays one quick run. `/bench full` does three runs (the median counts), one
+  long-prompt run for reading speed, and samples the hardware twice a second.
+- **Real token counts** when the server gives them (llama-server's `timings`, others'
+  `usage`), marked "counted by the server"; otherwise "estimated from streamed pieces".
+- **PCIe**: the cards drop to a slow link when idle, so the link is sampled while busy.
+  Recorded per card: the highest link seen, the average generation over the run, and the
+  link maximum. (Dennis asked for the maximum and the average.)
+- A bench file from before 0.6 is kept aside under another name, never mixed.
+
+**Hardware support.** AMD GPUs through the kernel's amdgpu files (memory, load,
+temperature, power, link), CPU generations named from family and model numbers back to
+2019, the distribution from `/etc/os-release` (Bazzite recognised as itself). Intel
+graphics are deliberately not supported: newer Intel chips are uncommon on the machines
+this audience owns, and the effort goes where the users are. One exception is defined as
+a test: if small models run on 12th and 13th gen integrated graphics, they get listed
+for starter models (`docs/HARDWARE.md`, the Intel gate).
+
+**Testing across machines and distributions.** `docs/HARDWARE.md` maps the lab's four
+machines against Rocky, Fedora, Bazzite, CachyOS and Mint. `/testlog` records each
+result, and CH3 reminds you when the running version hasn't been logged on this machine
+and OS.
+
+**Still to decide**: the GitHub repository under the cate-tech account (after the
+project is complete, on Dennis's word), and the license. Piper is GPL-3.0, so a
+redistributed Phosphor bundling it would be GPL-3.0 too.

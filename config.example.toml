@@ -79,21 +79,41 @@ boot_animation = true
 font_family = ""           # empty = system monospace
 font_size = 12
 show_hardware = true       # CPU / RAM / GPU gauges under the screen
-# The CRT has two channels: CH1 runs Strata's monitor (or a shell), CH2 is the
-# conversation as a terminal session you can type into. ALT+1 / ALT+2 switch.
+# The CRT has four channels (ALT+1..4): CH1 runs Strata's monitor, a shell, or the
+# log of Phosphor's own engine; CH2 is the conversation as a terminal session you can
+# type into; CH3 shows statistics and benchmarks; CH4 shows where a model's experts
+# live (graphics memory, system RAM, disk) and what each level costs per token.
 crt_follow = true          # jump to CH2 when you ask something
 crt_thoughts = true        # show the model's thinking, dimmed, on CH2
 crt_thoughts_max = 600     # how much thinking to show per answer
 crt_type_cps = 160         # teletype speed (it speeds up to keep pace with the model)
+experts_screen = true      # CH4 reads model headers and follows the engine's log (/experts off)
+stats_refresh_s = 2        # how often CH3 redraws while it is showing
 
 [lmstudio]
 url = "http://127.0.0.1:1234"  # LM Studio's server (its Developer tab shows the port)
 api_key = ""               # only if you switched on authentication in LM Studio
 unload_others = true       # keep one LM Studio model in memory at a time (8 GB cards)
 
+[models]
+# Folders with .gguf files you downloaded yourself. Phosphor runs them with its own
+# llama.cpp engine; no LM Studio needed. The first folder is where /get puts starter
+# models. Folders added with ADD FOLDER (MODEL window) or /folder add are kept too.
+folders = ["~/Phosphor/models"]
+
+[llamacpp]
+# Phosphor's own engine for the models folder: llama.cpp's llama-server.
+# auto = the build install.sh fetched (scripts/get-llama.sh), then one on your PATH.
+command = "auto"
+port = 8083                # localhost only
+threads = 0                # 0 = one per physical core
+extra_args = []            # anything else for llama-server, e.g. ["--flash-attn", "on"]
+# Which card, how much context and how many experts stay in system RAM are set per
+# model in the MODEL window (or /gpu, /context, /moe on CH2).
+
 # ---------------------------------------------------------------- other models
-# The MODEL button lists Strata, every chat model in your LM Studio library and the
-# profiles below. Profiles saved from that window live in ~/.local/share/phosphor/models.json.
+# The MODEL button lists Strata, your models folder, every chat model in your LM
+# Studio library and the profiles below. Profiles saved from that window live in ~/.local/share/phosphor/models.json.
 # Anything that speaks the OpenAI chat API works: LM Studio (port 1234), llama.cpp's
 # llama-server, Ollama (port 11434). Uncomment and edit to add your own:
 #

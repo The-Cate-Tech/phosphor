@@ -34,10 +34,22 @@ class StrataClient:
         self.model = model
         self.timeout = timeout
         self.api_key = api_key
-        self.send_reasoning = True  # Strata and Qwen-style servers; off for plain models
+        # how to switch thinking on and off for this server:
+        #   "strata"   reasoning_effort plus chat_template_kwargs (Strata documents both)
+        #   "template" chat_template_kwargs.enable_thinking only (llama-server, Qwen3)
+        #   ""         nothing is sent (plain OpenAI-style servers, LM Studio)
+        self.think_switch = "strata"
         self.extra: dict = {}  # more request fields from the profile, e.g. top_p
         self._resp = None  # the reply being streamed, so abort() can cut it off
         self._resp_lock = threading.Lock()
+
+    @property
+    def send_reasoning(self) -> bool:
+        return self.think_switch == "strata"
+
+    @send_reasoning.setter
+    def send_reasoning(self, on: bool) -> None:
+        self.think_switch = "strata" if on else ""
 
     def _headers(self, **more: str) -> dict:
         h = dict(more)
@@ -109,11 +121,13 @@ class StrataClient:
             payload["stop"] = list(stop)
         if tools:
             payload["tools"] = tools
-        if reasoning_effort and self.send_reasoning:
+        if reasoning_effort and self.think_switch == "strata":
             payload["reasoning_effort"] = reasoning_effort
             if reasoning_effort == "none":
                 # Strata documents both switches; send both so thinking is really off
                 payload["chat_template_kwargs"] = {"enable_thinking": False}
+        elif reasoning_effort and self.think_switch == "template":
+            payload["chat_template_kwargs"] = {"enable_thinking": reasoning_effort != "none"}
         req = urllib.request.Request(
             f"{self.base}/v1/chat/completions",
             data=json.dumps(payload).encode(),
@@ -122,7 +136,8 @@ class StrataClient:
         )
         st = {"splitter": TagSplitter(implicit=implicit_think), "calls": {},
               "tool_text": [], "first": None, "pieces": 0, "answer_chars": 0,
-              "finish": None, "stopped": False, "trace": trace}
+              "finish": None, "stopped": False, "trace": trace, "timings": None,
+              "usage": None}
         if trace is not None:
             trace.update(url=f"{self.base}/v1/chat/completions",
                          request=json.loads(json.dumps(payload)), pieces=[])
@@ -187,7 +202,7 @@ class StrataClient:
             trace["seconds"] = end - t0
             trace["first_token_s"] = (first - t0) if first else None
             trace["tok_s"] = (pieces - 1) / gen_time if pieces > 1 and gen_time > 0 else None
-        yield ("done", {
+        done = {
             "model": model,
             "pieces": pieces,
             "seconds": end - t0,
@@ -198,7 +213,11 @@ class StrataClient:
             # "length" means max_tokens ran out; with no answer_chars that happened mid-thought
             "finish_reason": st["finish"],
             "answer_chars": st["answer_chars"],
-        })
+        }
+        done.update(server_counts(st["timings"], st["usage"]))
+        if trace is not None and done.get("gen_tok_s"):
+            trace["tok_s"] = done["gen_tok_s"]
+        yield ("done", done)
 
     @staticmethod
     def _read(resp, cancel, st: dict) -> Iterator[tuple[str, object]]:
@@ -218,6 +237,10 @@ class StrataClient:
                 obj = json.loads(data)
             except ValueError:
                 continue
+            if isinstance(obj.get("timings"), dict):  # llama-server: real token counts
+                st["timings"] = obj["timings"]
+            if isinstance(obj.get("usage"), dict):  # LM Studio and others
+                st["usage"] = obj["usage"]
             choices = obj.get("choices") or []
             if not choices:
                 continue
@@ -254,6 +277,34 @@ class StrataClient:
                     else:
                         st["answer_chars"] += len(text) if kind == "answer" else 0
                         yield (kind, text)
+
+
+def server_counts(timings: dict | None, usage: dict | None) -> dict:
+    """Exact numbers when the server gave them (one streamed piece is only roughly
+    one token): prompt tokens and how fast they were read, tokens generated and the
+    generation speed. Empty when nothing was sent."""
+    out: dict = {}
+    if timings:
+        pn, pms = timings.get("prompt_n"), timings.get("prompt_ms")
+        gn, gms = timings.get("predicted_n"), timings.get("predicted_ms")
+        if isinstance(pn, (int, float)):
+            out["prompt_tokens"] = int(pn)
+        if isinstance(gn, (int, float)):
+            out["gen_tokens"] = int(gn)
+        if isinstance(pn, (int, float)) and isinstance(pms, (int, float)) and pms > 0:
+            out["prompt_tok_s"] = pn / (pms / 1000)
+            out["prompt_s"] = pms / 1000
+        if isinstance(gn, (int, float)) and isinstance(gms, (int, float)) and gms > 0:
+            out["gen_tok_s"] = gn / (gms / 1000)
+            out["gen_s"] = gms / 1000
+        if isinstance(timings.get("cache_n"), (int, float)):
+            out["cached_tokens"] = int(timings["cache_n"])
+    if usage:
+        if "prompt_tokens" not in out and isinstance(usage.get("prompt_tokens"), (int, float)):
+            out["prompt_tokens"] = int(usage["prompt_tokens"])
+        if "gen_tokens" not in out and isinstance(usage.get("completion_tokens"), (int, float)):
+            out["gen_tokens"] = int(usage["completion_tokens"])
+    return out
 
 
 def _iter_lines(resp, cancel):
