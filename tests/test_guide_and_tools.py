@@ -198,3 +198,21 @@ def test_shell_button_opens_a_shell_and_closes_it(app, win):
     win.shell_btn.click()
     assert pump(app, lambda: not win.term.running, 10)
     assert win.shell_btn.text() == "$ SHELL" and win.launch_btn.isEnabled()
+
+
+def test_cate_tech_is_credited_in_the_boot_screen_about_card_and_copies(app, win, monkeypatch):
+    from phosphor import brand
+    monkeypatch.setattr(brand, "_links", ["example.org/phosphor"])
+    assert "Cate-Tech" in win.term.screen_text()
+    win._send_text("/about")
+    text = printed(win)
+    assert "Phosphor" in text and "by Cate-Tech" in text and "example.org/phosphor" in text
+    foot = card_mod.card_lines({"model": "m", "tok_s": 1.0, "version": "0.7.6"})["foot"]
+    assert "by Cate-Tech" in foot and "example.org/phosphor" in foot
+    win._send_text("/copy bench")
+    assert "No benchmark yet" in printed(win)
+    win._send_text("/bench")
+    assert pump(app, lambda: win._last_bench is not None, 20)
+    win._send_text("/copy bench")
+    assert pump(app, lambda: "ready to paste" in printed(win), 5)
+    assert "by Cate-Tech" in win._last_bench_text and "example.org/phosphor" in win._last_bench_text

@@ -35,7 +35,7 @@ def _message_text(m: dict, max_msg: int) -> str:
 
 
 def format_trace(t: dict, version: str, tokens: bool = True, max_msg: int = 3000) -> str:
-    out = [f"=== Phosphor {version} · {t.get('time', '?')}"]
+    out = [f"=== Phosphor {version} by Cate-Tech · {t.get('time', '?')}"]
     if t.get("ignored"):
         out += [f"heard: {t.get('input', '')!r}", f"ignored: {(t.get('notes') or [''])[0]}"]
         return "\n".join(out)

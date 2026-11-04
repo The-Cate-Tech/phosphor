@@ -25,7 +25,7 @@ def check(cfg: dict) -> int:
             ok = False
         print(f"[{mark}] {label:<22} {detail}")
 
-    print(f"Phosphor {__version__}  config: {cfg['_path']}"
+    print(f"Phosphor {__version__} by Cate-Tech  config: {cfg['_path']}"
           f"{'' if Path(cfg['_path']).exists() else ' (not created yet, using defaults)'}\n")
     for mod, label in (("PySide6", "Qt GUI (PySide6)"), ("pyte", "terminal emulator"),
                        ("numpy", "numpy")):

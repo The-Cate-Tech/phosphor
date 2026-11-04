@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, firstrun, gguf_info, hardware, learn, llamacpp, models, placement, \
+from .. import __version__, brand, firstrun, gguf_info, hardware, learn, llamacpp, models, placement, \
     testlog
 from .. import bench as benchmark
 from ..config import DATA_DIR, strata_command
@@ -61,7 +61,9 @@ class Bridge(QObject):
 def _system_info(cfg: dict, hw: hardware.Hardware, profile=None, strata: bool = True) -> dict:
     isa = "AVX-512" if hw.avx512 else ("AVX2" if hw.avx2 else "no AVX2!")
     gpu = " + ".join(f"{g.short} {g.mem_text.replace(' ', '')}" for g in hw.gpus) or "no GPU found"
-    info = {"version": __version__, "ram": f"{hw.ram_gb * 1024:.0f} MB",
+    info = {"author": brand.AUTHOR,
+            "links": "".join(" · " + x for x in brand.links()),
+            "version": __version__, "ram": f"{hw.ram_gb * 1024:.0f} MB",
             "cpu": f"{hw.cpu_short} {hw.physical_cores}c/{hw.threads}t {isa}", "gpu": gpu,
             "stt": f"{cfg['stt']['model']} ({cfg['stt']['device']})",
             "tts": cfg["tts"]["backend"], "url": cfg["strata"]["url"],
@@ -125,7 +127,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.cfg = cfg
         self.hw = hw or hardware.detect()
-        self.setWindowTitle("Phosphor")
+        brand.configure(cfg)
+        self.setWindowTitle(f"Phosphor · by {brand.AUTHOR}")
         icon = QIcon.fromTheme("phosphor")
         if icon.isNull() and (DATA_DIR / "phosphor.svg").exists():
             icon = QIcon(str(DATA_DIR / "phosphor.svg"))

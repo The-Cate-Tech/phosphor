@@ -140,3 +140,9 @@ default_context = 32768     # chat memory size when you have not chosen one; 0 =
 # might say. Small and uncensored models act out stories in system prompts.
 # persona = "custom"
 # system_prompt = "Be blunt and funny. Swearing is fine. Keep replies short."
+
+
+[about]
+# Where people can find you. These appear under "Phosphor by Cate-Tech" in /about, on the
+# stat card, and under anything /copy puts on the clipboard. Leave empty for none.
+links = []   # e.g. ["x.com/yourname", "github.com/yourname/phosphor"]

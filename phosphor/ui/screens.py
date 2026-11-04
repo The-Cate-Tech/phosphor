@@ -15,6 +15,7 @@ import re
 from datetime import datetime
 
 from .. import bench as benchmark
+from .. import brand
 from .. import placement as placing
 
 RESET = "\x1b[0m"
@@ -79,7 +80,7 @@ def render_stats(d: dict, cols: int, rows: int) -> str:
     w = max(40, cols)
     hw = d.get("hw")
     title = f"{H}STATS{RESET}  {D}CH3 · redraws every {d.get('refresh', 2)} s · Alt+3{RESET}"
-    right = f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} · Phosphor {d.get('version', '')}"
+    right = f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} · Phosphor {d.get('version', '')} · {brand.AUTHOR}"
     out.append(_two(title, right, w, 5 + 32 + len(str(d.get('refresh', 2)))))
     if hw is not None:
         out.append("")

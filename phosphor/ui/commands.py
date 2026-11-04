@@ -8,12 +8,13 @@ toward a real terminal.
 from __future__ import annotations
 
 import difflib
+import re
 import textwrap
 import threading
 from datetime import datetime
 from pathlib import Path
 
-from .. import __version__, compare, doctor, firstrun, getmodel, hardware, importer, learn, \
+from .. import __version__, brand, compare, doctor, firstrun, getmodel, hardware, importer, learn, \
     llamacpp, models, testlog
 from .. import bench as benchmark
 from ..config import DATA_DIR
@@ -49,7 +50,8 @@ HELP = """## PHOSPHOR COMMANDS
   /system            the hidden instructions the model gets
   /stats             this session in numbers
   /save              save the conversation as a Markdown file
-  /copy [what]       the last answer; all, screen, raw, log or stats
+  /copy [what]       the last answer; all, screen, raw, log, stats or bench
+  /about             who made Phosphor, and where to find them
   /raw [n]           what was really sent and streamed in the last exchange
   /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
@@ -95,7 +97,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines",
-            "/doctor", "/compare", "/card"]
+            "/doctor", "/compare", "/card", "/about"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -162,7 +164,7 @@ class Commands:
             "/think": ["none", "low", "medium", "high"],
             "/web": ["on", "off"],
             "/bench": ["full", "list"],
-            "/copy": ["all", "screen", "raw", "log", "stats"],
+            "/copy": ["all", "screen", "raw", "log", "stats", "bench"],
             "/gpu": ["all", "cpu", "auto"] + [str(g.index) for g in self.win.hw.gpus],
             "/moe": ["0", "all"],
             "/folder": ["add", "remove", "open", "scan"],
@@ -215,6 +217,14 @@ class Commands:
         return line, options
 
     # ------------------------------------------------------------ commands
+    def cmd_about(self, arg: str) -> None:
+        links = brand.links()
+        self.out(f"## ABOUT\n{brand.name()}\nA retro voice front-end for local AI. It runs "
+                 "entirely on this computer: nothing is sent anywhere unless you turn on web "
+                 "lookups."
+                 + ("\n" + "\n".join(f"  {x}" for x in links) if links else
+                    "\nAdd your links under [about] in the config to show them here."), "help")
+
     def cmd_help(self, arg: str) -> None:
         self.out(HELP)
 
@@ -509,6 +519,9 @@ class Commands:
                              engine=self.win.engine_name(), device=self.win.device_label(),
                              context=self.win.context_limit())
         self.win._last_bench = result
+        self.win._last_bench_text = "\n".join(
+            [f"BENCH  {result['model']}  ({result.get('mode', 'quick')})  on {machine}"]
+            + [ln.rstrip() for ln in benchmark.result_lines(result, s)] + ["", brand.signature()])
         self.out(f"## BENCH   {result['model']}   ({result.get('mode', 'quick')})\n"
                  + "\n".join(benchmark.result_lines(result, s)), "help")
         if result.get("error"):
@@ -581,17 +594,25 @@ class Commands:
             if text:
                 text = "$ " + llamacpp.shell_line(srv.cmd) + "\n" + text
             label = "llama-server's command line and log"
+        elif what == "bench":
+            text = getattr(self.win, "_last_bench_text", "") or ""
+            if not text:
+                self.out("No benchmark yet. Run /bench or /bench full first.", "note")
+                return
+            text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
+            label = "your last benchmark as text, signed, ready to paste"
         elif what in ("stats", "experts"):
             name = "stats" if what == "stats" else "experts"
             render = self.win.term.page_render.get(name)
             raw = render(self.width + 2, 60) if render else ""
             import re as _re
             text = _re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw).replace("\r\n", "\n").strip()
-            text = f"Phosphor {__version__} {name.upper()} page\n" + text if text else ""
+            if text:
+                text = f"{brand.name()} · {name.upper()} page\n" + text + "\n\n" + brand.signature()
             label = f"the {name.upper()} page as text"
         else:
-            self.out("Use /copy, /copy all, /copy screen, /copy raw [n], /copy log or "
-                     "/copy stats.", "error")
+            self.out("Use /copy, /copy all, /copy screen, /copy raw [n], /copy log, "
+                     "/copy stats or /copy bench.", "error")
             return
         if not text:
             self.out("Nothing to copy yet.", "note")

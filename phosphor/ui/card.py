@@ -16,6 +16,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, \
     QRadialGradient
 
+from .. import brand
 from ..config import DATA_DIR
 
 W, H = 1200, 630
@@ -52,6 +53,7 @@ def card_lines(d: dict) -> dict:
         second.append(f"{d['prompt_tok_s']:,.0f} tok/s reading")
     if d.get("first_token_s") is not None:
         second.append(f"first word {d['first_token_s']:.2f} s")
+    second.append("exact count" if d.get("counts") == "server" else "estimated count")
     gpu = []
     if d.get("gpu"):
         gpu.append(d["gpu"] + (f" {d['gpu_mem']}" if d.get("gpu_mem") else ""))
@@ -69,8 +71,6 @@ def card_lines(d: dict) -> dict:
         cpu.append(f"{d['ram_gb']:.0f} GB RAM")
     if d.get("distro"):
         cpu.append(d["distro"])
-    counted = ("counted by the server" if d.get("counts") == "server"
-               else "estimated from streamed pieces")
     return {
         "title": "PHOSPHOR · LOCAL AI BENCHMARK",
         "date": d.get("date") or datetime.now().strftime("%Y-%m-%d"),
@@ -79,8 +79,8 @@ def card_lines(d: dict) -> dict:
         "big_unit": "tok/s generating", "second": " · ".join(second),
         "gpu": " · ".join(gpu) or "no graphics card used",
         "cpu": " · ".join(cpu),
-        "foot": f"measured with Phosphor {d.get('version', '')} · {counted} · "
-                "runs entirely on this computer",
+        "foot": " · ".join([brand.name(d.get("version") or None)] + brand.links()
+                           + ["runs entirely on this computer"]),
     }
 
 
@@ -142,7 +142,7 @@ def render(d: dict, path: Path) -> Path:
     text(x, 532, "CPU  " + t["cpu"], fit("CPU  " + t["cpu"], 20, W - 160), GREEN)
     p.setPen(QPen(DIM, 1))
     p.drawLine(x, 552, W - 80, 552)
-    text(x, 578, t["foot"], fit(t["foot"], 16, W - 160), DIM)
+    text(x, 580, t["foot"], fit(t["foot"], 18, W - 160), DIM)
     # scanlines over the tube
     p.setClipRect(tube)
     p.setPen(QPen(QColor(0, 0, 0, 70), 1))

@@ -250,7 +250,7 @@ _BOX = {
 BOOT_TEXT = [
     "\x1b[2J\x1b[H",
     "\x1b[1mPHOSPHOR\x1b[0m terminal interface  v{version}",
-    "(c) the operator. all rights reserved.",
+    "made by {author}{links}",
     "",
     "PROCESSOR .......................... {cpu}",
     "MEMORY TEST ........................ {ram} OK",

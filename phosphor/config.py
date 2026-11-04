@@ -98,6 +98,7 @@ DEFAULTS: dict = {
         "autostart": True,  # load the last folder model when Phosphor opens
         "default_context": 32768,  # context when you have not chosen one (0 = the model's full window)
     },
+    "about": {"links": []},  # your socials/git, shown under Phosphor's name in /about and on cards
     "ui": {
         "phosphor": "color",  # color | green | amber
         "scanlines": True,
