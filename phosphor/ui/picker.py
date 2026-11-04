@@ -87,7 +87,7 @@ class ModelPicker(QDialog):
         self.device_box.setToolTip("Which graphics card llama-server uses for this model.")
         self.device_box.addItem("auto: every card it sees", "auto")
         for g in (hw.gpus if hw is not None else []):
-            label = f"GPU {g.index}: {g.short} ({g.vram_mb / 1024:.0f} GB" + (
+            label = f"GPU {g.index}: {g.short} ({g.mem_text}" + (
                 f", PCIe {g.pcie}" if g.pcie else "") + (", integrated" if g.integrated else "") + ")"
             self.device_box.addItem(label, f"gpu:{g.index}")
         if hw is not None and len([g for g in hw.gpus if not g.integrated]) > 1:

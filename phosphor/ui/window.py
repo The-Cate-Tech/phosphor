@@ -59,7 +59,7 @@ class Bridge(QObject):
 
 def _system_info(cfg: dict, hw: hardware.Hardware) -> dict:
     isa = "AVX-512" if hw.avx512 else ("AVX2" if hw.avx2 else "no AVX2!")
-    gpu = " + ".join(f"{g.short} {g.vram_mb / 1024:.0f}GB" for g in hw.gpus) or "no GPU found"
+    gpu = " + ".join(f"{g.short} {g.mem_text.replace(' ', '')}" for g in hw.gpus) or "no GPU found"
     return {"version": __version__, "ram": f"{hw.ram_gb * 1024:.0f} MB",
             "cpu": f"{hw.cpu_short} {hw.physical_cores}c/{hw.threads}t {isa}", "gpu": gpu,
             "stt": f"{cfg['stt']['model']} ({cfg['stt']['device']})",
@@ -902,10 +902,9 @@ class MainWindow(QMainWindow):
             p = Path(prof.path)
             if p.is_absolute() and p.exists():
                 return str(p)
-            for root in models.lmstudio_roots():
-                cand = root / prof.path
-                if cand.exists():
-                    return str(cand)
+            found = models.find_lmstudio_file(prof.path, prof.key, prof.name)
+            if found:
+                return str(found)
         return getattr(self, "_strata_model_path", "") or ""
 
     def _model_card(self) -> dict:

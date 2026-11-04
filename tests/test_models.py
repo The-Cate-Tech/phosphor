@@ -420,3 +420,15 @@ def test_folders_added_from_the_app_are_kept(tmp_path):
     assert models.add_folder(d, state) and not models.add_folder(d, state)
     assert models.model_folders(cfg, state)[-1] == d
     assert models.remove_folder(d, state) and d not in models.model_folders(cfg, state)
+
+
+def test_find_lmstudio_file_tolerates_loose_paths(tmp_path):
+    f = tmp_path / "mradermacher" / "minicpm5-2b-heretic-GGUF" / "minicpm5-2b-heretic.Q6_K.gguf"
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b"x")
+    (f.parent / "mmproj-x.gguf").write_bytes(b"x")
+    r = [tmp_path]
+    assert models.find_lmstudio_file("mradermacher/minicpm5-2b-heretic-GGUF/minicpm5-2b-heretic.Q6_K.gguf", roots=r) == f
+    assert models.find_lmstudio_file("minicpm5-2b-heretic", roots=r) == f
+    assert models.find_lmstudio_file("minicpm5-2b-heretic-GGUF", roots=r) == f
+    assert models.find_lmstudio_file("nothing-like-it", roots=r) is None

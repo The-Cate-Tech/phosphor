@@ -78,7 +78,7 @@ class HardwarePanel(QWidget):
                      f"{g.util:.0f}%{power}" if g.util is not None else "--")]
             if g.vram_mb:
                 bars.append(("VRAM" if not g.integrated else "MEM", g.used_mb / max(1, g.vram_mb),
-                             f"{g.used_mb / 1024:.1f}/{g.vram_mb / 1024:.0f} GB"))
+                             f"{g.used_mb / 1024:.1f}/{g.mem_text}"))
             elif g.integrated:
                 bars.append(("MEM", 0.0, "shares RAM"))
             cells.append({"title": f"GPU{g.index} {g.short}", "bars": bars, "temp": g.temp})

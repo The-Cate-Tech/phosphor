@@ -55,6 +55,12 @@ class GPU:
         return max(0, self.vram_mb - self.used_mb)
 
     @property
+    def mem_text(self) -> str:
+        """'8 GB', '16 GB', '0.5 GB': a decimal under 10 GB so a 512 MB slice is not '0 GB'."""
+        gb = self.vram_mb / 1024
+        return f"{gb:.0f} GB" if gb >= 10 or abs(gb - round(gb)) < 0.05 else f"{gb:.1f} GB"
+
+    @property
     def short(self) -> str:
         n = re.sub(r"^NVIDIA\s+", "", self.name)
         n = re.sub(r"^(AMD|Advanced Micro Devices, Inc\.\s*\[AMD/ATI\])\s+", "", n)
@@ -134,7 +140,7 @@ class Hardware:
             lines.append("no GPU found (the CPU will do the work)")
         for g in self.gpus:
             kind = " (integrated, shares system RAM)" if g.integrated else ""
-            lines.append(f"GPU {g.index}: {g.short} {g.vram_mb / 1024:.0f} GB{kind}"
+            lines.append(f"GPU {g.index}: {g.short} {g.mem_text}{kind}"
                          + (f", PCIe {g.pcie}" if g.pcie else "")
                          + (f", driver {g.driver}" if g.driver else ""))
         return lines

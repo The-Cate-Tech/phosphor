@@ -456,6 +456,33 @@ def lmstudio_roots(home: Path | None = None) -> list[Path]:
     return out
 
 
+def find_lmstudio_file(*names: str, roots: list[Path] | None = None) -> Path | None:
+    """The .gguf behind an LM Studio model. LM Studio's API may give a path with or without
+    the folder or the .gguf ending, or only the model's key, so try the path as given, then
+    look for a file whose name starts with the model's last name part."""
+    roots = roots if roots is not None else lmstudio_roots()
+    wanted = [n for n in names if n]
+    for root in roots:
+        for n in wanted:
+            cand = root / n
+            if cand.is_file():
+                return cand
+            if cand.with_name(cand.name + ".gguf").is_file():
+                return cand.with_name(cand.name + ".gguf")
+    for n in wanted:
+        stem = re.sub(r"\.gguf$", "", n.rsplit("/", 1)[-1], flags=re.I).lower()
+        if not stem:
+            continue
+        for root in roots:
+            hits = sorted(p for p in root.rglob("*.gguf")
+                          if "mmproj" not in p.name.lower()
+                          and (p.stem.lower().startswith(stem) or stem in p.stem.lower()
+                               or p.parent.name.lower() == stem))
+            if hits:
+                return hits[0]
+    return None
+
+
 _QUANT = re.compile(r"(?:^|[-_.])((?:IQ|Q)\d(?:_[0-9A-Z]+)*|F16|BF16|F32|MXFP4)(?:$|[-_.])", re.I)
 _PARAMS = re.compile(r"(?:^|[-_.])(\d+(?:\.\d+)?[BM])(?:$|[-_.])", re.I)
 

@@ -181,3 +181,11 @@ an integrated GPU shows "reserved memory plus the system RAM it may borrow" and 
 line, and `--check` says whether the installed llama.cpp build can actually use a GPU
 (a CUDA build does not see a Vulkan-only iGPU) instead of claiming it runs on it.
 
+## 0.6.2: first real-run fixes (STATS, boot screen, CH4)
+
+From the first capture on the A15 Thin: the boot screen, `/fit` header, MODEL window and gauges
+still rounded the 680M's 512 MB to "0 GB" (one shared formatter now); CH4 cut its notes off
+with "…" instead of wrapping them; and CH4 said it could not find the file behind an LM Studio
+model whose API path was not the file's path, so it now falls back to matching the model's
+name against the .gguf files under LM Studio's folders. A found file shows the full layout
+even though LM Studio's own placement still cannot be seen.

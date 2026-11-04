@@ -408,7 +408,7 @@ class Commands:
             self.win.scan_models(then=lambda: self.cmd_fit(arg))
             return
         hw = self.win.hw
-        gpu = (" + ".join(f"{g.short} {g.vram_mb / 1024:.0f} GB" for g in hw.gpus)
+        gpu = (" + ".join(f"{g.short} {g.mem_text}" for g in hw.gpus)
                or "no NVIDIA GPU")
         head = f"## WILL IT FIT?   {gpu}, {hw.ram_gb:.0f} GB RAM"
         profiles = [p for p in self.win.known_profiles() if p.size_gb]

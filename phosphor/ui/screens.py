@@ -8,6 +8,8 @@ copied like any other CRT text.
 
 from __future__ import annotations
 
+import textwrap
+
 import json
 import re
 from datetime import datetime
@@ -323,7 +325,7 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
     if pl is None:
         out.append("")
         for line in d.get("notes") or []:
-            out.append(f"  {D}{_fit(line, w - 2)}{RESET}")
+            out.extend(f"  {D}{part}{RESET}" for part in textwrap.wrap(line, max(20, w - 4)))
         return _page(out, rows, w)
     out.append("")
     out.append(f"{H}WHERE THE BYTES ARE{RESET}  {D}from {pl.source}{RESET}")
@@ -373,7 +375,7 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
                        f"in system RAM and the CPU computes them; the rest of those layers stays "
                        f"on the card{RESET}")
     for note in list(pl.notes) + list(d.get("notes") or []):
-        out.append(f"  {W}{_fit(note, w - 2)}{RESET}")
+        out.extend(f"  {W}{part}{RESET}" for part in textwrap.wrap(note, max(20, w - 4)))
     if rep is not None and rep.errors:
         out.append(f"  {R}{_fit(rep.errors[-1], w - 2)}{RESET}")
     out.append("")
