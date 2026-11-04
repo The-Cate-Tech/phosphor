@@ -478,11 +478,13 @@ class Server:
         except (OSError, ValueError):
             return False
 
-    def wait_ready(self, timeout: float = 900.0, say=None) -> bool:
-        """Until /health answers, the process dies, or the time is up."""
+    def wait_ready(self, timeout: float = 900.0, say=None, cancel=None) -> bool:
+        """Until /health answers, the process dies, the time is up, or `cancel` is set."""
         end = time.monotonic() + timeout
         told = time.monotonic()
         while time.monotonic() < end:
+            if cancel is not None and cancel.is_set():
+                return False
             if not self.running:
                 return False
             if self.health():
@@ -543,7 +545,7 @@ def stop_current() -> bool:
 
 
 def start(cmd: list[str], port: int, say=None, timeout: float = 900.0,
-          on_line=None) -> Server | None:
+          on_line=None, cancel=None) -> Server | None:
     """Stop any server Phosphor runs, start this one, wait until it answers.
     Returns the Server, or None (with the reason said) when it could not start."""
     global current
@@ -558,14 +560,15 @@ def start(cmd: list[str], port: int, say=None, timeout: float = 900.0,
         return None
     with _current_lock:
         current = srv
-    if not srv.wait_ready(timeout, say=say):
+    if not srv.wait_ready(timeout, say=say, cancel=cancel):
+        cancelled = cancel is not None and cancel.is_set()
         why = srv.last_error()
         srv.stop()
         with _current_lock:
             if current is srv:
                 current = None
         if say:
-            say(f"llama-server did not come up: {why}")
+            say("Load cancelled." if cancelled else f"llama-server did not come up: {why}")
         return None
     return srv
 

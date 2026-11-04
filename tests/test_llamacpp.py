@@ -303,3 +303,32 @@ def test_last_error_prefers_the_real_cause_over_the_generic_exit_line():
         "0.00.7 E llama_model_load: error loading model: unknown model architecture: 'foo'",
         "0.00.7 E srv  server_run_i: exiting due to model loading error"]
     assert "unknown model architecture" in srv.last_error()
+
+
+def test_a_slow_load_can_be_cancelled(fake_server, monkeypatch):
+    import threading
+    import time
+
+    from phosphor import hardware, models
+    monkeypatch.setenv("FAKE_LLAMA_SLOW", "30")
+    prof = models.Profile(name="slow", url="http://127.0.0.1:18557", model="slow",
+                          kind="llamacpp", source="folder", path=str(fake_server))
+    cfg = {"llamacpp": {"command": fake_server, "port": 18557}}
+    cancel, said = threading.Event(), []
+    threading.Timer(1.0, cancel.set).start()
+    t0 = time.monotonic()
+    got = models.prepare(prof, said.append, cfg=cfg, hw=hardware.Hardware(physical_cores=2),
+                         load_timeout=60, cancel=cancel)
+    assert got is None and time.monotonic() - t0 < 10
+    assert "Load cancelled." in said
+    assert llamacpp.current is None or not llamacpp.current.running
+
+
+def test_run_stops_a_command_when_cancelled():
+    import threading
+    import time
+    cancel = threading.Event()
+    threading.Timer(0.5, cancel.set).start()
+    t0 = time.monotonic()
+    rc, out = models._run(["sleep", "30"], 60, cancel)
+    assert rc != 0 and out == "cancelled" and time.monotonic() - t0 < 5

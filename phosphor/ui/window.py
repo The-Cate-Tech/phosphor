@@ -156,6 +156,7 @@ class MainWindow(QMainWindow):
         self._scan_waiters: list = []
         self._ch1_strata = False  # is CH1 running Strata (not a shell)?
         self._ch1_shell = False  # is CH1 a shell you opened?
+        self._load_cancel = None  # set while a model is loading: the MODEL button cancels it
         self._ch1_engine = False  # is CH1 showing llama-server's log?
         self._strata_model_path = ""
         self._live: dict = {}  # the latest hardware sample
@@ -344,7 +345,7 @@ class MainWindow(QMainWindow):
         self.model_btn.setToolTip("Choose a model: your Phosphor folder first (GET STARTER, "
                                   "IMPORT from LM Studio or Alpaca), then LM Studio and "
                                   "Strata when you have them.")
-        self.model_btn.clicked.connect(self._pick_model)
+        self.model_btn.clicked.connect(self._model_clicked)
         grid.addWidget(self.model_btn, 3, 0, 1, 3)
         col.addLayout(grid)
 
@@ -571,6 +572,14 @@ class MainWindow(QMainWindow):
         else:
             self._pending_note = f"Model: {p.name} (press MODEL and pick it to start it)."
 
+    def _model_clicked(self) -> None:
+        if self._load_cancel is not None:  # a load is running: this button is CANCEL LOAD
+            self._load_cancel.set()
+            self.model_btn.setEnabled(False)
+            self.model_btn.setText("… cancelling")
+            return
+        self._pick_model()
+
     def _pick_model(self) -> None:
         dlg = ModelPicker(self.cfg, self.engine.profile or models.builtin_profile(self.cfg),
                           self, hw=self.hw, known=self._lm_models,
@@ -613,8 +622,12 @@ class MainWindow(QMainWindow):
         lm = self.cfg["lmstudio"]
         if profile.is_lmstudio and not profile.api_key:
             profile.api_key = lm.get("api_key", "")
-        self.model_btn.setEnabled(False)
-        self._note(f"Switching to {profile.name}...", theme.DIM)
+        cancel = threading.Event()
+        self._load_cancel = cancel
+        self.model_btn.setText("✕ CANCEL LOAD")
+        self.model_btn.setToolTip("Stop loading this model and stay on what you had "
+                                  "(also Ctrl+C or HUSH)")
+        self._note(f"Switching to {profile.name}...  (CANCEL LOAD stops it)", theme.DIM)
         say = self.bridge.info.emit
         strata = self.cfg["strata"]
 
@@ -647,7 +660,8 @@ class MainWindow(QMainWindow):
                     model_id = models.prepare(
                         profile, say,
                         unload_others=free_memory and bool(lm.get("unload_others", True)),
-                        cfg=self.cfg, hw=self.hw, on_line=self.bridge.engine_line.emit)
+                        cfg=self.cfg, hw=self.hw, on_line=self.bridge.engine_line.emit,
+                        cancel=cancel)
             except Exception as exc:  # a failed switch must leave the old model working
                 self.bridge.error.emit(f"could not switch model: {exc}")
                 model_id = None
@@ -655,7 +669,17 @@ class MainWindow(QMainWindow):
         threading.Thread(target=run, daemon=True).start()
 
     def _on_model_ready(self, profile, model_id) -> None:
+        was_cancelled = self._load_cancel is not None and self._load_cancel.is_set()
+        self._load_cancel = None
         self.model_btn.setEnabled(True)
+        self.model_btn.setToolTip("Choose a model: your Phosphor folder first (GET STARTER, "
+                                  "IMPORT) and other engines on their tabs")
+        self._show_model()
+        if model_id is None and was_cancelled:
+            self._note(f"Load cancelled. Staying on "
+                       f"{(self.engine.profile.name if self.engine.profile else 'Strata')}.",
+                       theme.AMBER)
+            return
         if model_id is None:
             self._note(f"{profile.name} is not available; staying on "
                        f"{(self.engine.profile.name if self.engine.profile else 'Strata')}.",
@@ -687,6 +711,8 @@ class MainWindow(QMainWindow):
     def cancel_all(self) -> None:
         """Ctrl+C and HUSH: stop the answer, and a /compare if one is running."""
         self.engine.cancel()
+        if self._load_cancel is not None:
+            self._load_cancel.set()
         if self._comparing and self._compare_cancel is not None:
             self._compare_cancel.set()
 

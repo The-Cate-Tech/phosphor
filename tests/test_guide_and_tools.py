@@ -240,3 +240,16 @@ def test_closing_hides_at_once_and_cleans_up_on_another_thread(app, win, monkeyp
     assert stopped["thread"] is not threading.main_thread()  # the slow part is not on the GUI thread
     QApplication.setQuitOnLastWindowClosed(True)
     win._closing = False
+
+
+def test_model_button_cancels_a_load_and_keeps_the_old_model(app, win, monkeypatch):
+    monkeypatch.setenv("FAKE_LLAMA_SLOW", "30")
+    before = win.engine.profile
+    prof = folder_model(app, win)
+    prof.want_context = 256  # a different command line, so it really restarts (slowly)
+    win.switch_model(prof)
+    assert pump(app, lambda: win.model_btn.text() == "✕ CANCEL LOAD", 5)
+    win.model_btn.click()
+    assert pump(app, lambda: "Load cancelled" in win.log.toPlainText(), 20)
+    assert win._load_cancel is None and "CANCEL" not in win.model_btn.text()
+    assert win.model_btn.isEnabled() and win.engine.profile is before

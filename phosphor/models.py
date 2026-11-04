@@ -19,7 +19,9 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -725,14 +727,30 @@ def lms_bin() -> str | None:
     return None
 
 
-def _run(args: list[str], timeout: float) -> tuple[int, str]:
-    """Run a command that must never wait for keyboard input."""
+def _run(args: list[str], timeout: float, cancel=None) -> tuple[int, str]:
+    """Run a command that must never wait for keyboard input. If `cancel` (a
+    threading.Event) is set while it runs, the command is stopped."""
     try:
-        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError) as exc:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+    except OSError as exc:
         return 1, str(exc)
-    return r.returncode, (r.stdout or "") + (r.stderr or "")
+    out: list[str] = []
+    reader = threading.Thread(target=lambda: out.append(proc.stdout.read()), daemon=True)
+    reader.start()
+    end = time.monotonic() + timeout
+    while proc.poll() is None:
+        if (cancel is not None and cancel.is_set()) or time.monotonic() > end:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            proc.wait()
+            reader.join(2)
+            return 1, "cancelled" if (cancel is not None and cancel.is_set()) else "timed out"
+        time.sleep(0.1)
+    reader.join(5)
+    return proc.returncode, "".join(out)
 
 
 def _json_list(text: str) -> list[dict]:
@@ -837,7 +855,7 @@ def unload_all(url: str, say: Callable[[str], None], api_key: str = "",
 
 def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = True,
             wait_s: float = 40.0, load_timeout: float = 900.0, cfg: dict | None = None,
-            hw=None, on_line=None) -> str | None:
+            hw=None, on_line=None, cancel=None) -> str | None:
     """Make sure the profile's server is up and its model loaded: LM Studio's server
     for its library, Phosphor's own llama-server for a folder model.
 
@@ -845,7 +863,7 @@ def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = 
     """
     if profile.is_folder:
         return prepare_folder(profile, say, cfg=cfg, hw=hw, load_timeout=load_timeout,
-                              on_line=on_line)
+                              on_line=on_line, cancel=cancel)
     lmstudio = profile.is_lmstudio
     key = profile.api_key
     ids = server_ids(profile.url, api_key=key)
@@ -853,9 +871,11 @@ def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = 
     if ids is None:
         if lms:
             say("Starting LM Studio's server...")
-            _run([lms, "server", "start"], 60)
+            _run([lms, "server", "start"], 60, cancel)
             end = time.monotonic() + wait_s
             while ids is None and time.monotonic() < end:
+                if cancel is not None and cancel.is_set():
+                    return None
                 time.sleep(1.0)
                 ids = server_ids(profile.url, api_key=key)
         if ids is None:
@@ -879,9 +899,13 @@ def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = 
         say(f"Loading {entry['display_name']} into memory (the first load can take a "
             "minute)...")
         try:
-            done = _http_json(profile.url.rstrip("/") + "/api/v1/models/load",
-                              {"model": entry["key"], "echo_load_config": True},
-                              timeout=load_timeout, api_key=key)
+            done = _cancellable(lambda: _http_json(
+                profile.url.rstrip("/") + "/api/v1/models/load",
+                {"model": entry["key"], "echo_load_config": True},
+                timeout=load_timeout, api_key=key), cancel)
+            if cancel is not None and cancel.is_set():
+                say("LM Studio may still finish loading it in the background.")
+                return None
             if isinstance(done, dict):
                 secs = done.get("load_time_seconds")
                 conf = done.get("load_config") if isinstance(done.get("load_config"),
@@ -896,12 +920,14 @@ def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = 
                 say(f"LM Studio could not load it ({exc}).")
                 return None
     if lms and profile.key:
-        rc, out = _run([lms, "ps", "--json"], 20)
+        rc, out = _run([lms, "ps", "--json"], 20, cancel)
         listed = _json_list(out) if rc == 0 else []
         loaded = {str(_first(d, "modelKey", "identifier", "key", default="")) for d in listed}
         if profile.key not in loaded:
             say(f"Loading {profile.name} with lms (the first load can take a minute)...")
-            rc, out = _run([lms, "load", profile.key], load_timeout)
+            rc, out = _run([lms, "load", profile.key], load_timeout, cancel)
+            if cancel is not None and cancel.is_set():
+                return None
             if rc != 0:
                 say("lms could not load it: " + (out.strip().splitlines() or ["unknown error"])[-1]
                     + ". Continuing; LM Studio may load it on the first request.")
@@ -912,8 +938,22 @@ def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = 
     return resolve_model_id(profile, ids)
 
 
+def _cancellable(fn, cancel):
+    """Run fn() on a side thread and return its result, or None as soon as `cancel` is
+    set (a call that can't be interrupted is simply left to finish unheard)."""
+    if cancel is None:
+        return fn()
+    box: list = []
+    t = threading.Thread(target=lambda: box.append(fn()), daemon=True)
+    t.start()
+    while t.is_alive() and not cancel.is_set():
+        t.join(0.2)
+    return box[0] if box else None
+
+
 def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | None = None,
-                   hw=None, load_timeout: float = 900.0, on_line=None) -> str | None:
+                   hw=None, load_timeout: float = 900.0, on_line=None,
+                   cancel=None) -> str | None:
     """Run the profile's .gguf with Phosphor's llama-server (or keep the one already
     running it with the same settings). Returns the model id, or None."""
     from . import llamacpp
@@ -959,7 +999,8 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
     say(f"Starting llama-server on {Path(profile.path).name}"
         + (f" ({device})" if device and device != "auto" else "")
         + "... (the first load reads the whole file; that can take a minute)")
-    srv = llamacpp.start(cmd, port, say=say, timeout=load_timeout, on_line=on_line)
+    srv = llamacpp.start(cmd, port, say=say, timeout=load_timeout, on_line=on_line,
+                         cancel=cancel)
     if srv is None:
         return None
     rep = srv.report
