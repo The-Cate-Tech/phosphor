@@ -108,3 +108,15 @@ def test_the_engines_report_beats_a_guessed_backend():
     rep = LoadReport(model_buffers_mb={"CUDA0": 3000.0}, ready=True)
     fs = doctor.diagnose({"engine": "llamacpp", "hw": LAPTOP, "backend": "cpu", "report": rep})
     assert "The graphics card isn't being used" not in titles(fs)
+
+
+def test_a_model_on_the_card_with_only_the_word_table_in_ram_gets_a_good_report():
+    pl = levels(1.8, 0.2, 1.8, 0.0)  # nothing read from RAM per word
+    pl.layers_on_cpu = 0
+    fs = doctor.diagnose({"engine": "llamacpp", "hw": LAPTOP, "placement": pl,
+                          "size_gb": 2.1, "quant": "Q6_K", "backend": "cuda",
+                          "bench": {"tok_s": 93.7, "pcie_now": "Gen4 x8", "pcie_max": "Gen4 x8"}})
+    t = titles(fs)
+    assert "All the layers run on the card" in t
+    assert all(f.level == "ok" for f in fs)
+    assert not any("spills" in x for x in t)

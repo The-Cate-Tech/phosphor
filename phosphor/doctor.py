@@ -165,6 +165,12 @@ def diagnose(d: dict) -> list[Finding]:
     elif pl is not None and gpu_levels and not ram:
         out.append(Finding("ok", "Everything is in graphics memory",
                            "The whole model sits on the card: the fastest way to run it."))
+    elif pl is not None and gpu_levels and ram and not ram.bytes_per_token:
+        out.append(Finding(
+            "ok", "All the layers run on the card",
+            f"Only {ram.bytes_total / 1e9:.1f} GB (the word-lookup table) stays in system "
+            "RAM, and reading it costs no speed: it is touched once per word, not once "
+            "per layer."))
 
     # ---- the engine build and the device
     backend = d.get("backend") or ""
@@ -269,6 +275,13 @@ def diagnose(d: dict) -> list[Finding]:
             f"(about {ceiling:.0f})",
             "Everything is on the card, so something else is in the way: heat, power, "
             "another program, or a very long conversation.", "/forget, then /bench again."))
+    if gen and ceiling and gen >= 0.35 * ceiling:
+        out.append(Finding(
+            "ok", f"{gen:.0f} tok/s is {100 * gen / ceiling:.0f}% of what the memory allows "
+            f"(about {ceiling:.0f})",
+            "Every word needs the whole model read once, so memory speed sets the ceiling. "
+            "Small models land well below it because each word also carries a fixed cost "
+            "of launching the work; bigger models get closer."))
     if not out:
         out.append(Finding("ok", "Nothing stands out",
                            "Run /bench full for the link, power and temperature too."))
