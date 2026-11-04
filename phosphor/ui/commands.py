@@ -592,7 +592,7 @@ class Commands:
             text = format_trace(t, __version__)
             label = "the raw exchange (paste it into a bug report or a chat)"
         elif what == "log":
-            srv = llamacpp.current
+            srv = llamacpp.current or llamacpp.last_failed
             text = srv.log_text() if srv is not None else ""
             if text:
                 text = "$ " + llamacpp.shell_line(srv.cmd) + "\n" + text

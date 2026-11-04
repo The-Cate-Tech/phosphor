@@ -332,3 +332,17 @@ def test_run_stops_a_command_when_cancelled():
     t0 = time.monotonic()
     rc, out = models._run(["sleep", "30"], 60, cancel)
     assert rc != 0 and out == "cancelled" and time.monotonic() - t0 < 5
+
+
+def test_a_server_that_falls_over_silently_is_explained_and_its_log_kept(tmp_path):
+    exe = tmp_path / "llama-server"
+    exe.write_text("#!/bin/sh\necho '0.00.2 I common_params_fit_impl: getting device memory'\n"
+                   "kill -SEGV $$\n")
+    exe.chmod(0o755)
+    said = []
+    got = llamacpp.start([str(exe), "-m", "x.gguf"], 18560, say=said.append, timeout=20)
+    assert got is None
+    msg = next(m for m in said if "did not come up" in m)
+    assert "killed by signal 11" in msg and "/copy log" in msg
+    assert llamacpp.last_failed is not None
+    assert "getting device memory" in llamacpp.last_failed.log_text()

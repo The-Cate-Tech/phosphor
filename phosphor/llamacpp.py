@@ -508,6 +508,14 @@ class Server:
             if self.report.errors:
                 return self.report.errors[-1]
             tail = [ln for ln in self.lines[-8:] if ln.strip()]
+        code = self.proc.poll() if self.proc is not None else self.exit_code
+        if code is not None and code != 0 and not self.report.ready:
+            how = (f"was killed by signal {-code}" if code < 0 else f"exited with code {code}")
+            last = tail[-1].strip()[:90] if tail else "nothing"
+            # no error line at all means it fell over rather than failed: say so, and where
+            return (f"llama-server {how} without saying why (its last line: {last}). "
+                    "That usually means this llama.cpp build can't run this model; "
+                    "/copy log copies the full log")
         return tail[-1] if tail else f"llama-server exited with code {self.exit_code}"
 
     def stop(self, timeout: float = 10.0) -> None:
@@ -530,6 +538,7 @@ class Server:
 
 
 current: Server | None = None
+last_failed: Server | None = None  # the last server that did not come up, for /copy log
 _current_lock = threading.Lock()
 
 
@@ -563,6 +572,8 @@ def start(cmd: list[str], port: int, say=None, timeout: float = 900.0,
     if not srv.wait_ready(timeout, say=say, cancel=cancel):
         cancelled = cancel is not None and cancel.is_set()
         why = srv.last_error()
+        global last_failed
+        last_failed = srv  # so /copy log still works after the server is gone
         srv.stop()
         with _current_lock:
             if current is srv:
