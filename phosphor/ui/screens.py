@@ -26,6 +26,12 @@ R = "\x1b[38;2;255;110;95m"  # bad
 C = "\x1b[38;2;127;216;255m"  # cyan: devices
 
 
+def _mem_gb(mb) -> str:
+    """Memory size in GB: a decimal under 10 GB, so 512 MB reads 0.5 and not 0."""
+    gb = (mb or 0) / 1024
+    return f"{gb:.0f}" if gb >= 10 or abs(gb - round(gb)) < 0.05 else f"{gb:.1f}"
+
+
 def _bar(frac: float | None, width: int) -> str:
     if frac is None:
         return "·" * width
@@ -83,11 +89,15 @@ def render_stats(d: dict, cols: int, rows: int) -> str:
         out.append(f"  {K}RAM {RESET}{V}{hw.ram_gb:.0f} GB{RESET}"
                    + (f"   {K}OS {RESET}{V}{hw.distro}{RESET}" if hw.distro else ""))
         for g in hw.gpus:
-            kind = f" {D}(integrated){RESET}" if g.integrated else ""
-            pcie = f"   {K}PCIe {RESET}{g.pcie}" if g.pcie else f"   {D}PCIe unknown{RESET}"
             drv = f"   {D}driver {g.driver}{RESET}" if g.driver else ""
-            out.append(f"  {K}GPU{g.index} {RESET}{C}{g.short}{RESET} {g.vram_mb / 1024:.0f} GB"
-                       f"{kind}{pcie}{drv}")
+            if g.integrated:  # shares system RAM; its "PCIe" is an internal link, not a slot
+                share = (f", up to {_mem_gb(g.gtt_mb)} GB of system RAM" if g.gtt_mb else "")
+                out.append(f"  {K}GPU{g.index} {RESET}{C}{g.short}{RESET} {D}integrated: "
+                           f"{_mem_gb(g.vram_mb)} GB reserved{share}{RESET}{drv}")
+                continue
+            pcie = f"   {K}PCIe {RESET}{g.pcie}" if g.pcie else f"   {D}PCIe unknown{RESET}"
+            out.append(f"  {K}GPU{g.index} {RESET}{C}{g.short}{RESET} {_mem_gb(g.vram_mb)} GB"
+                       f"{pcie}{drv}")
         if not hw.gpus:
             out.append(f"  {D}no GPU found: everything runs on the CPU{RESET}")
     live = d.get("live") or {}
@@ -105,12 +115,12 @@ def render_stats(d: dict, cols: int, rows: int) -> str:
         for g in live.get("gpus") or []:
             bits = [f"{K}GPU{g.index} {RESET}{_bar((g.util or 0) / 100, 10)} {_num(g.util, 0, '%')}"]
             bits.append(f"{K}VRAM {RESET}{_bar(g.used_mb / max(1, g.vram_mb), 10)} "
-                        f"{g.used_mb / 1024:.1f}/{g.vram_mb / 1024:.0f} GB")
+                        f"{g.used_mb / 1024:.1f}/{_mem_gb(g.vram_mb)} GB")
             if g.temp is not None:
                 bits.append(f"{g.temp:.0f}°C")
             if g.power is not None:
                 bits.append(f"{g.power:.0f} W" + (f"/{g.power_limit:.0f}" if g.power_limit else ""))
-            if g.pcie_gen:
+            if g.pcie_gen and not g.integrated:
                 bits.append(f"{K}link {RESET}Gen{g.pcie_gen} x{g.pcie_width}")
             out.append("  " + "   ".join(bits))
     m = d.get("model") or {}

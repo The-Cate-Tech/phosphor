@@ -171,3 +171,13 @@ and OS.
 **Still to decide**: the GitHub repository under the cate-tech account (after the
 project is complete, on Dennis's word), and the license. Piper is GPL-3.0, so a
 redistributed Phosphor bundling it would be GPL-3.0 too.
+
+## 0.6.1: integrated graphics shown honestly
+
+Found on the first real run (the A15 Thin, Rocky 10.2). The 680M's 512 MB reserved
+memory was rounded to "0 GB" and drew a full bar; it also showed a PCIe link, which for an
+integrated GPU is an internal link and not a slot. Now sizes under 10 GB show one decimal,
+an integrated GPU shows "reserved memory plus the system RAM it may borrow" and no PCIe
+line, and `--check` says whether the installed llama.cpp build can actually use a GPU
+(a CUDA build does not see a Vulkan-only iGPU) instead of claiming it runs on it.
+

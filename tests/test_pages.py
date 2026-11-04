@@ -294,3 +294,17 @@ def test_pages_wrap_at_words_and_ignore_colour_codes():
     assert screens.wrap_ansi("short", 40) == ["short"]
     long_word = screens.wrap_ansi("x" * 100, 40)
     assert all(len(p) <= 40 for p in long_word) and "".join(p.strip() for p in long_word) == "x" * 100
+
+
+def test_integrated_gpu_shows_reserved_memory_and_no_pcie(app, win):
+    from phosphor import hardware
+    from phosphor.ui import screens
+    igpu = hardware.GPU(index=1, name="AMD Radeon 680M", vram_mb=512, used_mb=512, vendor="amd",
+                        integrated=True, gtt_mb=15000, pcie_gen=4, pcie_width=16,
+                        pcie_gen_max=4, pcie_width_max=16)
+    assert screens._mem_gb(512) == "0.5" and screens._mem_gb(8188) == "8" and screens._mem_gb(16376) == "16"
+    win.hw.gpus = [igpu]
+    win.term.show_channel("stats")
+    text = page(win, "stats")
+    assert "0.5 GB reserved" in text and "of system RAM" in text
+    assert "PCIe" not in text.split("LIVE")[0].split("GPU1")[-1]

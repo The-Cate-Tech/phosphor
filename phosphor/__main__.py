@@ -85,6 +85,7 @@ def check(cfg: dict) -> int:
 
     from . import llamacpp
     exe = llamacpp.server_binary(cfg)
+    devs = []
     if exe:
         devs = llamacpp.list_devices(exe)
         line(True, "llama-server", f"{exe} ({llamacpp.backend_of(exe)} build)")
@@ -118,8 +119,17 @@ def check(cfg: dict) -> int:
                  f"driver {g.driver}{pcie}"
                  + ("" if major >= 580 else " (Strata wants 580+ for CUDA 13)"))
         elif g.vendor == "amd":
-            line(True, f"gpu {g.index}", f"{g.short} (AMD{', integrated' if g.integrated else ''}),"
-                 f" {g.vram_mb / 1024:.1f} GB{pcie}: llama.cpp's Vulkan build runs on it")
+            if g.integrated:
+                size = f"{g.vram_mb / 1024:.1f} GB reserved"
+                size += f", up to {g.gtt_mb / 1024:.0f} GB of system RAM" if g.gtt_mb else ""
+                where = f"AMD, integrated, {size}"
+            else:
+                where = f"AMD, {g.vram_mb / 1024:.1f} GB{pcie}"
+            seen = exe and any("vulkan" in d.id.lower() for d in devs)
+            usable = ("llama.cpp sees it through Vulkan" if seen else
+                      "not used by this llama.cpp build; ./install.sh --llama=vulkan adds it"
+                      if exe else "usable once llama-server is installed")
+            line(True if seen else None, f"gpu {g.index}", f"{g.short} ({where}): {usable}")
         else:
             line(None, f"gpu {g.index}", f"{g.short} (Intel): experimental; small models may "
                  "run through Vulkan, see docs/HARDWARE.md")
