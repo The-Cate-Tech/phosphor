@@ -931,10 +931,20 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
         extra = extra.split()
     device = llamacpp.resolve_device(profile.device or "auto", exe,
                                      getattr(hw, "gpus", []) or [], say)
+    # Without a choice, llama.cpp's own default is the model's full window (131,072 for
+    # many), which --fit then stretches to fill the card: a 2B model holding 5 GB of
+    # context nobody uses. A chat needs far less, so the default is 32k (or the model's
+    # own limit if smaller); /context or [llamacpp] default_context change it.
+    ctx = int(profile.want_context or 0)
+    if not ctx:
+        cap = int(lc.get("default_context") or 32768)
+        ctx = min(cap, int(profile.max_context or cap)) if cap > 0 else 0
+    extra = list(extra)
+    if "-np" not in extra and "--parallel" not in extra:
+        extra += ["-np", "1"]  # one person is talking: one slot, not four
     cmd = llamacpp.build_command(exe, profile.path, port=port, alias=alias,
-                                 device=device,
-                                 context=int(profile.want_context or 0), threads=threads,
-                                 cpu_moe=int(profile.cpu_moe or 0), extra=list(extra))
+                                 device=device, context=ctx, threads=threads,
+                                 cpu_moe=int(profile.cpu_moe or 0), extra=extra)
     profile.url = f"http://127.0.0.1:{port}"
     cur = llamacpp.current
     if cur is not None and cur.running and cur.cmd == cmd and cur.health():

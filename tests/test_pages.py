@@ -165,7 +165,7 @@ def test_folder_model_runs_on_phosphors_engine(app, win):
     assert srv.cmd[srv.cmd.index("--device") + 1] == "CUDA1"  # GPU 1 matched by name
     assert srv.cmd[srv.cmd.index("--n-cpu-moe") + 1] == "2"
     assert win.engine_name() == "llamacpp" and win.device_label() == "CUDA1"
-    assert win.context_limit() == 4096
+    assert win.context_limit() == 512
     # CH1 showed the engine's log while it loaded
     win.term.show_channel("strata")
     assert "model buffer size" in win.term.screen_text()

@@ -112,6 +112,7 @@ port = 8083                # localhost only
 threads = 0                # 0 = one per physical core
 extra_args = []            # anything else for llama-server, e.g. ["--flash-attn", "on"]
 autostart = true           # load the last folder model as soon as Phosphor opens
+default_context = 32768     # chat memory size when you have not chosen one; 0 = the full window (uses much more graphics memory)
 # Which card, how much context and how many experts stay in system RAM are set per
 # model in the MODEL window (or /gpu, /context, /moe on CH2).
 

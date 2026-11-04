@@ -193,7 +193,7 @@ def test_prepare_folder_starts_the_server_and_reads_placement(fake_server, tmp_p
     assert rep.devices() == ["CUDA0", "CUDA1"] and rep.gpu_mb == pytest.approx(3800)
     assert rep.cpu_mb == pytest.approx(1000 + 4 * 90)
     assert rep.n_expert == 128 and rep.layers_total == 49
-    assert prof.context == 4096 and prof.url == "http://127.0.0.1:18555"
+    assert prof.context == 512 and prof.url == "http://127.0.0.1:18555"
     assert any("Starting llama-server" in s for s in said)
     assert any(s.startswith("Loaded in") and "system RAM" in s for s in said)
     # the same settings again: the running server is kept
@@ -274,3 +274,19 @@ def test_config_defaults_have_the_new_sections():
     assert cfg["models"]["folders"] == ["~/Phosphor/models"]
     assert cfg["llamacpp"]["port"] == 8083 and cfg["llamacpp"]["command"] == "auto"
     assert cfg["ui"]["experts_screen"] is True
+
+
+def test_default_context_is_capped_and_one_slot(fake_server):
+    from phosphor import hardware, models
+    prof = models.Profile(name="big", url="http://127.0.0.1:18556", model="big", kind="llamacpp",
+                          source="folder", path=str(fake_server), max_context=131072)
+    cfg = {"llamacpp": {"command": fake_server, "port": 18556}}
+    cmd = None
+    try:
+        models.prepare(prof, lambda *_: None, cfg=cfg, hw=hardware.Hardware(physical_cores=2),
+                       load_timeout=30)
+        cmd = llamacpp.current.cmd
+    finally:
+        llamacpp.stop_current()
+    assert cmd[cmd.index("-c") + 1] == "32768"
+    assert cmd[cmd.index("-np") + 1] == "1"

@@ -96,6 +96,7 @@ DEFAULTS: dict = {
         "threads": 0,  # 0 = one per physical core
         "extra_args": [],  # anything else for llama-server, e.g. ["--flash-attn", "on"]
         "autostart": True,  # load the last folder model when Phosphor opens
+        "default_context": 32768,  # context when you have not chosen one (0 = the model's full window)
     },
     "ui": {
         "phosphor": "color",  # color | green | amber
