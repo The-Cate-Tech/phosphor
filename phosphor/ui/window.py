@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, gguf_info, hardware, learn, llamacpp, models, placement, testlog
+from .. import __version__, firstrun, gguf_info, hardware, learn, llamacpp, models, placement, \
+    testlog
 from .. import bench as benchmark
 from ..config import DATA_DIR, strata_command
 from ..engine import Callbacks, VoiceEngine
@@ -57,14 +58,60 @@ class Bridge(QObject):
     call = Signal(object)  # run this callable on the GUI thread
 
 
-def _system_info(cfg: dict, hw: hardware.Hardware) -> dict:
+def _system_info(cfg: dict, hw: hardware.Hardware, profile=None, strata: bool = True) -> dict:
     isa = "AVX-512" if hw.avx512 else ("AVX2" if hw.avx2 else "no AVX2!")
     gpu = " + ".join(f"{g.short} {g.mem_text.replace(' ', '')}" for g in hw.gpus) or "no GPU found"
-    return {"version": __version__, "ram": f"{hw.ram_gb * 1024:.0f} MB",
+    info = {"version": __version__, "ram": f"{hw.ram_gb * 1024:.0f} MB",
             "cpu": f"{hw.cpu_short} {hw.physical_cores}c/{hw.threads}t {isa}", "gpu": gpu,
             "stt": f"{cfg['stt']['model']} ({cfg['stt']['device']})",
             "tts": cfg["tts"]["backend"], "url": cfg["strata"]["url"],
             "tools": "web, wikipedia, vatican" if cfg["tools"]["enabled"] else "off"}
+    if profile is None and strata:
+        from .. import models as _m
+        profile = _m.builtin_profile(cfg)
+    info.update(boot_engine_lines(cfg, profile))
+    return info
+
+
+def boot_engine_lines(cfg: dict, profile) -> dict:
+    """The boot screen's engine, model and what to do next, for whatever runs the model."""
+    B, R = "\x1b[1m", "\x1b[0m"
+    exe = llamacpp.server_binary(cfg)
+    own = f"phosphor / llama.cpp ({llamacpp.backend_of(exe)} build)" if exe else \
+        "phosphor / llama.cpp (not installed: run install.sh)"
+    if profile is None:
+        return {"engine": own, "model": "none yet",
+                "hint1": f"No model yet. On CH2 type {B}/start{R}: it gets you one in a "
+                         "few minutes,",
+                "hint2": f"or press {B}[MODEL]{R}: GET STARTER, IMPORT, or drop a .gguf "
+                         "into ~/Phosphor/models."}
+    name = profile.name if len(profile.name) <= 44 else "…" + profile.name[-43:]
+    if profile.is_folder:
+        auto = bool(cfg.get("llamacpp", {}).get("autostart", True))
+        return {"engine": own, "model": name,
+                "hint1": "Loading it now (CH1 shows the engine's log)." if auto else
+                         f"Press {B}[MODEL]{R} and pick it to load it.",
+                "hint2": f"Then type on CH2, or hold {B}[F9]{R} and talk."}
+    if profile.source == "builtin" or profile.kind == "strata":
+        return {"engine": f"strata @ {cfg['strata']['url']}", "model": "Strata's own",
+                "hint1": f"Press {B}[LAUNCH STRATA]{R} to bring the model online,",
+                "hint2": f"or {B}[SHELL]{R} for a command line."}
+    who = "LM Studio" if profile.is_lmstudio else "server"
+    return {"engine": f"{who} @ {profile.url}", "model": name,
+            "hint1": f"Press {B}[MODEL]{R} and pick it to load it in {who},",
+            "hint2": f"or {B}[MODEL] → ⇄ IMPORT{R} it so Phosphor runs it by itself."}
+
+
+WHATS_NEW = """## NEW IN PHOSPHOR 0.7
+  MODEL         your Phosphor folder comes first, with tabs for LM Studio
+                and Strata; an empty folder shows how to fill it
+  /import       bring your LM Studio and Alpaca models over (undoable)
+  /start        a guided first run, seven small steps
+  /doctor       why a model runs as fast as it does, and what would help
+  /compare 1 2  the same question to two models, side by side
+  /card         a picture of your last benchmark, for posting
+  /engines      which engines MODEL shows (phosphor is always on)
+Folder models now load by themselves when Phosphor opens."""
 
 
 def _k(n: int) -> str:
@@ -113,6 +160,12 @@ class MainWindow(QMainWindow):
         self._infos: dict = {}  # model file -> ModelInfo (headers read once)
         self._reading: set = set()
         self.experts_enabled = bool(cfg["ui"].get("experts_screen", True))
+        self.no_model = False  # a fresh install with nothing to run yet
+        self.guide = firstrun.Guide(DATA_DIR / "firstrun.json")
+        self._comparing = False
+        self._compare_cancel = None
+        self._turn_chars = {"thought": 0, "answer": 0}
+        self.last_card = None
         self.engine.monitor_factory = lambda: hardware.BenchMonitor(self.hw)
 
         self._build()
@@ -138,6 +191,11 @@ class MainWindow(QMainWindow):
         b.call.connect(lambda fn: fn())
         self.setAcceptDrops(True)
         self._pending_note = None
+        try:
+            if models.model_folders(cfg)[0] == llamacpp.DEFAULT_FOLDER:
+                llamacpp.ensure_default_folder()  # the folder and its README, always there
+        except Exception:
+            pass
         self._restore_model()
 
         for err in registry.errors:
@@ -151,7 +209,8 @@ class MainWindow(QMainWindow):
         QApplication.instance().installEventFilter(self)
 
         animate = bool(cfg["ui"].get("boot_animation", True))
-        self.term.boot(_system_info(cfg, self.hw), animate=animate)
+        self.term.boot(_system_info(cfg, self.hw, self.engine.profile if not self.no_model
+                                    else None, strata=not self.no_model), animate=animate)
         if self._pending_note:
             QTimer.singleShot(200, lambda: self._note(self._pending_note, theme.DIM))
         QTimer.singleShot(2000 if animate else 300, self._greet)
@@ -162,6 +221,10 @@ class MainWindow(QMainWindow):
             self.voice_btn.setChecked(True)
         if launch:
             QTimer.singleShot(1500 if animate else 100, self._launch)
+        elif getattr(self, "_autostart", None) is not None:
+            prof = self._autostart
+            QTimer.singleShot(2500 if animate else 300,
+                              lambda: self.switch_model(prof, free_memory=False))
 
     # ---------------------------------------------------------------- layout
     def _build(self) -> None:
@@ -181,7 +244,7 @@ class MainWindow(QMainWindow):
         self.term.process_started.connect(self._update_buttons)
         self.term.process_finished.connect(lambda _c: self._update_buttons())
         self.term.chat_submit.connect(self._send_text)
-        self.term.chat_interrupt.connect(lambda: self.engine.cancel())
+        self.term.chat_interrupt.connect(self.cancel_all)
         self.term.chat_complete.connect(self._complete)
         self.term.copied.connect(lambda n: self.statusBar().showMessage(
             f"Copied {n:,} characters to the clipboard.", 3000))
@@ -254,7 +317,7 @@ class MainWindow(QMainWindow):
         self.ptt_btn.pressed.connect(self.engine.ptt_press)
         self.ptt_btn.released.connect(self.engine.ptt_release)
         self.hush_btn = QPushButton("✕ HUSH", objectName="danger")
-        self.hush_btn.clicked.connect(self.engine.cancel)
+        self.hush_btn.clicked.connect(self.cancel_all)
         self.forget_btn = QPushButton("⟲ FORGET")
         self.forget_btn.clicked.connect(self._forget)
         self.effort_btn = QPushButton()
@@ -264,14 +327,19 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.launch_btn, 0, 0)
         grid.addWidget(self.shell_btn, 0, 1)
         grid.addWidget(self.stop_btn, 0, 2)
+        from . import picker
+        if not (picker.strata_installed() and "strata" in models.sources(self.cfg)):
+            self.launch_btn.hide()
+            self.stop_btn.hide()
         grid.addWidget(self.voice_btn, 1, 0)
         grid.addWidget(self.ptt_btn, 1, 1, 1, 2)
         grid.addWidget(self.hush_btn, 2, 0)
         grid.addWidget(self.effort_btn, 2, 1)
         grid.addWidget(self.forget_btn, 2, 2)
         self.model_btn = QPushButton()
-        self.model_btn.setToolTip("Choose another model: Strata, or anything in your "
-                                  "LM Studio library (uncensored ones included).")
+        self.model_btn.setToolTip("Choose a model: your Phosphor folder first (GET STARTER, "
+                                  "IMPORT from LM Studio or Alpaca), then LM Studio and "
+                                  "Strata when you have them.")
         self.model_btn.clicked.connect(self._pick_model)
         grid.addWidget(self.model_btn, 3, 0, 1, 3)
         col.addLayout(grid)
@@ -418,6 +486,13 @@ class MainWindow(QMainWindow):
             return
         if self.commands.handle(text):
             return
+        if getattr(self, "_comparing", False):
+            self._note("A /compare is running; Ctrl+C stops it.", theme.AMBER)
+            return
+        if self.no_model:
+            self._note("No model yet. /start walks you through getting one (two minutes), "
+                       "or press MODEL: GET STARTER or IMPORT.", theme.AMBER)
+            return
         if self._server_model is None:
             prof = self.engine.profile
             if prof is None or prof.source == "builtin":
@@ -447,19 +522,41 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- model picker
     def _show_model(self) -> None:
         prof = self.engine.profile
-        name = prof.name if prof is not None else "Strata"
+        name = prof.name if prof is not None else ("none yet" if self.no_model else "Strata")
         if len(name) > 34:
             name = name[:33] + "…"
         self.model_btn.setText(f"⌬ MODEL: {name}")
         self._show_effort()
 
     def _restore_model(self) -> None:
-        """Come back with the model you used last (nothing is started or loaded yet)."""
-        p = models.active_profile(self.cfg)
-        if p is not None:
-            if p.is_lmstudio and not p.api_key:
-                p.api_key = self.cfg["lmstudio"].get("api_key", "")
-            self._apply_profile(p, p.model)
+        """Come back with the model you used last; on a fresh install, the first model in
+        your folder. A folder model loads by itself ([llamacpp] autostart); LM Studio and
+        Strata wait for you, since they are other programs."""
+        self._autostart = None
+        try:
+            p = models.default_profile(self.cfg)
+        except Exception:
+            p = None
+        if p is None:
+            from . import picker
+            strata = picker.strata_installed() and "strata" in models.sources(self.cfg)
+            if not strata:
+                # nothing to run yet: Phosphor's own engine, waiting for a model
+                self.no_model = True
+                self._show_model()
+                self._pending_note = ("No model yet: /start walks you through getting one, "
+                                      "or press MODEL.")
+            return
+        if p.is_lmstudio and not p.api_key:
+            p.api_key = self.cfg["lmstudio"].get("api_key", "")
+        self._apply_profile(p, p.model)
+        if p.is_folder and bool(self.cfg.get("llamacpp", {}).get("autostart", True)):
+            self._autostart = p
+            self._pending_note = f"Model: {p.name} (Phosphor's own engine), loading..."
+        elif p.is_lmstudio:
+            self._pending_note = (f"Model: {p.name}, from LM Studio (press MODEL and pick it "
+                                  "to load it there, or ⇄ IMPORT it into your folder).")
+        else:
             self._pending_note = f"Model: {p.name} (press MODEL and pick it to start it)."
 
     def _pick_model(self) -> None:
@@ -494,6 +591,8 @@ class MainWindow(QMainWindow):
     def _on_models_found(self, found) -> None:
         self._lm_models = list(found)
         self._scanning = False
+        if any(p.is_folder for p in self._lm_models):
+            self.commands.guide_event("model_found")
         waiters, self._scan_waiters = self._scan_waiters, []
         for then in waiters:
             then()
@@ -553,6 +652,8 @@ class MainWindow(QMainWindow):
         self._apply_profile(profile, model_id)
         models.set_active(profile)
         self._last_turn = {}
+        if profile.is_folder:
+            QTimer.singleShot(0, lambda: self.commands.guide_event("folder_model_ready"))
         self._refresh_pages()
         web = "web search on" if profile.tools else "web search off"
         self._note(f"Now talking to {profile.name} (personality {profile.resolved_persona()}, "
@@ -561,6 +662,7 @@ class MainWindow(QMainWindow):
         self._poll_server()
 
     def _apply_profile(self, profile, model_id) -> None:
+        self.no_model = False
         self.engine.apply_profile(profile, model_id)
         self.client = self.engine.client
         self.web_chk.blockSignals(True)
@@ -569,6 +671,12 @@ class MainWindow(QMainWindow):
         self._stats["ctx_tokens"] = 0
         self._show_ctx()
         self._show_model()
+
+    def cancel_all(self) -> None:
+        """Ctrl+C and HUSH: stop the answer, and a /compare if one is running."""
+        self.engine.cancel()
+        if self._comparing and self._compare_cancel is not None:
+            self._compare_cancel.set()
 
     def _forget(self) -> None:
         self.engine.clear_history()
@@ -587,8 +695,10 @@ class MainWindow(QMainWindow):
         return self._server_model is not None
 
     def engine_name(self) -> str:
-        """strata | llamacpp | lmstudio | openai: who is serving the model."""
+        """strata | llamacpp | lmstudio | openai | none: who is serving the model."""
         prof = self.engine.profile
+        if prof is None and self.no_model:
+            return "none"
         if prof is None or prof.source == "builtin" or prof.kind == "strata":
             return "strata"
         if prof.is_folder:
@@ -679,19 +789,35 @@ class MainWindow(QMainWindow):
         self.term.set_chat_buffer(line)
 
     def _greet(self) -> None:
-        """First run: the tour on CH2. Every run: a small tip."""
+        """First run: the guided start on CH2. After an upgrade: what is new, once.
+        Every other run: a small tip, and a nudge while the guide has steps left."""
         marker = DATA_DIR / "welcomed"
-        if not marker.exists():
+        try:
+            seen = marker.read_text().strip()
+        except OSError:
+            seen = ""
+        if not seen:
             self.term.show_channel("chat")
-            self.commands.cmd_tour("")
+            self.term.chat_print("## WELCOME TO PHOSPHOR\nEverything here runs on this "
+                                 "computer. Seven small steps get you from nothing to a model "
+                                 "you have measured and understand. /tour explains the parts.",
+                                 "help")
+            self.commands.cmd_start("")
+        elif seen != __version__ and seen.split(".")[:2] != __version__.split(".")[:2]:
+            self.term.chat_print(WHATS_NEW, "help")
+        elif self.guide.active and self.guide.done:
+            step = self.guide.current()
+            self.term.chat_print(f"TIP: you are on step {firstrun.STEPS.index(step) + 1} of "
+                                 f"/start: {step.title.lower()}.", "note")
+        else:
+            self.term.chat_print("TIP: " + learn.tip_of_the_day(date.today().toordinal()),
+                                 "note")
+        if seen != __version__:
             try:
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(f"{__version__}\n")
             except OSError:
                 pass
-        else:
-            self.term.chat_print("TIP: " + learn.tip_of_the_day(date.today().toordinal()),
-                                 "note")
 
     # ---------------------------------------------------------------- drag and drop
     def dragEnterEvent(self, event) -> None:
@@ -751,6 +877,7 @@ class MainWindow(QMainWindow):
         self.term.chat_event("note", msg, color == theme.RED)
 
     def _on_user_text(self, text: str) -> None:
+        self._turn_chars = {"thought": 0, "answer": 0}
         self._stats["questions"] += 1
         self.session.append(("user", text))
         self._answer_open = False
@@ -763,6 +890,8 @@ class MainWindow(QMainWindow):
             self.term.show_channel("chat")
 
     def _write(self, kind: str, text: str) -> None:
+        if kind in self._turn_chars:
+            self._turn_chars[kind] += len(text)
         if kind == "answer":
             if self._answer_open and self.session and self.session[-1][0] == "assistant":
                 self.session[-1] = ("assistant", self.session[-1][1] + text)
@@ -812,6 +941,8 @@ class MainWindow(QMainWindow):
         self._section = None
         self._answer_open = False
         self._last_turn = dict(stats)
+        self._last_turn["thought_chars"] = self._turn_chars["thought"]
+        self._last_turn["answer_chars"] = self._turn_chars["answer"]
         st = self._stats
         st["answers"] += 1
         st["tokens"] += int(stats.get("gen_tokens") or stats.get("pieces") or 0)
@@ -842,10 +973,13 @@ class MainWindow(QMainWindow):
         self.term.chat_event("done", " · ".join(parts))
         if self.term.channel in ("stats", "experts"):
             self.term.refresh_page(self.term.channel)
+        if self._turn_chars["answer"]:
+            self.commands.guide_event("answer")
 
     # ---------------------------------------------------------------- CH3 and CH4
     def _on_channel(self, name: str) -> None:
         if name in ("stats", "experts"):
+            QTimer.singleShot(0, lambda: self.commands.guide_event(f"{name}_shown"))
             self._page_timer.start()
             if not self.sampler._timer.isActive():
                 self.sampler.poll()

@@ -441,7 +441,7 @@ def estimate_fit(size_gb: float, gpus: list, ram_gb: float, context: int = 4096,
         return Fit("fits" if roomy else "tight", need, total, speed, cards=len(gpus), why=
                    "Too big for one card, but it fits across "
                    + ("both" if len(gpus) == 2 else f"all {len(gpus)}")
-                   + " when LM Studio splits it (Strata uses one card)."
+                   + " when the engine splits it by layers (Phosphor's own engine and LM Studio do; Strata uses one card)."
                    + ("" if roomy else " Little room left; keep the context short."))
     if need <= vram + ram_gb * 0.7:
         if active_b:

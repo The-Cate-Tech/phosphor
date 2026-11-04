@@ -189,3 +189,61 @@ with "…" instead of wrapping them; and CH4 said it could not find the file beh
 model whose API path was not the file's path, so it now falls back to matching the model's
 name against the .gguf files under LM Studio's folders. A found file shows the full layout
 even though LM Studio's own placement still cannot be seen.
+
+## 0.7.0: standing on its own
+
+**Purpose.** On the first real run (the A15 Thin) Phosphor still felt like an LM Studio
+front-end: ten LM Studio models in one mixed list, the folder easy to miss, Strata on the
+boot screen. Dennis wanted Phosphor to stand on its own as a safe first step into local AI,
+with clear guidance, and his own LM Studio and Alpaca models moved over.
+
+- **The MODEL window opens on Phosphor's own folder**, with tabs for LM Studio, Strata and
+  the rest that appear only when those are installed. Considered: a filter box; a separate
+  window per engine. Chosen: tabs, because they say "these are different engines" without
+  a word of explanation, and an empty PHOSPHOR tab can show a guide instead of nothing.
+- **An empty folder shows what to do**: GET STARTER, IMPORT, OPEN FOLDER, the same three
+  in `/start`, on the boot screen, and in a README in the folder itself, so whichever a
+  newcomer finds first, it says the same thing.
+- **Folder models load by themselves** when Phosphor opens. LM Studio and Strata still
+  wait to be picked: they are other programs, and starting them unasked would surprise.
+  A fresh install without Strata no longer pretends Strata is the model.
+- **`/engines` and `[models] sources`** hide engines entirely. Phosphor's own is always on.
+- **CH1 STRATA became CH1 ENGINE**: it shows whichever engine is working.
+
+**Import, with undo.** Dennis chose *move* for his own models (asked, with *link* offered
+as the default that keeps both apps working). Both, plus copy, are there. Alpaca runs its
+own Ollama, whose model "blobs" are .gguf files under checksum names, so importing is
+naming plus a move; the tags' manifests go to a backup folder so Alpaca doesn't list
+models whose file is gone. Every file is logged before it is touched and `--import-undo`
+reverses the last batch. A dry run is the default on the command line: moving tens of
+gigabytes between apps deserves a look first. Considered: converting Ollama's own-format
+models. Rejected: they are listed and left alone instead.
+
+**`/start`, a guided first run.** Seven steps, each one sentence of why and one line of
+what to type, completed by doing them (Phosphor watches for the model appearing, the
+answer, CH3 and CH4 opening, the benchmark, the doctor), not by ticking boxes. It replaces
+the first-run tour, which explained the parts but didn't get anyone to a working model.
+
+**`/doctor`.** The question every newcomer has ("why is it slow?") answered from what
+Phosphor already measures: where the bytes are first, because memory bandwidth decides
+generation speed, then the link, heat, battery, other programs and the build. Each fix
+carries a rough speed-up from the bandwidth numbers, labelled an estimate, with `/bench`
+named as the proof. A mixture of experts with its experts in RAM on purpose is called
+normal, not a fault. Kept as plain functions on plain data so it is tested without a GPU.
+
+**`/compare`.** Sequential, not parallel: two models at once would share graphics memory
+and neither number would mean anything. Same prompt, temperature 0, thinking off where
+possible. It reports speed and shows both answers; it does not grade them. Judging the
+answers is the lesson.
+
+**`/card`.** Built for the "brag online" use Dennis described, but honest by design: the
+card prints every setting that decides the number, so one card can be compared with
+another, and nothing private (no user or computer name, no paths). Drawn with Qt, no new
+dependency.
+
+**Small things from the first real run**: integrated GPUs shown as reserved memory plus
+shared RAM with no PCIe line (0.6.1), GPU sizes under 10 GB with a decimal everywhere,
+CH4 notes wrapped instead of cut, LM Studio model files found by name when its API path
+isn't the file's path, the installer naming AMD cards instead of printing a PCI id, and
+spin boxes styled like the rest of the window.
+

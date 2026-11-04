@@ -13,7 +13,8 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from .. import __version__, getmodel, learn, llamacpp, models, testlog
+from .. import __version__, compare, doctor, firstrun, getmodel, hardware, importer, learn, \
+    llamacpp, models, testlog
 from .. import bench as benchmark
 from ..config import DATA_DIR
 from ..reader import ReadError, read_document
@@ -21,8 +22,13 @@ from ..trace import format_trace, last_pieces
 
 HELP = """## PHOSPHOR COMMANDS
   /help              this list
+  /start             the guided first run: seven small steps
   /tour              what all of this is, in two minutes
   /model [n|name]    list your models, or switch to one
+  /get [name]        download a small starter model into your folder
+  /import [move]     bring models over from LM Studio or Alpaca
+  /folder [add|open] your models folders, or add one
+  /engines [names]   which engines MODEL shows: phosphor, lmstudio...
   /persona [name]    plain, assistant, creative, teacher or coach
   /temp [0-2]        how adventurous the answers are
   /think [level]     none, low, medium or high (Strata)
@@ -30,11 +36,12 @@ HELP = """## PHOSPHOR COMMANDS
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory
   /bench [full|list] measure speed; full adds reading speed and hardware
+  /doctor            why it runs as fast as it does, and what would help
+  /compare 1 2       the same question to two models, side by side
+  /card              a picture of your last benchmark, for posting
   /gpu [n|all|cpu]   your graphics cards, or run the folder model on one
   /context [n]       context size for a folder model (0 = its default)
   /moe [n|all|0]     keep the first n layers' experts in system RAM
-  /folder [add|open] your models folders, or add one
-  /get [name]        download a small starter model into your folder
   /experts [on|off]  CH4, where the model's bytes live
   /testlog [ok|fail] record that this version works on this machine
   /decode [name]     explain a model name: 8B, A3B, Q4_K_M...
@@ -47,7 +54,7 @@ HELP = """## PHOSPHOR COMMANDS
   /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
   /clear             clear this screen (Ctrl+L)
-Alt+1..4 or the bezel buttons switch CH1 STRATA, CH2 CHAT, CH3 STATS and
+Alt+1..4 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS and
 CH4 EXPERTS. Tab completes. Up and Down recall. Ctrl+C stops an answer.
 Drag to select, Ctrl+Shift+C copies, right-click for more. Mouse wheel
 or Shift+PgUp/PgDn scrolls back."""
@@ -62,10 +69,12 @@ Three parts work together:
   brain   a language model writes the answer        /explain token
   voice   Piper reads the answer out loud           /explain tts
 
-To start: press LAUNCH STRATA, or pick a model with /model. No model
-yet? /get fetches a small one into ~/Phosphor/models; put any other
-.gguf you download there too. Then type a question here and press
-Enter, or hold F9 and talk.
+To start: /start walks you through it. In short: a model is one .gguf
+file in ~/Phosphor/models. /get fetches a small free one, /import
+brings over the ones LM Studio or Alpaca already have, and any .gguf
+you download can go there too. Phosphor runs it itself; nothing else
+is needed. Then type a question here and press Enter, or hold F9 and
+talk.
 
 CH3 (Alt+3) shows your machine and the numbers: speed, memory, the
 PCIe link. CH4 (Alt+4) shows where a model's experts live: graphics
@@ -77,13 +86,16 @@ Things to try:
   $ /read ~/notes.txt      ask about your own files, privately
   $ /explain quantization  what Q4_K_M in a model's name means
   $ /bench full            measure your model's speed, properly
+  $ /doctor                why it is this fast, and what would help
+  $ /compare 1 2           two models, one question, side by side
   $ /gpu                   your graphics cards and their PCIe links
 /help lists every command. Tab completes them."""
 
 COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
-            "/folder", "/get", "/experts", "/testlog"]
+            "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines",
+            "/doctor", "/compare", "/card"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -157,6 +169,10 @@ class Commands:
             "/get": [s.key for s in getmodel.STARTERS],
             "/experts": ["on", "off"],
             "/testlog": ["ok", "fail", "list"],
+            "/start": ["reset", "off"],
+            "/import": ["move", "link", "copy", "undo"],
+            "/engines": ["all", "phosphor", "lmstudio", "strata", "other", "reset"],
+            "/compare": [str(i) for i in range(1, len(self.win.known_profiles()) + 1)],
             "/model": [p.name for p in self.win.known_profiles()],
             "/models": [p.name for p in self.win.known_profiles()],
             "/fit": [p.name for p in self.win.known_profiles()],
@@ -459,7 +475,7 @@ class Commands:
             self.say("CH3 (Alt+3) shows the board with reading speed, power and PCIe.")
             return
         if not self.win.server_online():
-            self.out("No model is answering. Start one first (LAUNCH STRATA or /model).",
+            self.out("No model is answering. Start one first (/model, or /start if you have none).",
                      "error")
             return
         full = arg.lower() == "full"
@@ -498,8 +514,10 @@ class Commands:
         if len(board) > 1:
             self.out("## SPEED BOARD\n" + "\n".join(
                 benchmark.bar_lines(board, self.width, mark=result["model"])))
-        self.out(f"Saved to {benchmark.BENCH_PATH}. CH3 (Alt+3) has the full table.", "note")
+        self.out(f"Saved to {benchmark.BENCH_PATH}. CH3 (Alt+3) has the full table. /card "
+                 "makes a picture of it.", "note")
         self.win._refresh_pages()
+        self.guide_event("bench")
 
     def cmd_stats(self, arg: str) -> None:
         st = self.win.session_stats()
@@ -780,9 +798,11 @@ class Commands:
         engine = (f"llama-server: {exe} ({llamacpp.backend_of(exe)} build)" if exe else
                   "llama-server: not installed (run install.sh again)")
         self.out("## YOUR MODEL FOLDERS\n" + "\n".join(lines) + "\n  " + engine)
-        self.say("Put .gguf files in a folder and /folder scan. /folder add PATH adds "
-                 "another (Downloads, a big drive). /get fetches a small starter model. "
-                 "Only run models from publishers you trust.")
+        self.say("To add a model: /get fetches a small free one; /import brings over what "
+                 "LM Studio or Alpaca have; or put any .gguf in the folder and /folder scan. "
+                 "/folder open shows the folder (its README.txt explains the rest). /folder "
+                 "add PATH adds another (Downloads, a big drive). Only run models from "
+                 "publishers you trust.")
 
     def cmd_get(self, arg: str) -> None:
         hw = self.win.hw
@@ -865,12 +885,373 @@ class Commands:
                  "/testlog fail NOTES. The machines and distributions to cover are in "
                  "docs/HARDWARE.md.")
 
+    # ------------------------------------------------------------ the guided first run
+    def cmd_start(self, arg: str) -> None:
+        g = self.win.guide
+        a = arg.lower().strip()
+        if a == "reset":
+            g.reset()
+            self.say("The guide starts over.")
+        elif a == "off":
+            g.set_off(True)
+            self.say("The guide is off: no more nudges. /start turns it back on.")
+            return
+        else:
+            g.set_off(False)
+        # a model may already be there (from LM Studio, /get on the command line...)
+        if any(p.is_folder for p in self.win.known_profiles()) or self._folder_has_models():
+            g.mark("model_found")
+        if self.win.engine.profile is not None and self.win.engine.profile.is_folder \
+                and self.win.server_online():
+            g.mark("folder_model_ready")
+        head = "## START HERE" if not g.done else "## YOUR FIRST RUN"
+        self.out(head + "\n" + "\n".join(g.checklist()))
+        step = g.current()
+        if step is None:
+            self.say("All seven done: you have run a model on your own machine, seen where "
+                     "it lives and measured it. Next ideas: /compare 1 2 puts two models "
+                     "side by side, /card makes a picture of your benchmark to share, and "
+                     "/testlog ok records that this version works here.")
+            return
+        self._show_step(step)
+
+    def _folder_has_models(self) -> bool:
+        for f in self.win.model_folders():
+            try:
+                if f.is_dir() and any(f.rglob("*.gguf")):
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def _show_step(self, step) -> None:
+        title, why, how = self.win.guide.step_text(step)
+        self.out(f"## {title}")
+        self.say(why)
+        self.out(wrap("▸ " + how, self.width), "note")
+
+    def guide_event(self, event: str) -> None:
+        """Something happened that may finish a step of /start: say so, and what's next."""
+        g = getattr(self.win, "guide", None)
+        if g is None:
+            return
+        was_on = g.active
+        hits = g.mark(event)
+        if not hits or not was_on:
+            return
+        for step in hits:
+            n = firstrun.STEPS.index(step) + 1
+            self.out(f"✓ STEP {n} DONE: {step.title}", "note")
+        nxt = g.current()
+        if nxt is None:
+            self.say("That was the last step of /start. You now know more about running AI "
+                     "locally than most people who use it. /compare and /card are next if "
+                     "you want them.")
+        else:
+            self._show_step(nxt)
+
+    # ------------------------------------------------------------ bringing models over
+    def cmd_import(self, arg: str) -> None:
+        verb = arg.lower().strip()
+        if verb == "undo":
+            batch, rows = importer.last_batch()
+            if not rows:
+                self.out("No import to undo.", "note")
+                return
+
+            def done(res):
+                if isinstance(res, Exception):
+                    self.out(f"Undo failed: {res}", "error")
+                    return
+                self.say(f"Put back {res['restored']} file(s) from import {res['batch']}."
+                         + (f" Problems: {'; '.join(res['failed'][:3])}" if res["failed"]
+                            else ""))
+                self.win._lm_models = None
+                self.win.scan_models()
+            self.out(f"Undoing import {batch} ({len(rows)} files)...", "note")
+            self.win.run_bg(importer.undo, done)
+            return
+        mode = verb if verb in importer.MODES else ""
+        folder = self.win.model_folders()[0]
+        self.out("Looking in LM Studio's and Alpaca's folders...", "note")
+
+        def found(result):
+            if isinstance(result, Exception):
+                self.out(f"Could not look: {result}", "error")
+                return
+            if not result:
+                self.say("No LM Studio or Alpaca models found. LM Studio keeps them in "
+                         "~/.lmstudio/models, Alpaca in ~/.var/app/com.jeffser.Alpaca/data/"
+                         ".ollama. For another place: phosphor --import all --from PATH in a "
+                         "terminal.")
+                return
+            pl = importer.plan(result, folder, mode or "move")
+            text = [l.replace(str(Path.home()), "~") for l in importer.describe(pl)]
+            self.out("## IMPORT" + ("" if mode else "   (a dry run: nothing is touched)")
+                     + "\n" + "\n".join(text))
+            if not mode:
+                self.say("/import move moves them (LM Studio and Alpaca lose them), /import "
+                         "link shares the same files at no extra space (same drive only), "
+                         "/import copy duplicates them. /import undo reverses the last one. "
+                         "The MODEL window's ⇄ IMPORT lets you tick which ones.")
+                return
+            if pl.problems or not pl.count:
+                return
+
+            def ran(res):
+                if isinstance(res, Exception):
+                    self.out(f"Import failed: {res}", "error")
+                    return
+                self.say(f"Done: {res['done']} model(s) now in {folder}. They are under the "
+                         "PHOSPHOR tab in MODEL (or /model). /import undo puts them back."
+                         + (f" Problems: {'; '.join(res['failed'][:3])}" if res["failed"]
+                            else ""))
+                self.win._lm_models = None
+                self.win.scan_models(then=lambda: self.guide_event("model_found"))
+            self.win.run_bg(lambda: importer.run(
+                pl, progress=lambda m: self.win.bridge.call.emit(lambda: self.out("  " + m,
+                                                                                  "note"))),
+                ran)
+        self.win.run_bg(lambda: importer.find("all"), found)
+
+    def cmd_engines(self, arg: str) -> None:
+        words = [w.lower().replace("-", "").replace(" ", "") for w in arg.split()]
+        alias = {"lm": "lmstudio", "lmstudio": "lmstudio", "phosphor": "phosphor",
+                 "llamacpp": "phosphor", "folder": "phosphor", "strata": "strata",
+                 "other": "other"}
+        if words == ["all"]:
+            models.set_sources(list(models.ENGINES))
+        elif words == ["reset"]:
+            models.set_sources(None)
+        elif words:
+            want = [alias[w] for w in words if w in alias]
+            if not want:
+                self.out("Engines are phosphor, lmstudio, strata and other.", "error")
+                return
+            models.set_sources(want)
+        on = models.sources(self.win.cfg)
+        from .picker import strata_installed
+        have = {"phosphor": bool(llamacpp.server_binary(self.win.cfg)),
+                "lmstudio": bool(models.lms_bin()), "strata": strata_installed(),
+                "other": True}
+        lines = []
+        for k in models.ENGINES:
+            state = "on" if k in on else "off"
+            note = {"phosphor": "always on: your models folder",
+                    "other": "servers from config.toml"}.get(k, "installed" if have[k]
+                                                             else "not installed")
+            lines.append(f"  {models.ENGINE_LABEL[k]:<10} {state:<4} {note}")
+        self.out("## ENGINES\n" + "\n".join(lines))
+        if words:
+            self.say("MODEL shows only these now. The LAUNCH STRATA button follows at the "
+                     "next start. /engines all shows everything again.")
+            self.win._lm_models = None
+            self.win.scan_models()
+        else:
+            self.say("/engines phosphor shows only your own folder; /engines phosphor "
+                     "lmstudio adds LM Studio; /engines all for everything.")
+
+    # ------------------------------------------------------------ why is it slow
+    def cmd_doctor(self, arg: str) -> None:
+        win = self.win
+        engine = win.engine_name()
+        prof = win.engine.profile
+        lm = win.cfg["lmstudio"]
+
+        def gather():
+            live = hardware.query_gpus()
+            loaded = []
+            if engine != "lmstudio":
+                try:
+                    entries = models.rest_models(lm["url"], lm.get("api_key", "")) or []
+                    loaded = [e for e in entries if e.get("loaded")]
+                except Exception:
+                    loaded = []
+            strata = engine != "strata" and models.server_ids(
+                win.cfg["strata"]["url"], timeout=1.0) is not None
+            return live, loaded, strata, doctor.on_battery()
+
+        def done(result):
+            if isinstance(result, Exception):
+                live, loaded, strata, battery = [], [], False, None
+            else:
+                live, loaded, strata, battery = result
+            info, pl, rep = win._placement()
+            exe = llamacpp.server_binary(win.cfg)
+            last = dict(win._last_turn)
+            bench = {}
+            if win._last_bench:
+                from .. import bench as benchmark
+                bench = benchmark.summarise(win._last_bench)
+            d = {"engine": engine, "model": win.current_model_name(),
+                 "size_gb": prof.size_gb if prof else 0, "quant": prof.quant if prof else "",
+                 "is_moe": bool(info is not None and not info.error and info.is_moe),
+                 "hw": win.hw, "live_gpus": live, "placement": pl, "report": rep,
+                 "n_ctx": rep.n_ctx if rep is not None else win.context_limit(),
+                 "backend": llamacpp.backend_of(exe) if exe and engine == "llamacpp" else "",
+                 "device": prof.device if prof is not None and prof.is_folder else "",
+                 "last": last, "bench": bench, "battery": battery,
+                 "lmstudio_loaded": loaded, "strata_running": strata,
+                 "thinks": bool(prof.thinks if prof else False)}
+            findings = doctor.diagnose(d)
+            head = (win.current_model_name() or "no model") + (
+                f" on {win.device_label()}" if win.device_label() else "")
+            self.out("\n".join(doctor.report_lines(findings, self.width, head)))
+            if not win._last_bench and engine not in ("none",):
+                self.say("Tip: /bench full first gives the doctor the PCIe link, power and "
+                         "temperature to look at too.")
+            self.guide_event("doctor")
+        self.out("Examining the model, the engine and the hardware...", "note")
+        win.run_bg(gather, done)
+
+    # ------------------------------------------------------------ side by side
+    def cmd_compare(self, arg: str) -> None:
+        win = self.win
+        if getattr(win, "_comparing", False):
+            self.out("A compare is already running. Ctrl+C stops it.", "note")
+            return
+        if not win.models_scanned():
+            self.out("Looking through your models...", "note")
+            win.scan_models(then=lambda: self.cmd_compare(arg))
+            return
+        picks_text, _, prompt = arg.partition("--")
+        prompt = prompt.strip()
+        words = picks_text.split()
+        profiles = win.known_profiles()
+        if len(words) < 2:
+            self.out("## COMPARE\nThe same question to two (or three) models, one after the "
+                     "other, with the speeds and answers side by side.")
+            self.say("/compare 1 2 uses the numbers from /model; /compare 1 2 -- your own "
+                     "question asks that instead of the standard one. 'this' means the model "
+                     "in use. Each model loads in turn, so it takes a minute.")
+            return
+        picks = []
+        for w in words[:3]:
+            p = None
+            if w.lower() in ("this", "current", "now") and win.engine.profile is not None:
+                p = win.engine.profile
+            elif w.isdigit() and 1 <= int(w) <= len(profiles):
+                p = profiles[int(w) - 1]
+            else:
+                hits = [x for x in profiles if w.lower() in x.name.lower()]
+                p = hits[0] if len(hits) == 1 else None
+            if p is None:
+                self.out(f"No single model matches '{w}'. /model lists them with numbers.",
+                         "error")
+                return
+            picks.append(p)
+        if len({p.name for p in picks}) < len(picks):
+            self.out("Pick different models (the same one twice compares nothing).", "error")
+            return
+        prompt = prompt or compare_prompt()
+        from .. import bench as benchmark
+        original = win.engine.profile
+        cancel = threading.Event()
+        win._comparing = True
+        win._compare_cancel = cancel
+        win.engine.cancel()
+        win.model_btn.setEnabled(False)
+        self.out(f"$ compare {' vs '.join(p.name for p in picks)}", "help")
+        self.out(wrap("question: " + prompt, self.width, "  "), "help")
+        self.say("Each model loads in turn (graphics memory is freed between them), "
+                 "temperature 0, thinking off where it can be. Ctrl+C stops.")
+        machine = benchmark.machine_name(win.hw)
+
+        def work():
+            return compare.run(picks, prompt, win.cfg, win.hw, win.bridge.info.emit, cancel,
+                               on_line=win.bridge.engine_line.emit,
+                               monitor_factory=win.engine.monitor_factory)
+
+        def done(results):
+            win._comparing = False
+            win.model_btn.setEnabled(True)
+            if isinstance(results, Exception):
+                self.out(f"compare failed: {results}", "error")
+                results = []
+            if results:
+                compare.record(results, prompt, machine)
+                self.out("## COMPARE\n" + "\n".join(compare.table_lines(results, self.width)))
+                self.out("\n".join(compare.answer_lines(results, self.width)))
+                self.say("Which answer is better is yours to judge. Saved to "
+                         f"{compare.PATH}.")
+            if cancel.is_set():
+                self.out("compare stopped.", "note")
+            # back to the model you were using
+            if original is not None:
+                win.switch_model(original, free_memory=True)
+            elif win.no_model:
+                pass
+            else:
+                win.switch_model(models.builtin_profile(win.cfg), free_memory=True)
+        win.run_bg(work, done)
+
+    # ------------------------------------------------------------ a picture to share
+    def cmd_card(self, arg: str) -> None:
+        from .. import bench as benchmark
+        from .card import card_dir, render
+        win = self.win
+        result = win._last_bench
+        if not result:
+            self.out("No benchmark yet in this session: /bench or /bench full first, then "
+                     "/card.", "note")
+            return
+        s = benchmark.summarise(result)
+        prof = win.engine.profile
+        info, _, rep = win._placement()
+        exe = llamacpp.server_binary(win.cfg)
+        engine = win.engine_name()
+        eng_text = {"llamacpp": f"llama.cpp ({llamacpp.backend_of(exe)})" if exe else
+                    "llama.cpp", "lmstudio": "LM Studio", "strata": "Strata"}.get(engine,
+                                                                                   engine)
+        gpu = next((g for g in win.hw.gpus if g.short in (s.get("gpu") or "")
+                    or (s.get("gpu") or "") in g.name), None)
+        d = {"model": result.get("model") or win.current_model_name(),
+             "params": prof.params if prof else "", "quant": prof.quant if prof else "",
+             "arch": (info.arch if info is not None and not info.error else "")
+             or (prof.arch if prof else ""),
+             "engine": eng_text, "build": llamacpp.build_of(exe) if exe and
+             engine == "llamacpp" else "",
+             "context": win.context_limit(), "mode": result.get("mode"),
+             "runs": s.get("runs"), "tok_s": s.get("tok_s"),
+             "prompt_tok_s": s.get("prompt_tok_s"), "first_token_s": s.get("first_token_s"),
+             "counts": s.get("counts"),
+             "gpu": gpu.short if gpu else (s.get("gpu") or ""),
+             "gpu_mem": gpu.mem_text if gpu else "",
+             "pcie_now": s.get("pcie_now"), "pcie_max": s.get("pcie_max"),
+             "power_avg": s.get("gpu_power_avg"), "temp_max": s.get("gpu_temp_max"),
+             "cpu": win.hw.cpu_short, "cpu_gen": win.hw.cpu_generation,
+             "ram_gb": win.hw.ram_gb, "distro": win.hw.distro, "version": __version__}
+        name = "phosphor-bench-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".png"
+        try:
+            path = render(d, card_dir() / name)
+        except OSError as exc:
+            self.out(f"Could not save the card: {exc}", "error")
+            return
+        try:
+            from PySide6.QtGui import QImage
+            from PySide6.QtWidgets import QApplication
+            QApplication.clipboard().setImage(QImage(str(path)))
+            copied = " It is on the clipboard too."
+        except Exception:
+            copied = ""
+        win.last_card = path
+        self.say(f"Saved {path}.{copied} It shows the model, the engine and build, the "
+                 "settings and your hardware, so others can compare like with like. No "
+                 "user or computer name is on it.")
+
     def cmd_save(self, arg: str) -> None:
         path = self.win.save_transcript(arg or None)
         if path is None:
             self.out("Nothing to save yet.", "note")
             return
         self.say(f"Saved to {path}")
+
+
+def compare_prompt() -> str:
+    """The standard /compare question: short, answerable by any chat model, with room
+    for a difference in quality to show."""
+    return ("In about 100 words, explain why the sky is blue to a curious ten-year-old, "
+            "then give one everyday example of the same effect.")
 
 
 def transcript_dir() -> Path:

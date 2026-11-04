@@ -184,6 +184,69 @@ def get_model(key: str, cfg: dict) -> int:
     return 0
 
 
+def import_models(source: str, mode: str, yes: bool, cfg: dict, frm: str = "",
+                  to: str = "") -> int:
+    """phosphor --import lmstudio|alpaca|ollama|all [--mode move|link|copy] [--yes]"""
+    from . import importer, llamacpp, models
+    source = source.lower()
+    if source not in ("all", "lmstudio", "ollama", "alpaca"):
+        print("--import takes lmstudio, alpaca (or ollama) or all")
+        return 2
+    folder = Path(os.path.expanduser(to)) if to else models.model_folders(cfg)[0]
+    if folder == llamacpp.DEFAULT_FOLDER:
+        llamacpp.ensure_default_folder()
+    if frm:  # a folder you name: LM Studio-style .gguf files, or an Ollama store
+        root = Path(os.path.expanduser(frm))
+        found = (importer.find_ollama([root]) if (root / "manifests").is_dir()
+                 else importer.find_lmstudio([root]))
+    else:
+        found = importer.find(source)
+        if source in ("all", "lmstudio"):
+            roots = importer.lmstudio_roots()
+            print("LM Studio: " + (", ".join(map(str, roots)) if roots else "no models folder found"))
+        if source in ("all", "ollama", "alpaca"):
+            roots = importer.ollama_roots()
+            print("Ollama/Alpaca: " + (", ".join(map(str, roots)) if roots else
+                                       "no model store found (Alpaca keeps it in "
+                                       "~/.var/app/com.jeffser.Alpaca/data/.ollama/models; "
+                                       "use --from PATH for another place)"))
+    if not found:
+        print("no models found to import")
+        return 0
+    pl = importer.plan(found, folder, mode)
+    print("\n".join(importer.describe(pl)))
+    if pl.problems:
+        return 1
+    if not pl.count:
+        print("nothing to do")
+        return 0
+    if not yes:
+        print(f"\nThis was a dry run: nothing has been touched. Run it again with --yes to "
+              f"{mode} them." + (" LM Studio and Alpaca will no longer have the moved models."
+                                 if mode == "move" else ""))
+        print("Afterwards, phosphor --import-undo puts everything back.")
+        return 0
+    res = importer.run(pl, progress=lambda m: print("  " + m))
+    print(f"done: {res['done']} model(s) in {folder}")
+    for f in res["failed"]:
+        print(f"  failed: {f}")
+    print("Undo with: phosphor --import-undo")
+    return 0 if not res["failed"] else 1
+
+
+def import_undo() -> int:
+    from . import importer
+    batch, rows = importer.last_batch()
+    if not rows:
+        print("no import to undo")
+        return 0
+    res = importer.undo(progress=lambda m: print("  " + m))
+    print(f"restored {res['restored']} file(s) from import {res['batch']}")
+    for f in res["failed"]:
+        print(f"  could not restore: {f}")
+    return 0 if not res["failed"] else 1
+
+
 def get_voice(name: str) -> int:
     dest = config.DATA_DIR / "voices"
     dest.mkdir(parents=True, exist_ok=True)
@@ -200,6 +263,19 @@ def main() -> int:
     ap.add_argument("--get-model", metavar="NAME",
                     help="download a small starter model into your models folder: "
                          "auto (suits this machine), list, or a name from the list")
+    ap.add_argument("--import", dest="import_from", metavar="SOURCE",
+                    help="bring models into your Phosphor folder from lmstudio, alpaca "
+                         "(ollama) or all; a dry run unless --yes")
+    ap.add_argument("--mode", choices=("move", "link", "copy"), default="move",
+                    help="with --import: move (the other app loses them, the default), link "
+                         "(hard link, no extra space, both keep working) or copy")
+    ap.add_argument("--yes", action="store_true", help="with --import: really do it")
+    ap.add_argument("--from", dest="from_path", metavar="PATH", default="",
+                    help="with --import: a folder to import from instead of the usual places")
+    ap.add_argument("--to", dest="to_path", metavar="PATH", default="",
+                    help="with --import: the folder to import into (default: your models folder)")
+    ap.add_argument("--import-undo", action="store_true",
+                    help="put the last --import back exactly as it was")
     ap.add_argument("--config", type=Path, help="use this config file instead of the default")
     ap.add_argument("--launch", action="store_true", help="start Strata right away")
     ap.add_argument("--version", action="version", version=f"phosphor {__version__}")
@@ -213,6 +289,11 @@ def main() -> int:
         return get_voice(args.get_voice)
     if args.get_model:
         return get_model(args.get_model, cfg)
+    if args.import_undo:
+        return import_undo()
+    if args.import_from:
+        return import_models(args.import_from, args.mode, args.yes, cfg, args.from_path,
+                             args.to_path)
 
     from PySide6.QtWidgets import QApplication
 

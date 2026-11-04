@@ -86,12 +86,16 @@ DEFAULTS: dict = {
         # folders Phosphor scans for .gguf files you downloaded yourself (~ is your home);
         # the first one is where /get puts starter models
         "folders": ["~/Phosphor/models"],
+        # which engines the MODEL window shows: phosphor (your folder, always on),
+        # lmstudio, strata, other; /engines changes it from the app
+        "sources": ["phosphor", "lmstudio", "strata", "other"],
     },
     "llamacpp": {
         "command": "auto",  # path to llama-server; auto = Phosphor's copy, then the system's
         "port": 8083,  # where Phosphor's own server listens (localhost only)
         "threads": 0,  # 0 = one per physical core
         "extra_args": [],  # anything else for llama-server, e.g. ["--flash-attn", "on"]
+        "autostart": True,  # load the last folder model when Phosphor opens
     },
     "ui": {
         "phosphor": "color",  # color | green | amber

@@ -1,5 +1,8 @@
-"""The MODEL picker: Strata, your models folder, your saved profiles and everything in
-LM Studio's library.
+"""The MODEL picker: your models folder first (Phosphor's own engine), then, under their
+own tabs, LM Studio's library, Strata and your saved profiles.
+
+An empty folder shows a guide instead of an empty list: get a starter model, import
+the ones LM Studio or Alpaca already have, or drop a .gguf into the folder.
 
 Selecting a model explains it: what its name means (size, fine-tune, quantization)
 and whether it will fit in this machine's graphics memory. Models from your own
@@ -11,22 +14,63 @@ from __future__ import annotations
 
 import copy
 import html
+import shutil
 import subprocess
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QListWidget, QListWidgetItem, QPushButton, QSpinBox, QSplitter, QTextBrowser,
-    QVBoxLayout, QWidget,
+    QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QSplitter,
+    QStackedWidget, QTabBar, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from .. import learn, llamacpp, models
+from .. import getmodel, learn, llamacpp, models
 from ..models import Profile
 from . import theme
 
 SOURCE_TAG = {"builtin": "STRATA", "config": "CONFIG", "saved": "SAVED", "lmstudio": "LM STUDIO",
               "folder": "FOLDER"}
+TABS = ("phosphor", "lmstudio", "strata", "other", "all")
+
+
+def strata_installed() -> bool:
+    return bool(shutil.which("strata") or (Path.home() / ".local" / "bin" / "strata").exists())
+
+
+def home_short(path) -> str:
+    text = str(path)
+    home = str(Path.home())
+    return "~" + text[len(home):] if text.startswith(home) else text
+
+
+def guide_html(folder, hw=None) -> str:
+    """What to do when the models folder is empty, step by step."""
+    vram = max((g.vram_mb for g in (hw.gpus if hw else []) if not g.integrated), default=0)
+    best = getmodel.pick_for(hw.ram_gb if hw else 8, vram / 1024)
+    size = (f"a file a bit smaller than your graphics memory ({vram / 1024:.0f} GB here)"
+            if vram else "a small one (1 to 4 GB) to start")
+    g, d, a = theme.GREEN, theme.DIM, theme.AMBER
+    return f"""
+<p style='color:{g}; font-size:14px'><b>YOUR MODELS FOLDER IS EMPTY</b></p>
+<p style='color:{theme.LABEL}'>Phosphor runs models itself, with nothing else to install.
+A model is one file ending in <b>.gguf</b>. Three ways to get one:</p>
+<table cellspacing='6'>
+<tr><td style='color:{a}'><b>1</b></td><td style='color:{g}'><b>⇩ GET STARTER</b></td>
+<td style='color:{theme.LABEL}'>a small, free model picked for this machine:
+{html.escape(best.title)}, {best.size_mb / 1024:.1f} GB</td></tr>
+<tr><td style='color:{a}'><b>2</b></td><td style='color:{g}'><b>⇄ IMPORT</b></td>
+<td style='color:{theme.LABEL}'>bring over the models LM Studio or Alpaca already have</td></tr>
+<tr><td style='color:{a}'><b>3</b></td><td style='color:{g}'><b>▤ OPEN FOLDER</b></td>
+<td style='color:{theme.LABEL}'>drop any .gguf you downloaded into<br>
+<span style='color:{g}'>{html.escape(home_short(folder))}</span><br>then press ⟳ RESCAN</td></tr>
+</table>
+<p style='color:{d}'>Where to find more: huggingface.co, search for a model's name plus
+"GGUF". Which file? Pick {size}; the name decoder on the right and /fit say whether it
+fits. Models are files you run: take them from publishers you trust.</p>"""
+
+
 FIT_COLOR = {"fits": theme.GREEN, "tight": theme.AMBER, "spills": theme.AMBER,
              "too big": theme.RED, "unknown": theme.DIM}
 
@@ -52,11 +96,42 @@ class ModelPicker(QDialog):
 
         col = QVBoxLayout(self)
         col.addWidget(QLabel("◉ MODELS", objectName="plate"))
+        self.tabs = QTabBar()
+        self.tabs.setExpanding(False)
+        self.tabs.setDrawBase(False)
+        self.tabs.currentChanged.connect(self._on_tab)
+        col.addWidget(self.tabs)
+        self._tab = str(models.load_state(state_path).get("picker_tab") or "phosphor")
+        if self._tab not in TABS:
+            self._tab = "phosphor"
+        self.hint = QLabel("", objectName="status")
+        self.hint.setWordWrap(True)
+        col.addWidget(self.hint)
         split = QSplitter()
+        self.stack = QStackedWidget()
         self.list = QListWidget()
         self.list.currentRowChanged.connect(self._on_select)
         self.list.itemDoubleClicked.connect(lambda _i: self._use())
-        split.addWidget(self.list)
+        self.stack.addWidget(self.list)
+        guide = QWidget()
+        gcol = QVBoxLayout(guide)
+        gcol.setContentsMargins(0, 0, 0, 0)
+        self.guide = QTextBrowser()
+        self.guide.setOpenLinks(False)
+        gcol.addWidget(self.guide, 1)
+        grow = QHBoxLayout()
+        self.g_get = QPushButton("⇩ GET STARTER")
+        self.g_get.clicked.connect(self._get_starter)
+        self.g_import = QPushButton("⇄ IMPORT")
+        self.g_import.clicked.connect(self._import)
+        self.g_open = QPushButton("▤ OPEN FOLDER")
+        self.g_open.clicked.connect(self._open_folder)
+        for b in (self.g_get, self.g_import, self.g_open):
+            grow.addWidget(b)
+        grow.addStretch(1)
+        gcol.addLayout(grow)
+        self.stack.addWidget(guide)
+        split.addWidget(self.stack)
         right = QWidget()
         rcol = QVBoxLayout(right)
         rcol.setContentsMargins(6, 0, 0, 0)
@@ -125,6 +200,9 @@ class ModelPicker(QDialog):
         self.open_folder_btn = QPushButton("▤ OPEN FOLDER")
         self.open_folder_btn.setToolTip("Open your models folder: drop downloaded .gguf files in.")
         self.open_folder_btn.clicked.connect(self._open_folder)
+        self.import_btn = QPushButton("⇄ IMPORT")
+        self.import_btn.setToolTip("Bring models from LM Studio or Alpaca into your folder.")
+        self.import_btn.clicked.connect(self._import)
         self.save_btn = QPushButton("★ SAVE PROFILE")
         self.save_btn.setToolTip("Keep these settings under this model's name.")
         self.save_btn.clicked.connect(self._save)
@@ -135,8 +213,8 @@ class ModelPicker(QDialog):
         self.use_btn.clicked.connect(self._use)
         cancel = QPushButton("CANCEL")
         cancel.clicked.connect(self.reject)
-        for b in (self.refresh_btn, self.add_folder_btn, self.open_folder_btn, self.save_btn,
-                  self.drop_btn):
+        for b in (self.refresh_btn, self.add_folder_btn, self.open_folder_btn, self.import_btn,
+                  self.save_btn, self.drop_btn):
             row.addWidget(b)
         row.addStretch(1)
         row.addWidget(cancel)
@@ -148,9 +226,73 @@ class ModelPicker(QDialog):
         self.rescan()
 
     # ------------------------------------------------------------ list
-    def _rebuild(self) -> None:
+    def _tab_keys(self, every: list) -> list[str]:
+        """The tabs worth showing: Phosphor always, the others when installed or used."""
+        want = models.sources(self.cfg, self._state_path)
+        count = {k: sum(models.engine_of(p) == k for p in every) for k in TABS}
+        keys = ["phosphor"]
+        if "lmstudio" in want and (count["lmstudio"] or models.lms_bin()):
+            keys.append("lmstudio")
+        if "strata" in want and strata_installed():
+            keys.append("strata")
+        if count["other"]:
+            keys.append("other")
+        if len(keys) > 1:
+            keys.append("all")
+        return keys
+
+    def _set_tabs(self, every: list) -> None:
+        keys = self._tab_keys(every)
+        if self._tab not in keys:
+            self._tab = "phosphor"
+        self.tabs.blockSignals(True)
+        while self.tabs.count():
+            self.tabs.removeTab(0)
+        for k in keys:
+            n = len(every) if k == "all" else sum(models.engine_of(p) == k for p in every)
+            label = "ALL" if k == "all" else models.ENGINE_LABEL[k]
+            i = self.tabs.addTab(f"{label} · {n}" if k != "strata" else label)
+            self.tabs.setTabData(i, k)
+        self.tabs.setCurrentIndex(keys.index(self._tab))
+        self.tabs.blockSignals(False)
+
+    def _on_tab(self, idx: int) -> None:
+        key = self.tabs.tabData(idx)
+        if not key:
+            return
+        self._tab = key
         state = models.load_state(self._state_path)
-        self._profiles = models.all_profiles(self.cfg, self._found_lm, state)
+        state["picker_tab"] = key
+        try:
+            models.save_state(state, self._state_path)
+        except OSError:
+            pass
+        self._rebuild(keep_tabs=True)
+
+    def _rebuild(self, keep_tabs: bool = False) -> None:
+        state = models.load_state(self._state_path)
+        every = models.all_profiles(self.cfg, self._found_lm, state)
+        if not keep_tabs:
+            self._set_tabs(every)
+        tab = self._tab
+        self._profiles = every if tab == "all" else [p for p in every
+                                                     if models.engine_of(p) == tab]
+        folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
+        if tab == "phosphor":
+            self.hint.setText(f"Phosphor's own engine runs these. Your models folder: "
+                              f"{home_short(folder)}. Drop .gguf files in and RESCAN, or "
+                              "IMPORT from LM Studio or Alpaca.")
+        elif tab == "lmstudio":
+            self.hint.setText("LM Studio runs these (its server must be on). IMPORT moves "
+                              "them into your Phosphor folder so Phosphor runs them itself.")
+        elif tab == "strata":
+            self.hint.setText("Strata runs its own model: LAUNCH STRATA on CH1 starts it.")
+        else:
+            self.hint.setText("")
+        empty = tab == "phosphor" and not self._profiles
+        self.stack.setCurrentIndex(1 if empty else 0)
+        if empty:
+            self.guide.setHtml(guide_html(folder, self._hw))
         self.list.blockSignals(True)
         self.list.clear()
         pick = 0
@@ -158,8 +300,9 @@ class ModelPicker(QDialog):
             size = f"  {p.size_gb:.1f} GB" if p.size_gb else ""
             star = "★ " if p.source in ("lmstudio", "folder") and p.uncensored_looking else "  "
             here = "● " if self._active and p.name == self._active.name else "  "
-            item = QListWidgetItem(f"{here}{star}[{SOURCE_TAG.get(p.source, p.source)}] "
-                                   f"{p.name}{size}")
+            tag = f"[{SOURCE_TAG.get(p.source, p.source)}] " if tab in ("all", "other") \
+                or p.source == "saved" else ""
+            item = QListWidgetItem(f"{here}{star}{tag}{p.name}{size}")
             if p.note:
                 item.setToolTip(p.note)
             self.list.addItem(item)
@@ -182,20 +325,30 @@ class ModelPicker(QDialog):
         threading.Thread(target=run, daemon=True).start()
 
     def _on_found(self, found) -> None:
+        if isinstance(found, tuple):  # a message from a background job
+            what, text = found
+            if what == "progress":
+                self.status.setText(text)
+            elif what == "rescan":
+                self.rescan()
+            elif what == "starter_done":
+                self.g_get.setEnabled(True)
+            return
         self._found_lm = list(found)
         self.scanned = True
         self.refresh_btn.setEnabled(True)
         mine = sum(p.is_folder for p in self._found_lm)
         lms = len(self._found_lm) - mine
         folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
-        if self._found_lm:
+        if mine:
             self.status.setText(
-                f"{mine} in your folders, {lms} in LM Studio. ★ marks names that look "
-                "uncensored (a guess from the file name).")
+                f"{mine} in your folder" + (f", {lms} in LM Studio" if lms else "")
+                + ". ★ marks names that look uncensored (a guess from the file name). "
+                "Double-click to use one.")
         else:
             self.status.setText(
-                f"No models found yet. Put .gguf files in {folder} (OPEN FOLDER), type /get "
-                "on CH2 for a small starter, or download one in LM Studio. Then rescan.")
+                f"Your folder {home_short(folder)} has no models yet: GET STARTER, IMPORT, "
+                "or drop a .gguf in and RESCAN.")
         keep = self.current().name if self.current() else None
         self._rebuild()
         if keep:
@@ -212,10 +365,14 @@ class ModelPicker(QDialog):
 
     def _on_select(self, _row: int) -> None:
         p = self.current()
+        for w in (self.style_box, self.temp, self.web, self.free):
+            w.setEnabled(p is not None)
         self.use_btn.setEnabled(p is not None)
         self.save_btn.setEnabled(p is not None and p.source != "builtin")
         self.drop_btn.setEnabled(p is not None and p.source == "saved")
         if p is None:
+            for w in self._engine_rows:
+                w.setEnabled(False)
             self.details.clear()
             return
         self.style_box.blockSignals(True)
@@ -265,7 +422,7 @@ class ModelPicker(QDialog):
             rows += row("engine", f"Phosphor's llama-server ({llamacpp.backend_of(exe)} build)"
                         if exe else "llama-server is not installed: run install.sh again",
                         theme.LABEL if exe else theme.RED)
-            rows += row("file", p.path)
+            rows += row("file", home_short(p.path))
             if p.note:
                 rows += row("inside", p.note)
         if p.size_gb:
@@ -357,6 +514,45 @@ class ModelPicker(QDialog):
             pass
         self.status.setText(f"Your models folder is {folder}. Drop .gguf files in, then "
                             "RESCAN.")
+
+    def _get_starter(self) -> None:
+        hw = self._hw
+        vram = max((g.vram_mb for g in (hw.gpus if hw else []) if not g.integrated), default=0)
+        s = getmodel.pick_for(hw.ram_gb if hw else 8, vram / 1024)
+        folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
+        ok = QMessageBox.question(
+            self, "Download a starter model",
+            f"{getmodel.describe(s)}\n\nDownload it from {s.page} into "
+            f"{home_short(folder)}? Nothing else is sent.")
+        if ok != QMessageBox.Yes:
+            return
+        if folder == llamacpp.DEFAULT_FOLDER:
+            llamacpp.ensure_default_folder()
+        self.g_get.setEnabled(False)
+        self.status.setText(f"Downloading {s.title}...")
+
+        def progress(done, total):
+            pct = f" {100 * done / total:.0f}%" if total else ""
+            self._found.emit(("progress", f"Downloading {s.title}: {done / 1e6:,.0f} MB{pct}"))
+
+        def run():
+            try:
+                path = getmodel.download(s, folder, progress)
+                self._found.emit(("progress", f"Saved {path.name}. Scanning..."))
+                self._found.emit(("rescan", None))
+            except OSError as exc:
+                self._found.emit(("progress", f"Download failed: {exc}. GET STARTER resumes it."))
+            self._found.emit(("starter_done", None))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _import(self) -> None:
+        from .importdlg import ImportDialog
+        folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
+        dlg = ImportDialog(folder, self)
+        dlg.exec()
+        if dlg.imported:
+            self.status.setText(f"Imported {dlg.imported} model(s). Scanning...")
+            self.rescan()
 
     def _drop(self) -> None:
         p = self.current()

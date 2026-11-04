@@ -1,18 +1,18 @@
 # Phosphor
 
-A retro voice front-end for local AI: the [Strata](https://github.com/Niko1221/Strata) engine, any `.gguf` model you drop in a folder (Phosphor runs those itself with llama.cpp), or your LM Studio library. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a free offline voice reads the answer to you while a green soundwave moves with it.
+A retro voice front-end for local AI that stands on its own: drop any `.gguf` model in `~/Phosphor/models` and Phosphor runs it itself with llama.cpp, no other app needed. It can also drive the [Strata](https://github.com/Niko1221/Strata) engine or your LM Studio library when you have them. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a free offline voice reads the answer to you while a green soundwave moves with it.
 
-It's also built to pull newcomers in: the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, and `/read` lets a model read your own files without them leaving the machine. `/get` fetches a small starter model, so a machine with only integrated graphics can try local AI too. Two more CRT channels show the numbers: **CH3 STATS** (speed, memory, power, the PCIe link of every card) and **CH4 EXPERTS** (where a model's experts live: graphics memory, system RAM or the disk, and what each costs per token).
+It's also built to pull newcomers in: `/start` walks a first-timer from nothing to a running, measured model in seven small steps, `/import` brings over the models LM Studio or Alpaca already have, the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, `/compare` puts two models' answers side by side, `/card` makes a picture of a benchmark to share, and `/read` lets a model read your own files without them leaving the machine. `/get` fetches a small starter model, so a machine with only integrated graphics can try local AI too. Two more CRT channels show the numbers: **CH3 STATS** (speed, memory, power, the PCIe link of every card) and **CH4 EXPERTS** (where a model's experts live: graphics memory, system RAM or the disk, and what each costs per token).
 
-| CH1: Strata's monitor | CH2: the conversation as a terminal session |
+| CH1: the engine at work (llama-server loading a model) | CH2: the conversation as a terminal session |
 |---|---|
 | ![CH1](docs/screenshot.png) | ![CH2](docs/screenshot-chat.png) |
-| **Commands on CH2** (`/fit` shown) | **The MODEL picker** explains each model |
+| **`/doctor` on CH2**: why it is this fast | **The MODEL window**: your folder first, other engines on tabs |
 | ![commands](docs/screenshot-commands.png) | ![picker](docs/screenshot-picker.png) |
 | **CH3: stats and benchmarks** | **CH4: where the experts live** |
 | ![stats](docs/screenshot-stats.png) | ![experts](docs/screenshot-experts.png) |
 
-*CH3 and CH4 were captured in the test setup, which has no GPU: the readings are stand-ins shaped like a Ryzen 9 5900X with an RTX 4070 Ti Super and an RTX 4060 running a 30B mixture of experts. Your own numbers will differ.*
+*All of these were captured in the test setup, which has no GPU: the readings are stand-ins shaped like a Ryzen 9 5900X with an RTX 4070 Ti Super and an RTX 4060 running a 30B mixture of experts. Your own numbers will differ.*
 
 ## Install
 
@@ -70,7 +70,7 @@ Strata itself needs NVIDIA driver 580+ for its CUDA 13 build. `--check` warns if
 
 Switch with the buttons on the bezel or **Alt+1** to **Alt+4**. A blinking amber light on the bezel means a hidden channel has something new.
 
-- **CH1 STRATA** is a real terminal running Strata's monitor, or a bash prompt from **$ SHELL**. While Phosphor loads a model from your folder, it shows llama-server's log here. Click it and type; your keys go straight to the program.
+- **CH1 ENGINE** shows the engine at work: llama-server's log while Phosphor loads a model from your folder, Strata's monitor when you launch Strata, or a bash prompt from **$ SHELL**. Click it and type; your keys go straight to the program.
 - **CH2 CHAT** is the conversation laid out like a terminal session:
 
 ```
@@ -112,8 +112,14 @@ Type these on CH2 (or in the text box). Tab completes them.
 
 | Command | What it does |
 |---|---|
-| `/help`, `/tour` | the command list; the two-minute welcome (shown once on the first run) |
-| `/model [n or name]` | lists Strata, your folder models and your LM Studio models with fit badges, or switches to one |
+| `/help`, `/tour` | the command list; the two-minute explanation of the parts |
+| `/start [reset, off]` | the guided first run (shown on the first start): get a model, load it, ask it, look at CH3 and CH4, benchmark it, ask the doctor. Phosphor notices each step as you do it and says what is next |
+| `/model [n or name]` | lists your folder models first, then LM Studio's and Strata, with fit badges, or switches to one |
+| `/import [move, link, copy, undo]` | finds the models LM Studio and Alpaca have; with a mode, brings them into your folder (below) |
+| `/engines [names]` | which engines MODEL shows: `/engines phosphor` for only your own folder, `/engines all` for everything |
+| `/doctor` | why the model runs as fast as it does, and what would help, with rough numbers (below) |
+| `/compare 1 2 [-- question]` | the same question to two (or three) models, speeds and answers side by side (below) |
+| `/card` | a 1200×630 picture of your last benchmark, saved to `~/Pictures/Phosphor` and put on the clipboard |
 | `/persona [name]` | swaps the personality and keeps the conversation: *plain* (no hidden instructions at all), *assistant*, *creative*, *teacher* (one idea at a time, checks you followed), *coach* (a Linux terminal coach for bash on Rocky) |
 | `/temp`, `/think`, `/web` | temperature, Strata's thinking, web lookups, each with a one-line explanation |
 | `/read FILE` | gives the model a text, Markdown, code, PDF (needs `pdftotext` from `poppler-utils`), Word `.docx` or LibreOffice `.odt` file. It goes with your next question and never leaves the machine. Dropping a file on the window does the same. Long files are cut to fit the model's context. |
@@ -143,7 +149,7 @@ Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), an
 
 | Control | What it does |
 |---|---|
-| **▶ LAUNCH STRATA** | Starts Strata in the CRT with the command built for this machine. Click the screen to type into it. |
+| **▶ LAUNCH STRATA** | Starts Strata in the CRT with the command built for this machine (only shown when Strata is installed). Click the screen to type into it. |
 | **$ SHELL** | A normal bash prompt in the CRT |
 | **■ STOP STRATA** | `strata launch --stop` |
 | **◎ VOICE** | Hands-free mode. It listens, ends your turn after a pause, answers, then listens again. |
@@ -151,7 +157,7 @@ Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), an
 | **✕ HUSH** | Cuts off the answer, including generation, lookups and speech |
 | **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
 | **⟲ FORGET** | Clears conversation memory |
-| **⌬ MODEL** | Switch models: Strata, your models folder, anything in your LM Studio library, or your own profiles (see below). LAUNCH STRATA also switches back to Strata. |
+| **⌬ MODEL** | Switch models. Your Phosphor folder comes first; LM Studio and Strata get their own tabs when installed. GET STARTER and IMPORT are here too (below). |
 | SPEAK / WEB / BARGE-IN | Voice output, web lookups, interrupting by talking |
 
 The lamps follow each turn: LISTEN → HEAR → STT → THINK → WEB → SPEAK. **MIC** is your microphone and **VOICE** is the model's voice as it speaks.
@@ -162,9 +168,17 @@ Thinking gets its own token budget on top of the answer's (`max_tokens`). Qwen c
 
 Requests with instructions (any personality but *plain*, or when WEB is on) include today's date as a plain fact. Without it, Strata's model assumed it was still 2024 and insisted Pope Leo XIV didn't exist. Phosphor also keeps the findings from your most recent lookup, so "read me what you found" works on the next turn.
 
-## Your own models folder
+## Your models folder (start here)
 
-Download a `.gguf` from Hugging Face (search for a model's name plus "GGUF"), put it in `~/Phosphor/models`, and it shows up under **MODEL** as **[FOLDER]**. No other app is needed: Phosphor runs it with llama.cpp's `llama-server` on a local port (8083), and stops it again when you switch away or quit. **+ ADD FOLDER** (or `/folder add ~/Downloads`) adds more folders; `[models] folders` in config.toml does the same.
+A model is one `.gguf` file. Phosphor runs every `.gguf` in `~/Phosphor/models` (and in folders below it) with llama.cpp's `llama-server` on a local port (8083), and stops it again when you switch away or quit. No other app is needed. Three ways to fill the folder, all shown in the MODEL window when it is empty:
+
+1. **⇩ GET STARTER** (or `/get`): a small free model picked for this machine, downloaded from the publisher's Hugging Face page.
+2. **⇄ IMPORT** (or `/import`): the models you already have in LM Studio or Alpaca (below).
+3. **▤ OPEN FOLDER**: drop any `.gguf` you downloaded in, then **⟳ RESCAN**. On Hugging Face, search for a model's name plus "GGUF"; pick a file a little smaller than your graphics memory. `~/Phosphor/models/README.txt` says the same, for whoever opens the folder first.
+
+**The MODEL window** opens on the **PHOSPHOR** tab: your folder's models, run by Phosphor itself. **LM STUDIO** and **STRATA** tabs appear only when you have them; **ALL** shows everything. `/engines phosphor` (or `[models] sources` in config.toml) hides the others entirely. Phosphor remembers the last model; a folder model loads by itself when Phosphor opens (`[llamacpp] autostart`), while LM Studio and Strata wait for you, since they are other programs. A fresh install with no model shows the guide on the boot screen and in `/start`.
+
+**+ ADD FOLDER** (or `/folder add ~/Downloads`) adds more folders; `[models] folders` in config.toml does the same.
 
 Each file's header is read when the folder is scanned, so the list shows what is really inside: the architecture, layers, how many experts a mixture of experts has and how many fire per token, the trained context, the quantization. Split models (`-00001-of-00003.gguf`) are listed once, with all their parts counted.
 
@@ -174,7 +188,29 @@ For a folder model the MODEL window has three more settings, also on CH2:
 - **Context** (`/context`): 0 keeps the model's default, trimmed by llama.cpp to what fits.
 - **Experts in RAM** (`/moe`): for a mixture of experts bigger than the card, keep the first N layers' experts in system RAM, or all of them (Strata's approach).
 
-**Starter models.** `/get` lists three small Apache-2.0 models and marks the one that suits the machine: Qwen3 0.6B (runs on anything, even integrated graphics or a plain CPU), Qwen3 1.7B (fits a 4 GB card), and Nuro AI's Avalon 2B. The download goes straight to the publisher's Hugging Face page, resumes if interrupted, and nothing else is sent. Models are files you run: only use publishers you trust.
+**Starter models.** `/get` lists three small Apache-2.0 models and marks the one that suits the machine: Qwen3 0.6B (runs on anything, even integrated graphics or a plain CPU), Qwen3 1.7B (fits a 4 GB card), and Nuro AI's Avalon 2B. The download resumes if interrupted, and nothing else is sent. Models are files you run: only use publishers you trust.
+
+### Importing from LM Studio and Alpaca
+
+LM Studio keeps plain `.gguf` files in `~/.lmstudio/models` (or its moved downloads folder); they keep their `publisher/model/` layout in your folder. Alpaca runs its own copy of Ollama, which keeps models in `~/.var/app/com.jeffser.Alpaca/data/.ollama/models` as checksum-named "blobs" plus a small manifest per tag. The model blob is a `.gguf` already, so it only needs a name: `ollama/qwen3-8b/qwen3-8b.gguf`, with a vision model's projector beside it as `mmproj-…`. Ollama's own install (`~/.ollama/models`, `$OLLAMA_MODELS`, or the system service's folder) is found the same way. A blob that is not a `.gguf` (a format only Ollama runs) is listed and left alone.
+
+Three ways to bring them over:
+
+- **move**: the files leave LM Studio and Alpaca, which no longer have them. Instant on the same drive. For Ollama the tags' manifests go into `~/Phosphor/models/.imported-manifests`, so Alpaca doesn't list a model whose file is gone.
+- **link**: a hard link; the same file appears in both places, using no extra space, and both apps keep working. Same drive only.
+- **copy**: a second full copy.
+
+Nothing is ever overwritten, every file is logged before it is touched, and **undo** puts the last import back exactly as it was. From a terminal:
+
+```bash
+phosphor --import all                 # a dry run: what would happen, nothing touched
+phosphor --import all --yes           # move them (add --mode link or --mode copy)
+phosphor --import alpaca --yes        # only Alpaca (or lmstudio)
+phosphor --import all --from /mnt/big/models --yes   # another folder or Ollama store
+phosphor --import-undo                # put the last import back
+```
+
+In the app: `/import` shows the dry run, `/import move` (or `link`, `copy`) does it, `/import undo` reverses it, and **MODEL → ⇄ IMPORT** lets you tick which ones. If the last model you used came from LM Studio and was imported since, Phosphor finds it in your folder at the next start.
 
 ## Benchmarks: `/bench` and `/bench full`
 
@@ -185,6 +221,28 @@ For a folder model the MODEL window has three more settings, also on CH2:
 - the hardware sampled twice a second throughout: every GPU's load and power (average and peak), memory used, temperature, and its **PCIe link while busy** (the highest link seen and the average generation, next to the most the slot can do), plus the CPU's load
 
 Token counts come from the server when it reports them (Phosphor's own engine does, exactly); otherwise they are estimated from the streamed pieces, and the result says which. Every run is a row in `bench.csv` with the machine, distribution, engine, device and context. CH3 shows the best run per model on this machine.
+
+## `/doctor`: why is it this fast?
+
+Generating text is mostly limited by how fast the model's bytes can be read, so the doctor starts there and puts a rough number on each fix:
+
+- **spilling out of graphics memory**: how much lives in system RAM, the speed-up if it all fit, and the options: a smaller quantization of the same model that would fit (named, with its size), a shorter context, or for a mixture of experts `/moe all` instead of splitting whole layers. Experts in RAM on purpose (`/moe`) are called normal, not a fault.
+- **part of the model on the disk**, **the card not used at all** (the CPU build, or the CPU picked), **the integrated GPU getting a share** under Vulkan's `auto`
+- **the PCIe link** from the last `/bench full`: below the slot's maximum, or stuck at its idle speed under load
+- **heat** (85°C and up), **battery power** on a laptop, **other programs holding graphics memory**, LM Studio or Strata still loaded
+- **the answer itself**: thinking several times longer than the answer, a slow first word on a short prompt, speed well under what the memory allows
+
+The estimates come from memory bandwidth; `/bench` before and after is the proof.
+
+## `/compare` and `/card`
+
+`/compare 1 2` (the numbers from `/model`; `this` means the model in use) asks two or three models the same question, one after the other: each loads on its own with graphics memory freed in between, temperature 0, thinking off where it can be. The speeds go in a table and the answers side by side; which is better is yours to judge. `/compare 1 2 -- your own question` asks something else. Results go to `~/.local/share/phosphor/compare.csv`, and Phosphor goes back to the model you were using.
+
+`/card` turns your last benchmark into a 1200×630 picture in the CRT style, the size social sites preview. It prints everything that decides the number (model and quantization, engine and llama.cpp build, context, how many runs, the card and its PCIe link, power, temperature, CPU, RAM and OS) so a number can be compared like with like. No user or computer name goes on it.
+
+![an example /card](docs/card-example.png)
+
+*An example card, with the stand-in readings from the test setup.*
 
 ## CH4: where the experts live
 
@@ -199,12 +257,11 @@ The per-token figures are estimates for understanding; the engine's numbers and 
 
 ## Other models (LM Studio and friends)
 
-Strata runs one model family. **⌬ MODEL** (or `/model`) opens a list with:
+Besides your folder, **⌬ MODEL** (or `/model`) has a tab for each engine you have:
 
-- **[STRATA]**: the default, set up by `[strata]` in config.toml
-- **[FOLDER]**: the models in your own folders, run by Phosphor (above)
-- **[LM STUDIO]**: every chat model in your LM Studio library. Phosphor asks LM Studio's server API (`/api/v1/models`) when the server is running, which also says what's loaded. Otherwise it uses the `lms ls` command, or scans `~/.lmstudio/models` (and a moved downloads folder) for `.gguf` files. Vision projectors, embedding models and extra file shards are skipped. **★** marks names that look uncensored (abliterated, Dolphin, Josiefied, Lexi, uncensored…). That is only a guess from the file name.
-- **[SAVED]** and **[CONFIG]**: your own profiles
+- **STRATA**: set up by `[strata]` in config.toml
+- **LM STUDIO**: every chat model in your LM Studio library. Phosphor asks LM Studio's server API (`/api/v1/models`) when the server is running, which also says what's loaded. Otherwise it uses the `lms ls` command, or scans `~/.lmstudio/models` (and a moved downloads folder) for `.gguf` files. Vision projectors, embedding models and extra file shards are skipped. **★** marks names that look uncensored (abliterated, Dolphin, Josiefied, Lexi, uncensored…). That is only a guess from the file name.
+- saved profiles sit under their engine's tab, marked **[SAVED]**; **OTHER** holds `[[profiles]]` from config.toml
 
 Selecting a model shows **what it is** beside the list: the name decoded (family, size, fine-tune, quantization), its context length and abilities, and the fit estimate for this machine.
 
@@ -322,7 +379,7 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, 250 tests, plus offscreen screenshots and CPU measurements):
+Tested in a Linux sandbox (`python -m pytest`, about 280 tests, plus offscreen screenshots and CPU measurements):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
@@ -337,6 +394,7 @@ Tested in a Linux sandbox (`python -m pytest`, 250 tests, plus offscreen screens
 - what models are told: no personality prompt contains a hypothetical about what you might say or a story about being a voice, *plain* sends no system message, and old saved profiles are upgraded. Mock servers cover a model that writes your next turn, one whose thinking has no opening tag, and a server that refuses a stop list. The echo and phantom-phrase filters are tested too.
 - the CRT terminal and both channels: word-wrapping that never splits a streamed word, notes that wait until an answer pauses, the teletype pacing, the CH2 prompt and its keys, re-layout on resize, and that redrawing only the changed rows gives exactly the same pixels as redrawing everything
 - the voice display timing, the audio plumbing (with stand-in commands), and the installer's config upgrade over untouched and edited configs
+- 0.7: importing from stand-in LM Studio folders and Ollama stores (two tags on one blob, a vision projector, a blob that is not a .gguf), move, link and copy, refusing to overwrite or to copy without room, and undo putting everything back; the import command line in a scratch home folder; the MODEL window's tabs and empty-folder guide; a fresh start loading the folder model by itself and a start with no model at all; `/start` completing all seven steps as they happen; `/doctor` on made-up machines (spill to RAM with the quantization that would fit, a mixture of experts, the CPU build, battery, heat, a stuck PCIe link, other programs in graphics memory); `/compare` between a folder model and Strata; `/card` producing a real PNG
 - 0.6: the real llama.cpp `llama-server` (build b12017, CPU and Vulkan builds fetched by `scripts/get-llama.sh`) loading a tiny generated model, answering through Phosphor's client with exact token counts, and its load log parsed; a stand-in llama-server for two-GPU device choice, failures and restarts; reading GGUF headers (dense, mixture of experts, split files); the placement estimates; the build choice for every driver and card case (stand-in `nvidia-smi`); AMD and Intel cards read from stand-in sysfs trees; CPU generations; Rocky, Fedora, Bazzite, CachyOS and Mint recognised; the benchmark monitor; the starter download with resume (local stand-in server); CH3, CH4 and every new command in a real offscreen window; and a full `install.sh` run in a scratch home folder upgrading an edited 0.5.2 config
 
 **Not tested**, because the sandbox has no sound hardware, GPU or real web access:
@@ -347,6 +405,7 @@ Tested in a Linux sandbox (`python -m pytest`, 250 tests, plus offscreen screens
 - real DuckDuckGo, Wikipedia and vatican.va responses
 - Strata's real tool calling with Qwen3.6
 - the real LM Studio. The API calls follow LM Studio's documentation, but haven't been run against the app itself. If loading fails, the transcript shows LM Studio's own error message.
+- importing from a real Alpaca or Ollama install (the layout follows Ollama's documented manifest format; `phosphor --import all` without `--yes` shows what it would do first), and whether every Ollama model runs in llama.cpp (a few newer ones use formats only Ollama runs; `--import-undo` puts them back)
 - PDF reading with a real `pdftotext`
 - Whisper on a GPU
 - the real hardware gauges on your machines

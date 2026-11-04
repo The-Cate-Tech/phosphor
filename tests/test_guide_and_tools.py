@@ -1,0 +1,189 @@
+"""0.7: /start, /import, /engines, /doctor, /compare and /card, through a real
+(offscreen) window with a fake llama-server and a mock Strata."""
+
+import json
+
+import pytest
+from PySide6.QtGui import QImage
+
+from phosphor import compare, importer, models
+from phosphor.ui import card as card_mod
+
+from test_pages import HW, app, page, printed, pump, win  # noqa: F401  (fixtures)
+
+
+def folder_model(app, win):
+    if not win.models_scanned():
+        win.scan_models()
+        assert pump(app, lambda: win.models_scanned(), 10)
+    return next(p for p in win.known_profiles() if p.is_folder)
+
+
+def test_start_walks_through_the_steps_as_things_happen(app, win):
+    win.guide.reset()
+    win._send_text("/start")
+    text = printed(win)
+    assert "## START HERE" in text or "## YOUR FIRST RUN" in text
+    # the folder already holds a model, so step 1 is done and step 2 is shown
+    assert "✓ 1. Get a model" in text and "▸ 2. Load it" in text
+    assert "STEP 2 OF 7: LOAD IT" in text
+    prof = folder_model(app, win)
+    win.switch_model(prof)
+    assert pump(app, lambda: "✓ STEP 2 DONE: Load it" in printed(win), 20)
+    assert "STEP 3 OF 7: ASK IT SOMETHING" in printed(win)
+    win._send_text("hello")
+    assert pump(app, lambda: "✓ STEP 3 DONE" in printed(win), 15)
+    win.term.show_channel("stats")
+    assert pump(app, lambda: "✓ STEP 4 DONE" in printed(win))
+    win.term.show_channel("experts")
+    assert pump(app, lambda: "✓ STEP 5 DONE" in printed(win))
+    win.term.show_channel("chat")
+    win._send_text("/bench")
+    assert pump(app, lambda: "✓ STEP 6 DONE" in printed(win), 20)
+    win._send_text("/doctor")
+    assert pump(app, lambda: "✓ STEP 7 DONE" in printed(win), 15)
+    assert "last step of /start" in printed(win)
+    assert not win.guide.active and win.guide.finished
+    win._send_text("/start")
+    assert "All seven done" in printed(win)
+    win._send_text("/start off")
+    assert win.guide.state.get("off")
+
+
+def test_doctor_reads_the_running_folder_model(app, win):
+    prof = folder_model(app, win)
+    win.switch_model(prof)
+    assert pump(app, lambda: win.engine.profile is prof and win.server_online(), 20)
+    win._send_text("/doctor")
+    assert pump(app, lambda: "## DOCTOR" in printed(win), 15)
+    text = printed(win)
+    assert "Tiny-MoE-A1B-Q4_K_M" in text and "Estimates come from memory bandwidth" in text
+    assert any(m in text for m in ("✓ OK", "▸ FIX", "? CHECK"))
+
+
+def test_engines_hide_and_show(app, win):
+    win._send_text("/engines phosphor")
+    text = printed(win)
+    assert "PHOSPHOR   on" in text and "LM STUDIO  off" in text and "STRATA     off" in text
+    assert models.sources(win.cfg) == ["phosphor"]
+    assert pump(app, lambda: win.models_scanned())
+    assert all(p.is_folder for p in win.known_profiles())
+    win._send_text("/engines all")
+    assert models.sources(win.cfg) == list(models.ENGINES)
+    assert pump(app, lambda: any(p.name == "Strata" for p in win.known_profiles()))
+
+
+def test_import_dry_run_then_move_then_undo(app, win, tmp_path, monkeypatch):
+    lms = tmp_path / "lms"
+    f = lms / "pub" / "Repo-GGUF" / "Small-Q4_K_M.gguf"
+    f.parent.mkdir(parents=True)
+    from make_gguf import write_tiny
+    write_tiny(f)
+    monkeypatch.setattr(importer, "LOG_PATH", tmp_path / "imports.jsonl")
+    monkeypatch.setattr(importer, "find", lambda source="all": importer.find_lmstudio([lms]))
+    win._send_text("/import")
+    assert pump(app, lambda: "## IMPORT   (a dry run" in printed(win), 10)
+    assert f.exists()
+    win._send_text("/import move")
+    assert pump(app, lambda: "Done: 1 model(s) now in" in printed(win), 10)
+    moved = win.folder / "pub" / "Repo-GGUF" / "Small-Q4_K_M.gguf"
+    assert moved.exists() and not f.exists()
+    assert pump(app, lambda: win.models_scanned() and any(
+        p.path == str(moved) for p in win.known_profiles()), 10)
+    win._send_text("/import undo")
+    assert pump(app, lambda: "Put back 1 file(s)" in printed(win), 10)
+    assert f.exists() and not moved.exists()
+
+
+def test_compare_two_models_side_by_side_then_back(app, win, monkeypatch, tmp_path):
+    monkeypatch.setattr(compare, "PATH", tmp_path / "compare.csv")
+    assert pump(app, lambda: win.server_online())
+    folder_model(app, win)
+    win._send_text("/compare")
+    assert "## COMPARE" in printed(win) and "/compare 1 2" in printed(win)
+    names = [p.name for p in win.known_profiles()]
+    a = names.index("Tiny-MoE-A1B-Q4_K_M") + 1
+    b = names.index("Strata") + 1
+    win._send_text(f"/compare {a} {b} -- say hello")
+    assert pump(app, lambda: not win._comparing and "Which answer is better" in printed(win), 40)
+    text = printed(win)
+    assert "question: say hello" in text and "tok/s" in text and " │ " in text
+    rows = (tmp_path / "compare.csv").read_text().splitlines()
+    assert len(rows) == 3 and "Tiny-MoE-A1B-Q4_K_M" in rows[1]
+    # back on the model it started with (Strata), the engine stopped
+    assert pump(app, lambda: win.engine.profile is not None
+                and win.engine.profile.name == "Strata" and win.model_btn.isEnabled(), 20)
+    win._send_text(f"/compare {a} {a}")
+    assert "the same one twice" in printed(win)
+
+
+def test_card_after_a_bench_is_a_real_png_with_no_private_names(app, win, tmp_path,
+                                                                 monkeypatch):
+    monkeypatch.setattr(card_mod, "card_dir", lambda: tmp_path / "cards")
+    win._send_text("/card")
+    assert "No benchmark yet" in printed(win)
+    win._send_text("/bench")
+    assert pump(app, lambda: win._last_bench is not None, 20)
+    win._send_text("/card")
+    assert win.last_card is not None and win.last_card.exists()
+    img = QImage(str(win.last_card))
+    assert (img.width(), img.height()) == (1200, 630)
+    lines = card_mod.card_lines({"model": "m", "tok_s": 87.4, "gpu": "RTX 4060", "cpu": "R7",
+                                 "pcie_now": "Gen4 x8", "pcie_max": "Gen4 x8",
+                                 "mode": "full", "runs": 3, "version": "0.7.0",
+                                 "counts": "server", "build": "b12017", "engine": "llama.cpp"})
+    assert lines["big"] == "87.4" and "median of 3" in lines["engine"]
+    assert "(max" not in lines["gpu"]  # the same link twice is said once
+    import getpass
+    import socket
+    blob = json.dumps(lines)
+    assert getpass.getuser() not in blob and socket.gethostname() not in blob
+
+
+@pytest.mark.fresh
+def test_a_fresh_start_loads_the_folder_model_by_itself(app, win):
+    from phosphor import llamacpp
+    assert pump(app, lambda: win.engine.profile is not None and win.engine.profile.is_folder
+                and win.server_online(), 20)
+    assert llamacpp.current is not None and llamacpp.current.running
+    assert win.engine_name() == "llamacpp" and not win.no_model
+    assert "Tiny-MoE-A1B-Q4_K_M" in win.model_btn.text()
+
+
+def test_no_model_and_no_strata_means_the_guide(app, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from phosphor import bench, config, testlog
+    from phosphor.plugins import load_registry
+    from phosphor.ui import picker
+    from phosphor.ui import window as window_mod
+    monkeypatch.setattr(picker, "strata_installed", lambda: False)
+    monkeypatch.setattr(window_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(models, "STATE_PATH", tmp_path / "models.json")
+    monkeypatch.setattr(bench, "BENCH_PATH", tmp_path / "bench.csv")
+    monkeypatch.setattr(testlog, "PATH", tmp_path / "testlog.csv")
+    monkeypatch.setattr(models, "discover_lmstudio", lambda *a, **k: [])
+    cfg = config.load(Path("/nonexistent.toml"))
+    cfg["strata"]["url"] = "http://127.0.0.1:9"
+    cfg["lmstudio"]["url"] = "http://127.0.0.1:9"
+    cfg["tts"]["backend"] = "none"
+    cfg["ui"]["boot_animation"] = False
+    cfg["ui"]["show_hardware"] = False
+    cfg["stt"]["preload"] = False
+    cfg["models"]["folders"] = [str(tmp_path / "empty")]
+    w = window_mod.MainWindow(cfg, load_registry(), hw=HW)
+    try:
+        w.show()
+        assert w.no_model and w.engine_name() == "none"
+        assert "none yet" in w.model_btn.text()
+        assert w.launch_btn.isHidden() and w.stop_btn.isHidden()
+        boot = w.term.screen_text()
+        assert "phosphor / llama.cpp" in boot and "none yet" in boot and "/start" in boot
+        assert pump(app, lambda: "## START HERE" in printed(w), 5)  # first run
+        w._send_text("what is up?")
+        assert "No model yet" in "\n".join(a for a in [w.log.toPlainText()])
+        w._send_text("/doctor")
+        assert pump(app, lambda: "No model yet" in printed(w), 10)
+    finally:
+        w.closeEvent = lambda e: (w.engine.shutdown(), e.accept())
+        w.close()

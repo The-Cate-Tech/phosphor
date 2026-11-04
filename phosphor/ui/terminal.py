@@ -258,21 +258,22 @@ BOOT_TEXT = [
     "SPEECH IN .......................... whisper / {stt}",
     "SPEECH OUT ......................... {tts}",
     "LOOKUPS ............................ {tools}",
-    "INFERENCE ENGINE ................... strata @ {url}",
+    "INFERENCE ENGINE ................... {engine}",
+    "MODEL .............................. {model}",
     "",
     "\x1b[32mREADY.\x1b[0m",
     "",
-    "Press \x1b[1m[LAUNCH STRATA]\x1b[0m to bring the model online,",
-    "or \x1b[1m[SHELL]\x1b[0m for a command line.",
+    "{hint1}",
+    "{hint2}",
     "",
     "\x1b[2mCH1 = this screen.  CH2 = chat terminal (ALT+2, or click CH2 below).\x1b[0m",
     "\x1b[2mCH3 = stats and benchmarks.  CH4 = where the model's experts live.\x1b[0m",
-    "\x1b[2mOn CH2, type /help for commands or /tour if you are new to this.\x1b[0m",
+    "\x1b[2mOn CH2: /start walks you through it, /help lists every command.\x1b[0m",
     "",
 ]
 
 
-CHANNELS = [("strata", "CH1 STRATA"), ("chat", "CH2 CHAT"), ("stats", "CH3 STATS"),
+CHANNELS = [("strata", "CH1 ENGINE"), ("chat", "CH2 CHAT"), ("stats", "CH3 STATS"),
             ("experts", "CH4 EXPERTS")]
 PAGES = ("stats", "experts")  # drawn from data by the window, not typed into
 

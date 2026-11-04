@@ -100,6 +100,9 @@ unload_others = true       # keep one LM Studio model in memory at a time (8 GB 
 # llama.cpp engine; no LM Studio needed. The first folder is where /get puts starter
 # models. Folders added with ADD FOLDER (MODEL window) or /folder add are kept too.
 folders = ["~/Phosphor/models"]
+# Which engines the MODEL window shows. Phosphor's own (your folder) is always on; the
+# others only matter if you have them installed. /engines changes this from the app.
+sources = ["phosphor", "lmstudio", "strata", "other"]
 
 [llamacpp]
 # Phosphor's own engine for the models folder: llama.cpp's llama-server.
@@ -108,12 +111,13 @@ command = "auto"
 port = 8083                # localhost only
 threads = 0                # 0 = one per physical core
 extra_args = []            # anything else for llama-server, e.g. ["--flash-attn", "on"]
+autostart = true           # load the last folder model as soon as Phosphor opens
 # Which card, how much context and how many experts stay in system RAM are set per
 # model in the MODEL window (or /gpu, /context, /moe on CH2).
 
 # ---------------------------------------------------------------- other models
-# The MODEL button lists Strata, your models folder, every chat model in your LM
-# Studio library and the profiles below. Profiles saved from that window live in ~/.local/share/phosphor/models.json.
+# The MODEL button lists your models folder first, then (when installed) LM Studio's
+# library, Strata and the profiles below, each under its own tab. Profiles saved from that window live in ~/.local/share/phosphor/models.json.
 # Anything that speaks the OpenAI chat API works: LM Studio (port 1234), llama.cpp's
 # llama-server, Ollama (port 11434). Uncomment and edit to add your own:
 #

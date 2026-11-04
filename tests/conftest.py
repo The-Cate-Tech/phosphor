@@ -1,0 +1,22 @@
+"""Shared test setup: the windows under test behave like Dennis's laptop, where Strata
+is installed, unless a test says otherwise (pass strata=False via the fixture)."""
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _strata_installed(monkeypatch, request):
+    if "no_strata" in request.keywords:
+        want = False
+    else:
+        want = True
+    try:
+        from phosphor.ui import picker
+    except Exception:  # no Qt in this environment: nothing to patch
+        return
+    monkeypatch.setattr(picker, "strata_installed", lambda: want)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "no_strata: run as if Strata were not installed")
+    config.addinivalue_line("markers", "fresh: a first start, with nothing picked before")

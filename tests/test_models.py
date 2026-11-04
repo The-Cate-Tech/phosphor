@@ -104,7 +104,8 @@ def test_saved_profile_overrides_the_discovered_one_with_the_same_name(tmp_path)
     mine = Profile(name="bartowski/Dolphin", source="lmstudio").with_style("creative")
     models.save_profile(mine, state_path)
     merged = models.all_profiles(cfg, [found], models.load_state(state_path))
-    assert merged[0].name == "Strata" and merged[0].kind == "strata"
+    strata = [p for p in merged if p.name == "Strata"]
+    assert strata and strata[0].kind == "strata" and merged[-1].name == "Strata"
     dolphin = [p for p in merged if p.name == "bartowski/Dolphin"]
     assert len(dolphin) == 1 and dolphin[0].source == "saved"
     assert dolphin[0].temperature == 1.0 and dolphin[0].persona == "creative"
@@ -230,20 +231,30 @@ def test_picker_offers_lm_studio_models_and_applies_the_creative_style(tmp_path)
     dlg = ModelPicker(cfg, models.builtin_profile(cfg), discover=lambda: found,
                       state_path=tmp_path / "models.json")
     end = time.time() + 5
-    while dlg.list.count() < 3 and time.time() < end:
+    while not dlg.scanned and time.time() < end:
         app.processEvents()
         time.sleep(0.01)
-    rows = [dlg.list.item(i).text() for i in range(dlg.list.count())]
-    assert rows[0].startswith("● ") and "[STRATA]" in rows[0]
-    assert "★" in rows[1] and "4.9 GB" in rows[1] and "★" not in rows[2]
+    tabs = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
+    assert tabs == ["PHOSPHOR · 0", "LM STUDIO · 2", "STRATA", "ALL · 3"]
+    # Phosphor's own tab comes first; empty, it shows the guide instead of a list
+    assert dlg.stack.currentIndex() == 1
+    assert "YOUR MODELS FOLDER IS EMPTY" in dlg.guide.toPlainText()
+    assert "GET STARTER" in dlg.guide.toPlainText() and "IMPORT" in dlg.guide.toPlainText()
+    dlg.tabs.setCurrentIndex(2)
+    assert dlg.list.item(0).text().startswith("● ") and "Strata" in dlg.list.item(0).text()
     assert not dlg.save_btn.isEnabled()  # Strata's settings live in config.toml
-    dlg.list.setCurrentRow(1)
+    dlg.tabs.setCurrentIndex(1)
+    rows = [dlg.list.item(i).text() for i in range(dlg.list.count())]
+    assert "★" in rows[0] and "4.9 GB" in rows[0] and "★" not in rows[1]
+    assert "[LM STUDIO]" not in rows[0]  # the tab already says where they are from
+    dlg.list.setCurrentRow(0)
     dlg.style_box.setCurrentIndex(dlg.style_box.findData("creative"))
     assert dlg.temp.value() == pytest.approx(1.0)
     dlg.save_btn.click()
     assert models.load_state(tmp_path / "models.json")["profiles"][0]["temperature"] == 1.0
-    dlg.list.setCurrentRow(1)
+    dlg.list.setCurrentRow(0)
     assert "[SAVED]" in dlg.list.currentItem().text()
+    assert models.load_state(tmp_path / "models.json")["picker_tab"] == "lmstudio"
     dlg._use()
     assert dlg.chosen.name == "bartowski/Dolphin3.0-8B"
     assert dlg.chosen.persona == "creative" and dlg.free_memory
@@ -390,18 +401,22 @@ def test_picker_folder_models_get_engine_settings(tmp_path):
     dlg = ModelPicker(cfg, models.builtin_profile(cfg), discover=lambda: found, hw=hw,
                       state_path=tmp_path / "models.json")
     end = time.time() + 5
-    while dlg.list.count() < 3 and time.time() < end:
+    while not dlg.scanned and time.time() < end:
         app.processEvents()
         time.sleep(0.01)
+    assert dlg.tabs.tabText(0) == "PHOSPHOR · 1" and dlg.stack.currentIndex() == 0
     rows = [dlg.list.item(i).text() for i in range(dlg.list.count())]
-    assert "[FOLDER] Qwen3-30B-A3B-Q4_K_M" in rows[1] and "1 in your folders, 1 in LM Studio" \
-        in dlg.status.text()
+    assert [r.strip() for r in rows] == ["Qwen3-30B-A3B-Q4_K_M  18.6 GB"]
+    assert "1 in your folder, 1 in LM Studio" in dlg.status.text()
+    assert "~/Phosphor/models" in dlg.hint.text() or "models folder" in dlg.hint.text()
     labels = [dlg.device_box.itemText(i) for i in range(dlg.device_box.count())]
     assert labels[1].startswith("GPU 0: RTX 4070 Ti SUPER (16 GB, PCIe Gen4 x16")
     assert "all cards, split by layers" in labels and labels[-1].startswith("CPU only")
-    dlg.list.setCurrentRow(2)  # LM Studio: the engine rows are not ours to set
+    dlg.tabs.setCurrentIndex(1)  # LM Studio: the engine rows are not ours to set
+    dlg.list.setCurrentRow(0)
     assert not dlg.device_box.isEnabled() and not dlg.moe.isEnabled()
-    dlg.list.setCurrentRow(1)
+    dlg.tabs.setCurrentIndex(0)
+    dlg.list.setCurrentRow(0)
     assert dlg.device_box.isEnabled() and dlg.ctx.isEnabled()
     assert "llama-server" in dlg.details.toPlainText()
     dlg.device_box.setCurrentIndex(dlg.device_box.findData("gpu:1"))
@@ -410,6 +425,44 @@ def test_picker_folder_models_get_engine_settings(tmp_path):
     dlg._use()
     p = dlg.chosen
     assert (p.device, p.want_context, p.cpu_moe, p.is_folder) == ("gpu:1", 16384, -1, True)
+
+
+def test_sources_hide_other_engines_and_phosphor_always_stays(tmp_path):
+    cfg = config.load(tmp_path / "none.toml")
+    state = tmp_path / "models.json"
+    found = [Profile(name="mine", source="folder", kind="llamacpp", path="/m/mine.gguf"),
+             Profile(name="theirs", source="lmstudio", key="theirs")]
+    names = [p.name for p in models.all_profiles(cfg, found, models.load_state(state))]
+    assert names == ["mine", "theirs", "Strata"]  # your folder first, Strata last
+    assert models.set_sources(["lmstudio"], state) == ["phosphor", "lmstudio"]
+    names = [p.name for p in models.all_profiles(cfg, found, models.load_state(state))]
+    assert names == ["mine", "theirs"]
+    models.set_sources(["phosphor"], state)
+    assert [p.name for p in models.all_profiles(cfg, found, models.load_state(state))] == ["mine"]
+    assert models.sources(cfg, state) == ["phosphor"]
+    models.set_sources(None, state)
+    assert models.sources(cfg, state) == list(models.ENGINES)
+    assert [models.engine_of(p) for p in found] == ["phosphor", "lmstudio"]
+
+
+def test_default_profile_prefers_the_folder_and_finds_moved_models(tmp_path, monkeypatch):
+    cfg = config.load(tmp_path / "none.toml")
+    state = tmp_path / "models.json"
+    folder = tmp_path / "Phosphor"
+    cfg["models"]["folders"] = [str(folder)]
+    assert models.default_profile(cfg, state) is None  # nothing anywhere yet
+    import make_gguf
+    (folder / "lmstudio-community" / "Tiny-GGUF").mkdir(parents=True)
+    make_gguf.write_tiny(folder / "lmstudio-community" / "Tiny-GGUF" / "Tiny-Q4_K_M.gguf")
+    first = models.default_profile(cfg, state)
+    assert first is not None and first.is_folder and first.name.endswith("Tiny-Q4_K_M")
+    # last used: an LM Studio model whose file has since been imported into the folder
+    gone = Profile(name="lmstudio-community/Tiny-Q4_K_M", source="lmstudio", key="tiny",
+                   path="lmstudio-community/Tiny-GGUF/Tiny-Q4_K_M.gguf")
+    models.set_active(gone, state)
+    monkeypatch.setattr(models, "lmstudio_roots", lambda home=None: [tmp_path / "nothing"])
+    back = models.default_profile(cfg, state)
+    assert back.is_folder and back.path.endswith("Tiny-Q4_K_M.gguf")
 
 
 def test_folders_added_from_the_app_are_kept(tmp_path):
@@ -432,3 +485,11 @@ def test_find_lmstudio_file_tolerates_loose_paths(tmp_path):
     assert models.find_lmstudio_file("minicpm5-2b-heretic", roots=r) == f
     assert models.find_lmstudio_file("minicpm5-2b-heretic-GGUF", roots=r) == f
     assert models.find_lmstudio_file("nothing-like-it", roots=r) is None
+
+
+def test_imported_ollama_models_are_not_named_twice(tmp_path):
+    import make_gguf
+    d = tmp_path / "ollama" / "qwen3-8b"
+    d.mkdir(parents=True)
+    make_gguf.write_tiny(d / "qwen3-8b.gguf")
+    assert [p.name for p in models.scan_folders([tmp_path])] == ["ollama/qwen3-8b"]

@@ -213,6 +213,52 @@ class Profile:
         return self
 
 
+# The engines a model can run on, in the order the MODEL window shows them. Phosphor's
+# own engine (llama.cpp's llama-server on your models folder) comes first: it is the one
+# that needs no other app.
+ENGINES = ("phosphor", "lmstudio", "strata", "other")
+ENGINE_LABEL = {"phosphor": "PHOSPHOR", "lmstudio": "LM STUDIO", "strata": "STRATA",
+                "other": "OTHER"}
+
+
+def engine_of(p: "Profile") -> str:
+    """phosphor | lmstudio | strata | other: who runs this profile's model."""
+    if p.kind == "llamacpp" or p.source == "folder":
+        return "phosphor"
+    if p.source == "builtin" or p.kind == "strata":
+        return "strata"
+    if p.is_lmstudio or ":1234" in (p.url or ""):
+        return "lmstudio"
+    return "other"
+
+
+def sources(cfg: dict, path: Path | None = None) -> list[str]:
+    """The engines Phosphor shows (config [models] sources, or what /engines set).
+    Phosphor's own engine is always on: it is the one Phosphor needs no help for."""
+    state = load_state(path)
+    want = state.get("sources")
+    if not isinstance(want, list):
+        want = (cfg.get("models", {}) or {}).get("sources") or list(ENGINES)
+    want = [w for w in (str(x).lower().replace(" ", "") for x in want) if w in ENGINES]
+    if "phosphor" not in want:
+        want.insert(0, "phosphor")
+    return want
+
+
+def set_sources(want: list[str] | None, path: Path | None = None) -> list[str]:
+    """Remember which engines to show (None = back to config.toml's list)."""
+    state = load_state(path)
+    if want is None:
+        state.pop("sources", None)
+    else:
+        clean = [w for w in ENGINES if w in want]
+        if "phosphor" not in clean:
+            clean.insert(0, "phosphor")
+        state["sources"] = clean
+    save_state(state, path)
+    return state.get("sources") or []
+
+
 def persona_prompt(profile: "Profile | None", cfg: dict) -> str:
     """The system prompt a profile asks for. Empty means: send no system prompt at all."""
     if profile is None:
@@ -317,10 +363,42 @@ def active_profile(cfg: dict, path: Path | None = None) -> Profile | None:
     raw = state.get("active_profile")
     if isinstance(raw, dict) and raw.get("name") == want:
         try:
-            return Profile.from_dict(raw)
+            p = Profile.from_dict(raw)
         except (TypeError, ValueError):
             return None
+        if p.is_lmstudio and p.path and not find_lmstudio_file(p.path, p.key, p.name):
+            moved = _folder_copy_of(cfg, p, path)  # imported into your folder since
+            if moved is not None:
+                return moved
+        return p
     return None
+
+
+def _folder_copy_of(cfg: dict, p: "Profile", path: Path | None = None) -> "Profile | None":
+    """The folder model with the same file name as an LM Studio profile, if there is one."""
+    fname = Path(p.path or p.key or "").name.lower()
+    if not fname.endswith(".gguf"):
+        return None
+    for f in discover_folders(cfg, path):
+        if Path(f.path).name.lower() == fname:
+            return f
+    return None
+
+
+def default_profile(cfg: dict, path: Path | None = None) -> "Profile | None":
+    """What to start with: the model used last; on a fresh install, the first model in
+    your folder (Phosphor's own engine). None = nothing to run yet."""
+    p = active_profile(cfg, path)
+    if p is not None:
+        return p
+    state = load_state(path)
+    if state.get("active") == "Strata" and "strata" in sources(cfg, path):
+        return None  # Strata was picked on purpose last time
+    try:
+        mine = discover_folders(cfg, path)
+    except Exception:
+        mine = []
+    return mine[0] if mine else None
 
 
 # ------------------------------------------------------------------ LM Studio
@@ -539,7 +617,10 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 continue
             rel = gguf.relative_to(root).as_posix()
             label = re.sub(r"\.gguf$", "", _SHARD.sub(".gguf", name), flags=re.I)
-            full = f"{rel.rsplit('/', 1)[0]}/{label}" if "/" in rel else label
+            folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+            if folder.rsplit("/", 1)[-1] == label:  # ollama/qwen3-8b/qwen3-8b.gguf
+                folder = folder.rsplit("/", 1)[0] if "/" in folder else ""
+            full = f"{folder}/{label}" if folder else label
             if full in out:
                 continue
             info = gguf_info.read_info(gguf)
@@ -608,6 +689,8 @@ def discover_all(cfg: dict, path: Path | None = None) -> list[Profile]:
         found += discover_folders(cfg, path)
     except Exception:
         pass
+    if "lmstudio" not in sources(cfg, path):
+        return found
     lm = cfg.get("lmstudio", {}) or {}
     try:
         found += discover_lmstudio(lm.get("url", LMSTUDIO_URL), lm.get("api_key", ""))
@@ -884,14 +967,23 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
 
 def all_profiles(cfg: dict, discovered: list[Profile] | None = None,
                  state: dict | None = None) -> list[Profile]:
-    """Builtin, then config, then saved, then discovered; a name is only used once."""
+    """Every model Phosphor can run, a name used once: your folder first (Phosphor's own
+    engine), then saved profiles, LM Studio, Strata and the config's own profiles.
+    Engines switched off with /engines or [models] sources are left out."""
     state = state if state is not None else load_state()
+    want = state.get("sources")
+    if not isinstance(want, list):
+        want = (cfg.get("models", {}) or {}).get("sources") or list(ENGINES)
+    want = set(want) | {"phosphor"}
+    found = list(discovered or [])
+    groups = ([p for p in found if p.is_folder], saved_profiles(state),
+              [p for p in found if not p.is_folder], [builtin_profile(cfg)],
+              config_profiles(cfg))
     merged: list[Profile] = []
     seen: set[str] = set()
-    for group in ([builtin_profile(cfg)], config_profiles(cfg), saved_profiles(state),
-                  discovered or []):
+    for group in groups:
         for p in group:
-            if p.name not in seen:
+            if p.name not in seen and engine_of(p) in want:
                 seen.add(p.name)
                 merged.append(p)
     return merged

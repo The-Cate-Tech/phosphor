@@ -43,7 +43,7 @@ def app():
 
 
 @pytest.fixture
-def win(app, tmp_path, monkeypatch):
+def win(app, tmp_path, monkeypatch, request):
     exe = tmp_path / "bin" / "llama-server"
     exe.parent.mkdir()
     exe.write_text(f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = {str(FAKE)!r}\n"
@@ -70,12 +70,15 @@ def win(app, tmp_path, monkeypatch):
     cfg["models"]["folders"] = [str(folder)]
     cfg["llamacpp"]["command"] = str(exe)
     cfg["llamacpp"]["port"] = 18600 + os.getpid() % 300
+    if "fresh" not in request.keywords:  # most tests: Strata was picked last time
+        models.set_active("Strata", tmp_path / "models.json")
     w = window_mod.MainWindow(cfg, load_registry(), hw=HW)
     w.handler = handler
     w.folder = folder
     w.resize(1280, 820)
     w.show()
-    pump(app, lambda: w.server_online())
+    if "fresh" not in request.keywords:
+        pump(app, lambda: w.server_online())
     yield w
     w.closeEvent = lambda e: (w.engine.shutdown(), llamacpp.stop_current(), e.accept())
     w.close()
@@ -109,7 +112,7 @@ def test_alt_keys_and_buttons_reach_all_four_channels(app, win):
         win.eventFilter(win.term, ev)
         assert win.term.channel == name
     labels = [lbl for _, lbl, _ in win.term._channel_buttons()]
-    assert labels == ["CH1 STRATA", "CH2 CHAT", "CH3 STATS", "CH4 EXPERTS"]
+    assert labels == ["CH1 ENGINE", "CH2 CHAT", "CH3 STATS", "CH4 EXPERTS"]
     rects = [r for _, _, r in win.term._channel_buttons()]
     assert all(a.right() < b.left() for a, b in zip(rects, rects[1:]))  # no overlap
 

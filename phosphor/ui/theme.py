@@ -73,9 +73,12 @@ QListWidget {{
 }}
 QListWidget::item {{ padding: 4px 6px; }}
 QListWidget::item:selected {{ background: #1d3a2a; color: {GREEN}; }}
-QComboBox, QDoubleSpinBox {{
+QComboBox, QDoubleSpinBox, QSpinBox {{
     background: #070b08; color: {GREEN}; border: 1px solid {PANEL_EDGE};
     border-radius: 3px; padding: 4px 6px;
+}}
+QComboBox:disabled, QDoubleSpinBox:disabled, QSpinBox:disabled, QCheckBox:disabled {{
+    color: #5a5345;
 }}
 QComboBox QAbstractItemView {{ background: #070b08; color: {GREEN}; }}
 QMenu {{
@@ -89,5 +92,13 @@ QScrollBar:vertical {{ background: #0c0b09; width: 10px; }}
 QScrollBar::handle:vertical {{ background: {PANEL_EDGE}; border-radius: 4px; min-height: 20px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 QSplitter::handle {{ background: {PANEL_BG}; width: 6px; }}
+QTabBar::tab {{
+    background: #1a1813; color: {DIM}; border: 1px solid {PANEL_EDGE}; border-bottom: none;
+    padding: 6px 14px; margin-right: 2px; letter-spacing: 2px; font-weight: bold;
+    border-top-left-radius: 4px; border-top-right-radius: 4px;
+}}
+QTabBar::tab:selected {{ background: #060a07; color: {GREEN}; }}
+QTabBar::tab:hover {{ color: {LABEL}; }}
+QLabel#guide {{ color: {GREEN}; font-size: 12px; }}
 QStatusBar {{ background: #0d0c0a; color: {DIM}; border-top: 1px solid {PANEL_EDGE}; }}
 """

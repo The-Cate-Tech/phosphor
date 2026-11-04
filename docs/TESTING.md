@@ -13,16 +13,28 @@ say so in the `/testlog` note.
 
 ## The four channels
 
-- [ ] **CH1**: LAUNCH STRATA starts Strata (where installed). $ SHELL gives a prompt.
+- [ ] **CH1 ENGINE**: llama-server's log while a folder model loads; LAUNCH STRATA starts
+      Strata (only shown where installed). $ SHELL gives a prompt.
 - [ ] **CH2**: `/tour`, `/help`, Tab completion, Up/Down, Ctrl+L, Ctrl+C during an answer.
 - [ ] **CH3** (Alt+3): machine, generation, distro, live load and memory for each GPU,
       the PCIe link. It redraws every 2 s and stops when hidden.
 - [ ] **CH4** (Alt+4): the layout of the running model; `/experts off` and `on`.
 
+## A fresh start (do this once per machine, on a new user or after moving
+## ~/.local/share/phosphor and ~/Phosphor aside)
+
+- [ ] No model anywhere: the boot screen says "none yet", CH2 shows `/start`, MODEL opens
+      on an empty PHOSPHOR tab with the guide.
+- [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
+
 ## Models
 
 - [ ] Strata answers a typed question and a spoken one (F9 and VOICE).
-- [ ] `/get` suggests a starter; `/get` it; it appears under MODEL as [FOLDER].
+- [ ] `/get` suggests a starter; `/get` it; it appears under MODEL's PHOSPHOR tab.
+- [ ] `phosphor --import all` (dry run) lists LM Studio and Alpaca models correctly;
+      `--yes` moves them; they load from the PHOSPHOR tab; `--import-undo` puts them back
+      and LM Studio and Alpaca see them again. Note any Ollama model llama.cpp can't load.
+- [ ] Restart Phosphor: the last folder model loads by itself.
 - [ ] Pick the starter: CH1 shows llama-server loading, the status bar says ONLINE,
       it answers. `/copy log` holds the command line.
 - [ ] A bigger model from the folder (and from LM Studio, if installed). The MODEL window
@@ -40,6 +52,10 @@ say so in the `/testlog` note.
 - [ ] `/bench full` on the main model: three runs, reading speed, power, PCIe while busy.
       Compare the PCIe line with what the slot should do (the workstation's second slot: Gen3 x4).
 - [ ] CH3's bench table shows both. `~/.local/share/phosphor/bench.csv` has the rows.
+- [ ] `/doctor` after `/bench full`: its findings make sense for this machine (try a model
+      that spills into RAM, and the laptop on battery).
+- [ ] `/compare 1 2` between two folder models, and between a folder model and LM Studio.
+- [ ] `/card`: the picture in ~/Pictures/Phosphor reads right and names nothing private.
 
 ## After
 

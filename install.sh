@@ -84,11 +84,22 @@ if command -v nvidia-smi >/dev/null; then
         --format=csv,noheader | sed 's/^/  nvidia gpu /' || true
 fi
 for card in /sys/class/drm/card[0-9]*; do
-    case "$card" in *-*) continue ;; esac
+    case "$(basename "$card")" in *-*) continue ;; esac
     vendor="$(cat "$card/device/vendor" 2>/dev/null || true)"
     case "$vendor" in
-        0x1002) echo "  amd gpu: $(cat "$card/device/product_name" 2>/dev/null || cat "$card/device/device")," \
-                     "PCIe $(cat "$card/device/max_link_speed" 2>/dev/null) x$(cat "$card/device/max_link_width" 2>/dev/null)" ;;
+        0x1002)
+            slot="$(sed -n 's/^PCI_SLOT_NAME=//p' "$card/device/uevent" 2>/dev/null)"
+            name="$(cat "$card/device/product_name" 2>/dev/null || true)"
+            [ -z "$name" ] && command -v lspci >/dev/null && [ -n "$slot" ] \
+                && name="$(lspci -s "$slot" 2>/dev/null | sed 's/^[^:]*: //; s/^[^:]*: //; s/ (rev .*)$//')"
+            [ -z "$name" ] && name="AMD GPU $(cat "$card/device/device")"
+            vram="$(cat "$card/device/mem_info_vram_total" 2>/dev/null || echo 0)"
+            if [ "$vram" -le $((4 * 1024 * 1024 * 1024)) ] 2>/dev/null; then
+                echo "  amd gpu: $name (integrated, $((vram / 1024 / 1024)) MB reserved; shares system RAM)"
+            else
+                echo "  amd gpu: $name, $((vram / 1024 / 1024 / 1024)) GB," \
+                     "PCIe $(cat "$card/device/max_link_speed" 2>/dev/null) x$(cat "$card/device/max_link_width" 2>/dev/null)"
+            fi ;;
         0x8086) echo "  intel gpu: $(cat "$card/device/device") (Intel graphics: experimental, see docs/HARDWARE.md)" ;;
     esac
 done
@@ -133,13 +144,8 @@ echo "wrote $BIN/phosphor"
 
 say "llama.cpp: Phosphor's own engine for the models in your folder"
 mkdir -p "$HOME/Phosphor/models"
-[ -f "$HOME/Phosphor/models/README.txt" ] || cat > "$HOME/Phosphor/models/README.txt" <<'EOF'
-Put .gguf model files in this folder and Phosphor will list them under MODEL.
-Download them from Hugging Face (search for the model name plus GGUF), or type
-/get in Phosphor's chat for a small starter model. Models are files you run:
-only take them from publishers you trust. Split models (-00001-of-00003.gguf)
-need all of their parts in the same folder.
-EOF
+"$VENV/bin/python" -c "from phosphor import llamacpp; llamacpp.ensure_default_folder()" \
+    || echo "  (could not write the folder's README; Phosphor writes it on first use)"
 echo "models folder: $HOME/Phosphor/models"
 if [ "$LLAMA" = none ]; then
     echo "skipped (--llama=none): folder models need llama-server on your PATH"
@@ -157,7 +163,7 @@ fi
 
 say "Config"
 # configs written by earlier installers and never edited get replaced quietly
-UNTOUCHED="c3d56b16d2a66403d0963ddea022b95cc046f04a5b778ee0d0de9ac69294999a 1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60 3ad05e02480b0309cfa010d76fe47f5b65c23d6ec098d3027d6c545c497e2b4f b946f74954b9ceae2e43a01792c9214bfa91906e50d92111c8daafca40078774 5c5cd9956f8256490135489520cf068bcf5983d16d77220e4d66a7168ecfa16e 56a042917602ca2a64f69807cb5608aa45fa0dfdfd61fb105c8059f7853266ba"
+UNTOUCHED="c3d56b16d2a66403d0963ddea022b95cc046f04a5b778ee0d0de9ac69294999a 1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60 3ad05e02480b0309cfa010d76fe47f5b65c23d6ec098d3027d6c545c497e2b4f b946f74954b9ceae2e43a01792c9214bfa91906e50d92111c8daafca40078774 5c5cd9956f8256490135489520cf068bcf5983d16d77220e4d66a7168ecfa16e 56a042917602ca2a64f69807cb5608aa45fa0dfdfd61fb105c8059f7853266ba 14ffb906ce69b71877eab837e4a3dfd8c31698a9fb2b48de44e1b378d98b24c7"
 if [ -f "$CONF/config.toml" ]; then
     cur="$(sha256sum "$CONF/config.toml" | cut -d' ' -f1)"
     if cmp -s "$CONF/config.toml" "$SRC/config.example.toml"; then

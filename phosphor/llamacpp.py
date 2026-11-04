@@ -77,6 +77,12 @@ def backend_of(exe: str) -> str:
     return "cpu"
 
 
+def build_of(exe: str) -> str:
+    """The llama.cpp release tag (b12017) when the folder names it, else ''."""
+    m = re.search(r"\b(b\d{4,6})\b", str(Path(exe).resolve()))
+    return m.group(1) if m else ""
+
+
 _DEVICE = re.compile(r"^\s*([A-Za-z]+\d+):\s*(.+?)\s*\((\d+)\s*MiB,\s*(\d+)\s*MiB free\)")
 
 
@@ -207,16 +213,52 @@ def folders(cfg: dict | None = None, extra: list | None = None) -> list[Path]:
     return out
 
 
+FOLDER_README = """PHOSPHOR MODELS FOLDER
+======================
+
+Phosphor runs every .gguf file in this folder (and in folders below it) with its own
+engine, llama.cpp. Nothing else needs to be installed.
+
+HOW TO ADD A MODEL
+  1. The easy way: in Phosphor's chat (CH2) type  /get  for a small free model
+     picked for your machine.
+  2. Already have models in LM Studio or Alpaca?  /import  shows them, and
+     /import move  brings them here (/import undo puts them back). Or press
+     MODEL, then IMPORT, and tick the ones you want.
+  3. Downloaded one yourself? Put the .gguf file here, then press RESCAN in the
+     MODEL window (or type /folder scan).
+
+WHERE TO FIND MORE
+  huggingface.co: search for a model's name plus "GGUF". A model comes in several
+  sizes ("quantizations"): Q4_K_M is the usual balance, Q8_0 is close to the
+  original, Q3/Q2 are small and rough. Pick a file a little smaller than your
+  graphics card's memory. In Phosphor, /decode NAME explains a file name and /fit
+  says whether your models fit.
+
+GOOD TO KNOW
+  - A model split into parts (-00001-of-00003.gguf) needs every part, together.
+  - An mmproj-*.gguf file next to a model is its "eyes" (vision); leave it there.
+  - Subfolders are fine: LM Studio's publisher/model/ layout is kept on import.
+  - Models are files you run: take them from publishers you trust.
+  - Another folder (Downloads, a big drive): /folder add PATH.
+"""
+
+_OLD_READMES = ("Put .gguf model files in this folder and Phosphor will list them under",)
+
+
 def ensure_default_folder() -> Path:
+    """Create ~/Phosphor/models with its README (an old, unedited README is updated)."""
     DEFAULT_FOLDER.mkdir(parents=True, exist_ok=True)
     readme = DEFAULT_FOLDER / "README.txt"
-    if not readme.exists():
-        readme.write_text(
-            "Put .gguf model files in this folder and Phosphor will list them under\n"
-            "MODEL. Download them from Hugging Face (search for the model name plus\n"
-            "GGUF) or let Phosphor fetch a small starter model with /get.\n"
-            "Models from the internet are files you run: only take them from publishers\n"
-            "you trust. Split models (-00001-of-00003.gguf) need all of their parts.\n")
+    try:
+        old = readme.read_text() if readme.exists() else ""
+    except OSError:
+        old = None
+    if old is not None and (not old or old.startswith(_OLD_READMES)):
+        try:
+            readme.write_text(FOLDER_README)
+        except OSError:
+            pass
     return DEFAULT_FOLDER
 
 

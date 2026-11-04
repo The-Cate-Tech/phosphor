@@ -142,7 +142,7 @@ def render_stats(d: dict, cols: int, rows: int) -> str:
         if d.get("placement_line"):
             out.append(f"  {D}{_fit(d['placement_line'], w - 2)}{RESET}")
     else:
-        out.append(f"  {D}none yet: LAUNCH STRATA or /model{RESET}")
+        out.append(f"  {D}none yet: /start gets you one, or MODEL{RESET}")
     lt = d.get("last_turn") or {}
     if lt:
         out.append("")
@@ -232,6 +232,9 @@ def visible_len(text: str) -> int:
     return len(_ESC.sub("", text))
 
 
+_TAIL = re.compile(r"[ ·]+((?:\x1b\[[0-9;]*[A-Za-z])*)$")
+
+
 def wrap_ansi(line: str, width: int) -> list[str]:
     """Wrap a coloured line at spaces, never inside a word; colour codes take no room.
     Continuation lines are indented two more than the line itself."""
@@ -247,7 +250,9 @@ def wrap_ansi(line: str, width: int) -> list[str]:
             continue
         n = len(tok)
         if cur_len + n > width and cur_len > len(indent) and not tok.isspace():
-            out.append(cur.rstrip(" "))
+            # no trailing spaces or a dangling "·" separator (a full-width line would also
+            # make the terminal wrap by itself and leave an empty line)
+            out.append(_TAIL.sub(r"\1", cur))
             cur, cur_len = indent, len(indent)
         if tok.isspace() and cur_len == len(indent) and out:
             continue  # no leading spaces after a wrap
@@ -290,7 +295,7 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
     info = d.get("info")
     out.append("")
     if not m:
-        out.append(f"  {D}No model is running. LAUNCH STRATA or /model first.{RESET}")
+        out.append(f"  {D}No model is running. /model starts one (/start if you have none).{RESET}")
         return _page(out, rows, w)
     out.append(f"{H}MODEL{RESET}  {V}{_fit(m.get('name', '?'), w - 8)}{RESET}")
     if info is not None and not info.error:

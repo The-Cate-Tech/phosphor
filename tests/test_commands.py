@@ -170,14 +170,24 @@ def test_models_and_fit_list_lm_studio_models(app, win):
     assert "No model matches" in printed(win)
 
 
-def test_first_run_shows_the_tour_then_tips(app, win, tmp_path):
+def test_first_run_starts_the_guide_then_whats_new_once_then_tips(app, win, tmp_path):
+    from phosphor import __version__
     marker = tmp_path / "welcomed"
     marker.unlink(missing_ok=True)
     win.term.clear_chat_screen()
     win._greet()
-    assert TOUR.splitlines()[1] in printed(win) and marker.exists()
+    text = printed(win)
+    assert "## WELCOME TO PHOSPHOR" in text and "## START HERE" in text
+    assert "STEP 1 OF 7: GET A MODEL" in text and "/get downloads" in text
+    assert marker.read_text().strip() == __version__
+    win.term.tape.events.clear()
+    marker.write_text("0.6.2\n")  # an upgrade from 0.6
     win._greet()
-    assert "TIP: " in printed(win)
+    assert "## NEW IN PHOSPHOR 0.7" in printed(win)
+    assert marker.read_text().strip() == __version__
+    win.term.tape.events.clear()
+    win._greet()
+    assert "NEW IN" not in printed(win) and "TIP: " in printed(win)
 
 
 def test_plain_persona_means_no_hidden_instructions(app, win):

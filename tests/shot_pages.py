@@ -1,4 +1,5 @@
-"""Screenshots of CH3 STATS and CH4 EXPERTS for the README.
+"""Screenshots for the README: CH1 (the engine's log), CH2 (a conversation and /doctor),
+CH3 STATS, CH4 EXPERTS, the MODEL window, and an example /card.
 
 The sandbox has no GPU, so the hardware readings, the model file's layout and the
 engine's load report are stand-ins shaped like the workstation (5900X, RTX 4070 Ti Super plus an
@@ -92,6 +93,9 @@ win = window_mod.MainWindow(cfg, load_registry(), hw=HW)
 win.resize(1440, 900)
 win.show()
 win.model_info = lambda path: info  # the stand-in layout above
+# the stand-in llama-server has no CUDA libraries beside it; say what Workstation would have
+llamacpp.backend_of = lambda exe: "cuda"
+llamacpp.build_of = lambda exe: "b12017"
 
 
 def pump(pred, timeout=20.0):
@@ -143,5 +147,63 @@ for name, file in (("stats", "screenshot-stats.png"), ("experts", "screenshot-ex
     win.grab().save(str(out / file))
     print("saved", out / file)
 
-llamacpp.stop_current()
+# CH1: the engine's log from the load
+win.term.show_channel("strata")
+pump(lambda: False, 0.6)
+win.grab().save(str(out / "screenshot.png"))
+print("saved", out / "screenshot.png")
+
+# CH2: the conversation
+win.term.show_channel("chat")
+win.term.clear_chat_screen()
+win._send_text("why does a CRT glow green?")
+pump(lambda: win._stats["answers"] == 2, 20)
+pump(lambda: False, 1.5)
+win.grab().save(str(out / "screenshot-chat.png"))
+print("saved", out / "screenshot-chat.png")
+
+# CH2: the doctor (the stand-in Strata goes away first: it would be "still running")
 srv.shutdown()
+win.guide.set_off(True)  # no first-run nudges in the pictures
+win.term.clear_chat_screen()
+win._send_text("/doctor")
+pump(lambda: "## DOCTOR" in "\n".join(str(a[0]) for k, a in win.term.tape.events
+                                        if k == "print"), 10)
+pump(lambda: False, 2.5)
+win.grab().save(str(out / "screenshot-commands.png"))
+print("saved", out / "screenshot-commands.png")
+
+# an example /card
+from phosphor.ui import card as card_mod  # noqa: E402
+card_mod.card_dir = lambda: tmp / "cards"
+win._send_text("/card")
+if win.last_card:
+    import shutil
+    shutil.copy(win.last_card, out / "card-example.png")
+    print("saved", out / "card-example.png")
+
+# the MODEL window on the PHOSPHOR tab, with LM Studio models on their own tab
+from phosphor.models import Profile  # noqa: E402
+from phosphor.ui import picker as picker_mod  # noqa: E402
+picker_mod.strata_installed = lambda: True
+picker_mod.home_short = lambda p: str(p).replace(str(folder), "~/Phosphor/models")
+lm = [Profile(name=n, source="lmstudio", key=n, size_gb=sz) for n, sz in (
+    ("lmstudio-community/gemma-3-4b-it-Q4_K_M", 3.3),
+    ("bartowski/Dolphin3.0-Llama3.1-8B-Q4_K_M", 4.9))]
+mine = [p for p in win.known_profiles() if p.is_folder] + [
+    Profile(name="Qwen3-1.7B-Q8_0", source="folder", kind="llamacpp", size_gb=1.8,
+            path=str(folder / "Qwen3-1.7B-Q8_0.gguf"), quant="Q8_0", params="1.7B",
+            thinks=True).with_style("plain"),
+    Profile(name="ollama/qwen3-8b", source="folder", kind="llamacpp", size_gb=5.2,
+            path=str(folder / "ollama/qwen3-8b/qwen3-8b.gguf")).with_style("plain")]
+dlg = picker_mod.ModelPicker(cfg, win.engine.profile, win, hw=HW,
+                             discover=lambda: mine + lm, state_path=tmp / "picker.json")
+dlg.resize(1100, 680)
+dlg.show()
+pump(lambda: dlg.scanned, 5)
+pump(lambda: False, 0.4)
+dlg.grab().save(str(out / "screenshot-picker.png"))
+print("saved", out / "screenshot-picker.png")
+dlg.reject()
+
+llamacpp.stop_current()
