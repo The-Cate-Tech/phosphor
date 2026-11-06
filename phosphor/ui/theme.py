@@ -203,15 +203,29 @@ SHADOW = CASE_TOP = CASE_MID = CASE_BOT = BADGE = CH_ON = CH_OFF = LED_OFF = LAM
 SCOPE_BG = TRACE = TRACE_CORE = THINK = SEARCH = ""
 LOG_YOU = LOG_THOUGHT = LOG_AI = LOG_WEB = LOG_WEB_DETAIL = ""
 CARD_FRAME = CARD_RIM = CARD_GLOW = CARD_DARK = CARD_TEXT = CARD_DIM = CARD_HOT = CARD_BLOOM = ""
+INPUT_BG = INPUT_FG = VIEW_BG = SELECT_BG = DISABLED = SCROLL_BG = TAB_BG = STATUS_BG = ""
+HOVER_FG = BTN_TOP = BTN_BOT = BTN_DOWN_TOP = BTN_DOWN_BOT = BTN_EDGE = CHECK_EDGE = ""
+T_HEAD = T_USER = T_THOUGHT = T_CYAN = T_RESULT = T_VALUE = T_STATS = T_NOTE = ""
+T_ERROR = T_HELP = T_KEY = T_GOOD = T_TOKEN_HI = T_TOKEN_LO = T_WARN = ""
 FX: dict = {}
 CASE = BUTTONS = UI_FONT = ""
 TRANSLUCENT = False
 STYLESHEET = ""
 
 
+FLATTEN = False  # GLASS in a window that isn't see-through yet: draw it solid
+
+
 def css(color: str) -> str:
-    """A token as a stylesheet colour: rgba() when it is see-through."""
+    """A token as a stylesheet colour: rgba() when it is see-through (or, with FLATTEN,
+    the same colour laid over the solid panel, so nothing shows black behind it)."""
     c = QColor(color)
+    if c.alpha() < 255 and FLATTEN:
+        under = QColor(globals().get("PANEL_SOLID") or "#000000")
+        a = c.alphaF()
+        c = QColor(round(c.red() * a + under.red() * (1 - a)),
+                   round(c.green() * a + under.green() * (1 - a)),
+                   round(c.blue() * a + under.blue() * (1 - a)))
     if c.alpha() == 255:
         return c.name()
     return f"rgba({c.red()}, {c.green()}, {c.blue()}, {c.alpha()})"

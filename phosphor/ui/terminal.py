@@ -1369,10 +1369,14 @@ class CRTTerminal(QWidget):
         self._sync_frame()
         inner = self._inner_rect()
         p = QPainter(self)
-        if theme.TRANSLUCENT:  # nothing of the last frame may show through the glass
-            p.setCompositionMode(QPainter.CompositionMode_Clear)
-            p.fillRect(event.rect(), Qt.transparent)
-            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        if theme.TRANSLUCENT:
+            if self.window().testAttribute(Qt.WA_TranslucentBackground):
+                # nothing of the last frame may show through the glass
+                p.setCompositionMode(QPainter.CompositionMode_Clear)
+                p.fillRect(event.rect(), Qt.transparent)
+                p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+            else:  # GLASS before the restart that makes the window see-through
+                p.fillRect(event.rect(), theme.color(theme.PANEL_SOLID))
         p.drawPixmap(0, 0, self._chrome)
         p.drawImage(inner.topLeft(), self._frame)
         if self._glow is not None and theme.fx("bloom", self.ui):

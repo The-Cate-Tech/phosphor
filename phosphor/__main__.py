@@ -92,8 +92,16 @@ def check(cfg: dict) -> int:
         line(True if devs else None, "llama.cpp devices",
              ", ".join(f"{d.id} {d.name}" for d in devs) if devs else
              "none: folder models run on the CPU (GPU driver or Vulkan loader missing?)")
+        from . import llamabuilds
+        tag = llamacpp.build_of(exe)
+        if tag:
+            kept = {k.tag: k for k in llamabuilds.archived()}
+            line(True, "llama.cpp archive",
+                 f"{tag} kept in {llamabuilds.archive_root()} ({kept[tag].size_text})"
+                 if tag in kept else
+                 f"{tag} not kept yet: /llama archive in Phosphor keeps a copy with its source")
     else:
-        line(None, "llama-server", "not installed: scripts/get-llama.sh fetches it "
+        line(None, "llama-server", "not installed: run install.sh again (it fetches it) "
              "(only needed for models in your own folder)")
     for folder in models.model_folders(cfg):
         mine = models.scan_folders([folder]) if folder.is_dir() else []

@@ -26,8 +26,8 @@ from typing import Callable
 
 from . import __version__
 
-USER_AGENT = (f"Phosphor/{__version__} (personal voice assistant; "
-              "https://github.com/Niko1221/Strata front-end)")
+# Plain on purpose: no links and no names, so a search doesn't say who is asking.
+USER_AGENT = f"Phosphor/{__version__} (local voice assistant)"
 BROWSER_UA = ("Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0")
 MAX_BYTES = 1_500_000
 

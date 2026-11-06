@@ -164,6 +164,7 @@ class MainWindow(QMainWindow):
         # the look: the one picked last, else MODERN for someone new, CRT for someone who
         # used Phosphor before looks existed. Only GLASS needs a see-through window, and
         # that has to be asked for before the window first shows.
+        theme.FLATTEN = False  # the look this window opens in is drawn as it is meant to be
         self.look = theme.apply(theme.resolve(cfg, data_dir=DATA_DIR))
         self._see_through = theme.TRANSLUCENT
         if self._see_through:
@@ -550,6 +551,7 @@ class MainWindow(QMainWindow):
 
     def set_look(self, name: str, say: bool = True) -> str:
         """Switch the whole interface to another look, live, and remember it."""
+        theme.FLATTEN = not self._see_through  # see-through needs a restart; until then solid
         name = theme.apply(name)
         theme.save(name)
         self.look = name

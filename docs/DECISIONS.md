@@ -370,3 +370,33 @@ local AI. What protects against that is copies, not a different engine:
 - **Licences shown** (general.license from the header): open licences (Apache-2.0, MIT,
   BSD, GPL, CC-BY...) named as such, anything else as the publisher's own terms, missing
   as not stated. Information, not a filter.
+
+
+## 0.10.1: a review pass
+
+Static checks (ruff, shellcheck) were clean apart from theme tokens that only exist after
+apply(), now declared. A new smoke test runs every slash command, bare and with odd
+arguments, on Strata and on a folder model, and fails on any error the command handler
+would otherwise swallow; a probe confirmed it catches one. What the pass fixed:
+- **A llama-server outliving a crashed Phosphor** kept its model in graphics memory, and
+  the next Phosphor quietly moved to another port with less memory free. Phosphor now
+  records the server it starts (llama-server.pid) and the next start stops one whose
+  Phosphor is gone. It never touches a server whose Phosphor still runs, or a process
+  that isn't llama-server.
+- **Quitting during a load** could leave a server starting after the cleanup had run; quit
+  now cancels a load or a llama.cpp download first.
+- **A model arriving during a scan** could be missed (the waiter got the older scan); a
+  scan asked for mid-scan now runs again when the first ends.
+- **Dropping a model** with the name of a different file in the folder overwrote it; it now
+  gets a new name. A dropped file that vanished raised an error; it says so instead.
+- **/copy** output (logs, screens, bug traces) carried the home path, user name and the
+  computer's name, which on many networks is made from its internet address. All of it is
+  replaced before it reaches the clipboard (privacy.py).
+- **GLASS chosen without a restart** drew black behind the screen (the window wasn't
+  see-through yet); until the restart it is drawn solid.
+- **Web lookups' User-Agent** still called Phosphor a Strata front-end and named someone
+  else's repository; it is now plain, with no names or links, so a search doesn't say who
+  is asking.
+- A LoRA adapter was described as an image model; `--no-archive` added for small disks;
+  `--check` shows whether the llama.cpp in use is in the archive; install.sh --help
+  printed a line too many.

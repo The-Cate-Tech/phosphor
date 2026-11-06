@@ -36,8 +36,10 @@ def _private_look(monkeypatch, tmp_path):
     path = tmp_path / "look.json"
     path.write_text('{"theme": "crt"}')
     monkeypatch.setattr(theme, "_state_path", lambda: path)
+    theme.FLATTEN = False
     theme.apply("crt")
     yield
+    theme.FLATTEN = False
     theme.apply("crt")
 
 
