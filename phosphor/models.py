@@ -139,6 +139,9 @@ class Profile:
     device: str = "auto"  # auto | cpu | CUDA0 | Vulkan1 | CUDA0,CUDA1 ...
     want_context: int = 0  # 0 = the model's default, trimmed to fit memory
     cpu_moe: int = 0  # experts in system RAM: 0 none, N first N layers, -1 all
+    # what the folder scan learned from the header (see compat.py)
+    not_chat: str = ""  # why it isn't a chat model ("an image or video model"), or ""
+    header_error: str = ""  # the header could not be read
 
     @property
     def uncensored_looking(self) -> bool:
@@ -643,6 +646,8 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 bits.append(info.summary())
             else:
                 bits.append(f"could not read the header: {info.error}")
+            from . import compat
+            not_chat = "" if info.error or compat.is_chat_model(info) else compat.what_it_is(info)
             if len(roots) > 1:
                 bits.append(f"in {root}")
             out[full] = Profile(
@@ -656,6 +661,7 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                         or info.think in ("switch", "always")),
                 reasoning=(info.think == "switch" or _thinks_by_name(rel)
                            or "qwen3" in info.arch.lower()),
+                not_chat=not_chat, header_error=info.error,
             ).with_style("plain")
     return list(out.values())
 
@@ -970,6 +976,13 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
     if not profile.path or not os.path.exists(profile.path):
         say(f"The model file is gone: {profile.path or profile.name}. Rescan your folder.")
         return None
+    from . import compat
+    verdict = compat.check_file(profile.path, exe)
+    if verdict is not None and verdict.blocks:
+        say(f"{Path(profile.path).name} is {verdict.short}. {verdict.why}")
+        return None
+    if verdict is not None and verdict.kind == "newer":
+        say(f"Heads up: {verdict.why} Trying anyway.")
     lc = cfg.get("llamacpp", {}) or {}
     port = int(lc.get("port") or llamacpp.DEFAULT_PORT)
     alias = profile.model or Path(profile.path).stem

@@ -1,0 +1,153 @@
+"""Can the llama.cpp Phosphor has run this .gguf? Answered before you try, where it can be.
+
+GGUF is llama.cpp's own file format, but not every .gguf is a chat model llama.cpp can
+run, and a release only knows the model architectures that existed when it was built:
+
+  not a chat model   image and video models (Flux, Qwen-Image, Wan... packed as GGUF for
+                     ComfyUI or stable-diffusion.cpp) and vision projectors carry no text
+                     tokenizer. llama-server can't chat with them, whatever the build.
+  newer than build   the header names an architecture this llama.cpp has never heard of.
+                     A newer llama.cpp usually runs it: /llama update.
+  failed before      it was tried on this build and crashed or failed (loadfail.py).
+
+How the architecture check works: llama.cpp keeps every architecture name it supports as
+a plain string in its library (libllama.so), next to llama-server. If the name in the
+header isn't anywhere in that library, this build cannot load it. The check can say "it
+probably works" wrongly (a name that also appears inside some other string) but never
+"it can't" wrongly, so it only ever warns when it is sure.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+_cache: dict[tuple, bool | None] = {}
+BASELINE = (b"llama\0", b"qwen2\0", b"gemma\0")
+_blobs: dict[tuple, bytes] = {}
+_lock = threading.Lock()
+
+
+@dataclass
+class Verdict:
+    kind: str  # "not_chat" | "newer" | "crashed" | "failed" | "unreadable"
+    short: str  # for a list row: "needs a newer llama.cpp"
+    why: str  # one or two sentences
+    blocks: bool = False  # True: loading it can only fail, so Phosphor won't try
+
+
+def library_of(exe: str | None) -> Path | None:
+    """The file that holds llama.cpp's architecture names: libllama.so beside
+    llama-server in a release, else llama-server itself (a static build)."""
+    if not exe:
+        return None
+    folder = Path(exe).resolve().parent
+    for pattern in ("libllama.so*", "libllama*.so*"):
+        for lib in sorted(folder.glob(pattern)):
+            if lib.is_file():
+                return lib
+    real = Path(exe).resolve()
+    return real if real.is_file() else None
+
+
+def _blob(lib: Path) -> bytes:
+    st = lib.stat()
+    key = (str(lib), st.st_size, int(st.st_mtime))
+    with _lock:
+        if key not in _blobs:
+            _blobs.clear()  # one build at a time is plenty
+            _blobs[key] = lib.read_bytes()
+        return _blobs[key]
+
+
+def knows_arch(arch: str, exe: str | None) -> bool | None:
+    """True/False when the build's library can be read, None when it can't (say nothing)."""
+    if not arch:
+        return None
+    lib = library_of(exe)
+    if lib is None:
+        return None
+    try:
+        st = lib.stat()
+    except OSError:
+        return None
+    key = (str(lib), st.st_size, int(st.st_mtime), arch)
+    if key in _cache:
+        return _cache[key]
+    try:
+        blob = _blob(lib)
+    except (OSError, MemoryError):
+        return None
+    # only judge a file that clearly is llama.cpp's architecture list: every build since
+    # 2023 names these three. A wrapper script or a different library says nothing.
+    if not all(name in blob for name in BASELINE):
+        _cache[key] = None
+        return None
+    found = (arch.encode() + b"\0") in blob
+    _cache[key] = found
+    return found
+
+
+def is_chat_model(info) -> bool:
+    """A text model carries a tokenizer; image models and projectors don't."""
+    if info.general_type.lower() in ("mmproj", "adapter", "imatrix"):
+        return False
+    return bool(info.tokenizer)
+
+
+def what_it_is(info) -> str:
+    """For a file that isn't a chat model: what it is instead."""
+    if info.general_type.lower() == "mmproj" or info.arch == "clip":
+        return "a vision projector (it goes with a chat model, not on its own)"
+    return f"an image or video model ({info.arch or 'no architecture named'})"
+
+
+def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
+          header_error: str = "") -> Verdict | None:
+    """Everything known about whether the file at `path` (whose header said `arch`) will
+    run on the llama-server `exe`. None: nothing against it."""
+    from . import llamacpp, loadfail
+    if not path or not os.path.exists(path):
+        return None
+    build = llamacpp.build_of(exe) if exe else ""
+    if header_error:
+        return Verdict("unreadable", "can't read its header",
+                       f"Phosphor could not read the file's header ({header_error}). It may "
+                       "still be copying, be cut short, or not be a GGUF file at all.")
+    if not_chat:
+        return Verdict("not_chat", "not a chat model",
+                       f"This is {not_chat}: it has no text tokenizer, so llama.cpp can't "
+                       "chat with it. Image models run in tools such as ComfyUI or "
+                       "stable-diffusion.cpp.", blocks=True)
+    failed = loadfail.get(path, build or "?") if exe else None
+    if failed:
+        crashed = failed.get("crashed")
+        return Verdict("crashed" if crashed else "failed", loadfail.label(failed),
+                       f"Last time ({failed.get('when', '')}) it "
+                       + ("crashed llama-server" if crashed else "did not load")
+                       + f" on llama.cpp {failed.get('build', '?')}: "
+                       + f"{failed.get('why', '')[:200]} A newer llama.cpp (/llama update) "
+                       "gives it a fresh try.")
+    known = knows_arch(arch, exe)
+    if known is False:
+        return Verdict("newer", "needs a newer llama.cpp",
+                       f"Its architecture, '{arch}', isn't in llama.cpp {build or 'here'}: "
+                       "the model is newer than this build. /llama update fetches the newest "
+                       "llama.cpp (the current one is kept; /llama use goes back).")
+    return None
+
+
+def check_file(path: str, exe: str | None) -> Verdict | None:
+    from . import gguf_info
+    info = gguf_info.read_info(Path(path))
+    return check(path, exe, arch=info.arch, header_error=info.error,
+                 not_chat="" if info.error or is_chat_model(info) else what_it_is(info))
+
+
+def check_profile(profile, exe: str | None) -> Verdict | None:
+    if not getattr(profile, "is_folder", False) or not profile.path:
+        return None
+    return check(profile.path, exe, arch=profile.arch, not_chat=profile.not_chat,
+                 header_error=profile.header_error)

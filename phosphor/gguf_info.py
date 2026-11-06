@@ -49,6 +49,8 @@ class ModelInfo:
     output_bytes: int = 0  # output projection and final norm
     parts: int = 1
     think: str = ""  # from the chat template: "switch" (can be turned off), "always", or ""
+    tokenizer: str = ""  # tokenizer.ggml.model: every text model has one; image models don't
+    general_type: str = ""  # general.type: "model", or "mmproj" for a vision projector
     error: str = ""
 
     @property
@@ -237,6 +239,8 @@ def read_info(path: str | Path) -> ModelInfo:
             arch = str(_scalar(r, "general.architecture", ""))
             info.arch = arch
             info.name = str(_scalar(r, "general.name", "") or "")
+            info.tokenizer = str(_scalar(r, "tokenizer.ggml.model", "") or "")
+            info.general_type = str(_scalar(r, "general.type", "") or "")
             info.n_layer = int(_scalar(r, f"{arch}.block_count", 0) or 0)
             info.n_expert = int(_scalar(r, f"{arch}.expert_count", 0) or 0)
             info.n_expert_used = int(_scalar(r, f"{arch}.expert_used_count", 0) or 0)

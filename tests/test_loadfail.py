@@ -79,4 +79,4 @@ def test_the_picker_and_model_list_mark_a_model_that_crashed(tmp_path, monkeypat
     assert "✗ crashed on b12017" in row.text() and "signal 11" in row.toolTip()
     dlg.list.setCurrentRow(0)
     text = dlg.details.toPlainText()
-    assert "crashed llama-server on llama.cpp b12017" in text and "try again" in text
+    assert "crashed llama-server on llama.cpp b12017" in text and "double-click to try it" in text
