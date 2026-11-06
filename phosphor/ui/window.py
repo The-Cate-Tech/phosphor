@@ -13,8 +13,9 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTextBrowser,
+    QVBoxLayout, QWidget,
 )
 
 from .. import __version__, brand, firstrun, gguf_info, hardware, learn, llamacpp, models, placement, \
@@ -25,6 +26,7 @@ from ..engine import Callbacks, VoiceEngine
 from ..llm import StrataClient
 from . import theme
 from .commands import Commands, transcript_dir, transcript_markdown
+from .fitbutton import FitButton
 from .gauges import HardwarePanel, HardwareSampler
 from . import screens
 from .picker import ModelPicker
@@ -352,18 +354,21 @@ class MainWindow(QMainWindow):
         self._page_timer = QTimer(self, interval=refresh * 1000, timeout=self._page_tick)
         split.addWidget(left)
 
-        panel = QWidget()
+        panel = QWidget(objectName="panel")
         panel.setMinimumWidth(400)
         col = QVBoxLayout(panel)
-        col.setContentsMargins(8, 0, 0, 0)
-        col.setSpacing(8)
+        col.setContentsMargins(8, 0, 2, 0)
+        col.setSpacing(6)
 
+        # The scopes and the transcript give way first when the screen is short; the
+        # buttons keep their height (and the panel scrolls before anything is crushed).
         col.addWidget(QLabel("◉ MIC", objectName="plate"))
         self.scope = Oscilloscope()
-        self.scope.setMinimumHeight(96)
+        self.scope.setMinimumHeight(44)
         col.addWidget(self.scope, 2)
         col.addWidget(QLabel("◉ VOICE", objectName="plate"))
         self.voice_wave = VoiceWave()
+        self.voice_wave.setMinimumHeight(36)
         col.addWidget(self.voice_wave, 2)
         self.lamps = Lamps()
         col.addWidget(self.lamps)
@@ -371,6 +376,7 @@ class MainWindow(QMainWindow):
         col.addWidget(QLabel("◉ TRANSCRIPT", objectName="plate"))
         self.log = QTextBrowser()
         self.log.setOpenLinks(False)
+        self.log.setMinimumHeight(60)
         self.log.document().setMaximumBlockCount(4000)  # a long session stays light
         log_font = QFont(self.term.font_)
         log_font.setPointSize(max(9, self.term.font_.pointSize() - 1))
@@ -393,77 +399,104 @@ class MainWindow(QMainWindow):
 
         grid = QGridLayout()
         grid.setSpacing(6)
-        self.launch_btn = QPushButton("▶ LAUNCH STRATA")
+        for c in range(3):
+            grid.setColumnStretch(c, 1)
+        self.launch_btn = FitButton("▶ LAUNCH STRATA", short="▶ STRATA")
         self.launch_btn.clicked.connect(self._launch)
         self.shell_btn = QPushButton("$ SHELL")
         self.shell_btn.clicked.connect(self._shell)
-        self.stop_btn = QPushButton("■ STOP STRATA", objectName="danger")
+        self.stop_btn = FitButton("■ STOP STRATA", short="■ STRATA", objectName="danger")
         self.stop_btn.clicked.connect(self._stop_strata)
         self.voice_btn = QPushButton("◎ VOICE", checkable=True)
         self.voice_btn.toggled.connect(self._toggle_voice)
-        self.ptt_btn = QPushButton("● HOLD TO TALK  [F9]")
+        self.ptt_btn = FitButton("● TALK  [F9]", short="● TALK")
+        self.ptt_btn.setToolTip("Hold this (or F9) while you talk; let go when you're done.")
         self.ptt_btn.pressed.connect(self.engine.ptt_press)
         self.ptt_btn.released.connect(self.engine.ptt_release)
         self.hush_btn = QPushButton("✕ HUSH", objectName="danger")
         self.hush_btn.clicked.connect(self.cancel_all)
         self.forget_btn = QPushButton("⟲ FORGET")
         self.forget_btn.clicked.connect(self._forget)
-        self.effort_btn = QPushButton()
+        self.effort_btn = FitButton()
         self.effort_btn.setToolTip("How long the model thinks before answering "
                                    "(Strata's reasoning effort). Click to change.")
         self.effort_btn.clicked.connect(self._cycle_effort)
-        grid.addWidget(self.launch_btn, 0, 0)
-        grid.addWidget(self.shell_btn, 0, 1)
-        grid.addWidget(self.stop_btn, 0, 2)
-        from . import picker
-        if not (picker.strata_installed() and "strata" in models.sources(self.cfg)):
-            self.launch_btn.hide()
-            self.stop_btn.hide()
-        grid.addWidget(self.voice_btn, 1, 0)
-        grid.addWidget(self.ptt_btn, 1, 1, 1, 2)
-        grid.addWidget(self.hush_btn, 2, 0)
-        grid.addWidget(self.effort_btn, 2, 1)
-        grid.addWidget(self.forget_btn, 2, 2)
-        self.model_btn = QPushButton()
+        v = self.cfg["voice"]
+        self.speak_chk = QCheckBox("SPEAK", checked=bool(v["speak_replies"]))
+        self.speak_chk.setToolTip("Read the answers out loud.")
+        self.speak_chk.toggled.connect(self._toggle_speak)
+        self.barge_chk = QCheckBox("BARGE-IN", checked=bool(v["barge_in"]))
+        self.barge_chk.setToolTip("Talk over the AI to interrupt it. Use headphones, "
+                                  "or the speakers will interrupt it too.")
+        self.barge_chk.toggled.connect(lambda on: setattr(self.engine, "barge_in", on))
+        checks = QWidget()
+        cl = QVBoxLayout(checks)
+        cl.setContentsMargins(6, 0, 0, 0)
+        cl.setSpacing(2)
+        cl.addWidget(self.speak_chk)
+        cl.addWidget(self.barge_chk)
+        self.model_btn = FitButton()
         self.model_btn.setToolTip("Choose a model: your Phosphor folder first (GET STARTER, "
                                   "IMPORT from LM Studio or Alpaca), then LM Studio and "
                                   "Strata when you have them.")
         self.model_btn.clicked.connect(self._model_clicked)
-        grid.addWidget(self.model_btn, 3, 0, 1, 3)
-        self.card_btn = QPushButton("⤓ STATS IMAGE")
-        self.card_btn.setToolTip("Save your last benchmark as a picture to share. You "
-                                 "choose the folder (Downloads to start with). No benchmark "
-                                 "yet? It offers to run a quick one.")
-        self.card_btn.clicked.connect(self.save_stats_image)
-        self.look_btn = QPushButton()
-        self.look_btn.setToolTip("Change how Phosphor looks: CRT, MODERN, GLASS or SYNTHWAVE. "
-                                 "/theme lists them. Your choice is remembered.")
-        self.look_btn.clicked.connect(lambda: self.set_look(theme.next_name()))
-        self._show_look()
-        grid.addWidget(self.card_btn, 4, 0)
-        grid.addWidget(self.look_btn, 4, 1, 1, 2)
-        col.addLayout(grid)
-
-        checks = QHBoxLayout()
-        v = self.cfg["voice"]
-        self.speak_chk = QCheckBox("SPEAK", checked=bool(v["speak_replies"]))
-        self.speak_chk.toggled.connect(self._toggle_speak)
-        self.tools_btn = QPushButton(objectName="toolsButton")
+        self.tools_btn = FitButton(objectName="toolsButton")
         self.tools_btn.setToolTip(
             "What the model may use: web search, Wikipedia, vatican.va, reading pages, and "
             "pictures from an image server on this computer (ComfyUI, Forge). AUTO offers "
             "each one when it can work. Off = nothing leaves this machine.")
         self.tools_btn.clicked.connect(self.show_tools_menu)
         self._show_tools()
-        self.barge_chk = QCheckBox("BARGE-IN", checked=bool(v["barge_in"]))
-        self.barge_chk.setToolTip("Talk over the AI to interrupt it. Use headphones, "
-                                  "or the speakers will interrupt it too.")
-        self.barge_chk.toggled.connect(lambda on: setattr(self.engine, "barge_in", on))
-        for c in (self.speak_chk, self.tools_btn, self.barge_chk):
-            checks.addWidget(c)
-        col.addLayout(checks)
+        self.card_btn = FitButton("⤓ STATS IMAGE", short="⤓ STATS")
+        self.card_btn.setToolTip("Save your last benchmark as a picture to share. You "
+                                 "choose the folder (Downloads to start with). No benchmark "
+                                 "yet? It offers to run a quick one.")
+        self.card_btn.clicked.connect(self.save_stats_image)
+        self.look_btn = FitButton()
+        self.look_btn.setToolTip("Change how Phosphor looks: CRT, MODERN, GLASS or SYNTHWAVE. "
+                                 "/theme lists them. Your choice is remembered.")
+        self.look_btn.clicked.connect(lambda: self.set_look(theme.next_name()))
+        self._show_look()
+        # five rows: talking, the answer, the model, what it may use and how it looks,
+        # then CH1's own (the shell, and Strata where it is installed)
+        grid.addWidget(self.voice_btn, 0, 0)
+        grid.addWidget(self.ptt_btn, 0, 1)
+        grid.addWidget(checks, 0, 2)
+        grid.addWidget(self.hush_btn, 1, 0)
+        grid.addWidget(self.effort_btn, 1, 1)
+        grid.addWidget(self.forget_btn, 1, 2)
+        grid.addWidget(self.model_btn, 2, 0, 1, 3)
+        grid.addWidget(self.tools_btn, 3, 0)
+        grid.addWidget(self.card_btn, 3, 1)
+        grid.addWidget(self.look_btn, 3, 2)
+        from . import picker
+        if picker.strata_installed() and "strata" in models.sources(self.cfg):
+            grid.addWidget(self.shell_btn, 4, 0)
+            grid.addWidget(self.launch_btn, 4, 1)
+            grid.addWidget(self.stop_btn, 4, 2)
+        else:
+            grid.addWidget(self.shell_btn, 4, 0, 1, 3)
+            self.launch_btn.hide()
+            self.stop_btn.hide()
+        for b in (self.voice_btn, self.ptt_btn, self.hush_btn, self.effort_btn,
+                  self.forget_btn, self.model_btn, self.tools_btn, self.card_btn,
+                  self.look_btn, self.shell_btn, self.launch_btn, self.stop_btn,
+                  *self.task_btns.values()):
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # never squashed flat
+        col.addLayout(grid)
 
-        split.addWidget(panel)
+        # On a screen too short for all of it, the panel scrolls; nothing is squashed.
+        scroll = QScrollArea(objectName="panelScroll")
+        scroll.setWidget(panel)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.viewport().setAutoFillBackground(False)
+        panel.setAutoFillBackground(False)
+        scroll.setMinimumWidth(410)
+        self.panel_scroll = scroll
+
+        split.addWidget(scroll)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         split.setSizes([920, 500])

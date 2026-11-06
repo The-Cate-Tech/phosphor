@@ -20,10 +20,10 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.11.0-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.11.1-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.11.0-x86_64.AppImage && ./Phosphor-0.11.0-x86_64.AppImage
+chmod +x Phosphor-0.11.1-x86_64.AppImage && ./Phosphor-0.11.1-x86_64.AppImage
 ```
 
 It carries its own Python and Qt. On its first start it asks once to fetch the engine (llama.cpp, about 40 MB) and the voice (about 60 MB); Whisper fetches its model the first time you talk. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, and Phosphor in your app menu, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
@@ -173,13 +173,16 @@ Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), an
 | **$ SHELL** | A normal bash prompt in the CRT |
 | **■ STOP STRATA** | `strata launch --stop` |
 | **◎ VOICE** | Hands-free mode. It listens, ends your turn after a pause, answers, then listens again. |
-| **● HOLD TO TALK** / hold **F9** | Push-to-talk |
+| **● TALK [F9]** / hold **F9** | Push-to-talk: hold it while you speak. SPEAK and BARGE-IN sit beside it |
 | **✕ HUSH** | Cuts off the answer, including generation, lookups and speech |
 | **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
 | **⟲ FORGET** | Clears conversation memory |
 | **⌬ MODEL** | Switch models. Your Phosphor folder comes first; LM Studio and Strata get their own tabs when installed. GET STARTER and IMPORT are here too (below). |
-| SPEAK / ⚒ TOOLS / BARGE-IN | Voice output, what the model may use (AUTO, ON or OFF per tool), interrupting by talking |
+| SPEAK / BARGE-IN | Read answers aloud; interrupt the AI by talking over it |
+| **⚒ TOOLS** | What the model may use: AUTO, ON or OFF per tool |
 | CHAT · WRITE · CODE · STUDY · STORY | The job at hand: instructions, temperature, length and thinking in one press |
+
+On a short screen (a 1080p laptop at 125% or 150%, or 1366×768) the scopes and the transcript give way first; buttons keep their size and shorten their labels ("◑ LOOK: SYNTHWAVE" becomes "◑ SYNTHWAVE") rather than being cut off, and on a screen shorter still the panel scrolls.
 
 The lamps follow each turn: LISTEN → HEAR → STT → THINK → WEB → SPEAK. **MIC** is your microphone and **VOICE** is the model's voice as it speaks.
 

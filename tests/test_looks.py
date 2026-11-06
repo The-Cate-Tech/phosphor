@@ -152,3 +152,28 @@ def test_glass_before_the_restart_is_drawn_solid_not_black(app, win):
         assert c.alpha() == 255 and (c.red() + c.green() + c.blue()) > 20, (x, y, c.name())
     win.set_look("crt", say=False)
     assert theme.FLATTEN is True and "#33ff8a" in theme.STYLESHEET
+
+
+@pytest.mark.parametrize("look", ["crt", "modern"])
+def test_the_panel_fits_a_short_screen_without_squashing_buttons(app, win, look):
+    """1080p at 125% with a taskbar leaves about 770 logical pixels; 1366x768 leaves less.
+    Buttons keep their height, labels shorten instead of being cut off, and on a screen
+    shorter still the panel scrolls."""
+    from PySide6.QtWidgets import QPushButton
+    win.set_look(look, say=False)
+    assert win.minimumSizeHint().height() < 560
+    for h in (770, 640, 480):
+        win.resize(1280, h)
+        pump(app, lambda: False, 0.15)
+        buttons = [win.voice_btn, win.ptt_btn, win.hush_btn, win.effort_btn, win.forget_btn,
+                   win.model_btn, win.tools_btn, win.card_btn, win.look_btn, win.shell_btn,
+                   *win.task_btns.values()]
+        for b in buttons:
+            assert b.height() >= b.fontMetrics().height() + 8, (h, b.text(), b.height())
+            shown = QPushButton.text(b)
+            assert b.fontMetrics().horizontalAdvance(shown) <= b.width(), (h, shown)
+    win.look_btn.setText("◑ LOOK: SYNTHWAVE")
+    win.resize(1000, 480)
+    pump(app, lambda: False, 0.15)
+    assert win.look_btn.text() == "◑ LOOK: SYNTHWAVE"  # the full label is kept
+    win.set_look("crt", say=False)
