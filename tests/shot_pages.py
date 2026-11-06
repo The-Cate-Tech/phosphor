@@ -7,6 +7,9 @@ RTX 4060 in the chipset slot) running a 30B mixture of experts with half its exp
 system RAM. The pages, the window and the engine plumbing are the real ones.
 
 QT_QPA_PLATFORM=offscreen python tests/shot_pages.py docs/
+SHOT_LOOK=modern (or glass, synthwave) makes the same pictures in that look, named
+screenshot-chat-modern.png and so on. GLASS is see-through: its pictures are laid over
+a made-up desktop so the effect shows.
 """
 
 import os
@@ -23,6 +26,9 @@ os.environ["FAKE_LLAMA_TPS"] = "48"
 os.environ["FAKE_LLAMA_PP"] = "910"
 tmp = Path(tempfile.mkdtemp())
 os.environ["XDG_DATA_HOME"] = str(tmp / "data")
+LOOK = os.environ.get("SHOT_LOOK", "crt")
+(tmp / "data" / "phosphor").mkdir(parents=True)
+(tmp / "data" / "phosphor" / "look.json").write_text('{"theme": "%s"}' % LOOK)
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -34,6 +40,41 @@ from phosphor.ui import window as window_mod  # noqa: E402
 
 out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 GB = 1024 ** 3
+
+
+def named(file: str) -> Path:
+    stem, dot, ext = file.rpartition(".")
+    return out / (file if LOOK == "crt" else f"{stem}-{LOOK}.{ext}")
+
+
+def snap(widget, file: str) -> None:
+    """Save a picture of a window; a see-through one is laid over a made-up desktop."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap, QRadialGradient
+    pm = widget.grab()
+    if LOOK == "glass":
+        desk = QPixmap(pm.size())
+        desk.setDevicePixelRatio(pm.devicePixelRatio())
+        p = QPainter(desk)
+        w, h = pm.width() / pm.devicePixelRatio(), pm.height() / pm.devicePixelRatio()
+        sky = QLinearGradient(0, 0, w, h)
+        sky.setColorAt(0, QColor("#1d3b6b"))
+        sky.setColorAt(0.5, QColor("#5b3a7a"))
+        sky.setColorAt(1, QColor("#c2627a"))
+        p.fillRect(0, 0, int(w), int(h), sky)
+        for cx, cy, r, c in ((0.2, 0.25, 0.35, "#7fd0ff"), (0.75, 0.7, 0.4, "#ffb36b"),
+                             (0.55, 0.15, 0.2, "#b8ffcf")):
+            g = QRadialGradient(QPointF(w * cx, h * cy), w * r)
+            col = QColor(c)
+            col.setAlpha(170)
+            g.setColorAt(0, col)
+            g.setColorAt(1, QColor(0, 0, 0, 0))
+            p.fillRect(0, 0, int(w), int(h), g)
+        p.drawPixmap(0, 0, pm)
+        p.end()
+        pm = desk
+    pm.save(str(named(file)))
+    print("saved", named(file))
 
 
 def gpus(busy: bool):
@@ -144,14 +185,12 @@ for name, file in (("stats", "screenshot-stats.png"), ("experts", "screenshot-ex
     win.term.show_channel(name)
     win.term.refresh_page(name)
     pump(lambda: False, 0.6)
-    win.grab().save(str(out / file))
-    print("saved", out / file)
+    snap(win, file)
 
 # CH1: the engine's log from the load
 win.term.show_channel("strata")
 pump(lambda: False, 0.6)
-win.grab().save(str(out / "screenshot.png"))
-print("saved", out / "screenshot.png")
+snap(win, "screenshot.png")
 
 # CH2: the conversation
 win.term.show_channel("chat")
@@ -159,8 +198,7 @@ win.term.clear_chat_screen()
 win._send_text("why does a CRT glow green?")
 pump(lambda: win._stats["answers"] == 2, 20)
 pump(lambda: False, 1.5)
-win.grab().save(str(out / "screenshot-chat.png"))
-print("saved", out / "screenshot-chat.png")
+snap(win, "screenshot-chat.png")
 
 # CH2: the doctor (the stand-in Strata goes away first: it would be "still running")
 srv.shutdown()
@@ -170,8 +208,7 @@ win._send_text("/doctor")
 pump(lambda: "## DOCTOR" in "\n".join(str(a[0]) for k, a in win.term.tape.events
                                         if k == "print"), 10)
 pump(lambda: False, 2.5)
-win.grab().save(str(out / "screenshot-commands.png"))
-print("saved", out / "screenshot-commands.png")
+snap(win, "screenshot-commands.png")
 
 # an example /card
 from phosphor.ui import card as card_mod  # noqa: E402
@@ -179,8 +216,8 @@ card_mod.card_dir = lambda: tmp / "cards"
 win._send_text("/card")
 if win.last_card:
     import shutil
-    shutil.copy(win.last_card, out / "card-example.png")
-    print("saved", out / "card-example.png")
+    shutil.copy(win.last_card, named("card-example.png"))
+    print("saved", named("card-example.png"))
 
 # the MODEL window on the PHOSPHOR tab, with LM Studio models on their own tab
 from phosphor.models import Profile  # noqa: E402
@@ -202,8 +239,7 @@ dlg.resize(1100, 680)
 dlg.show()
 pump(lambda: dlg.scanned, 5)
 pump(lambda: False, 0.4)
-dlg.grab().save(str(out / "screenshot-picker.png"))
-print("saved", out / "screenshot-picker.png")
+snap(dlg, "screenshot-picker.png")
 dlg.reject()
 
 llamacpp.stop_current()

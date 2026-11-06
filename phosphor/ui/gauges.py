@@ -90,7 +90,8 @@ class HardwarePanel(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        p.fillRect(self.rect(), QColor(theme.PANEL_BG))
+        if not theme.TRANSLUCENT:
+            p.fillRect(self.rect(), theme.color(theme.PANEL_BG))
         cells = self._cells()
         gap = 8
         cw = (w - gap * (len(cells) - 1)) / len(cells)
@@ -102,7 +103,8 @@ class HardwarePanel(QWidget):
         for i, cell in enumerate(cells):
             x = i * (cw + gap)
             r = QRectF(x, 2, cw, h - 4)
-            p.setPen(QPen(QColor("#0b0a08"), 1.5))
+            p.setPen(QPen(theme.color(theme.SHADOW if theme.CASE in ("crt", "neon")
+                                      else theme.PANEL_EDGE), 1.5))
             p.setBrush(QColor(theme.PANEL_FACE))
             p.drawRoundedRect(r, 5, 5)
             p.setFont(title_font)
@@ -121,8 +123,23 @@ class HardwarePanel(QWidget):
                 p.setPen(QColor(theme.DIM))
                 p.drawText(QRectF(x + 8, y, 34, 14), Qt.AlignLeft | Qt.AlignVCenter, label)
                 bx, bw = x + 42, cw - 42 - 82
+                frac = max(0.0, min(1.0, frac))
+                if theme.CASE in ("flat", "glass"):
+                    # a smooth bar in a rounded track, coloured by how full it is
+                    p.setRenderHint(QPainter.Antialiasing)
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(theme.color(theme.PANEL_EDGE))
+                    p.drawRoundedRect(QRectF(bx + 1, y + 4, bw - 2, 6), 3, 3)
+                    if frac > 0:
+                        p.setBrush(_bar_color(frac))
+                        p.drawRoundedRect(QRectF(bx + 1, y + 4, max(6.0, (bw - 2) * frac), 6),
+                                          3, 3)
+                    p.setPen(QColor(theme.LABEL))
+                    p.drawText(QRectF(x + cw - 80, y, 72, 14), Qt.AlignRight | Qt.AlignVCenter,
+                               text)
+                    continue
                 segs = max(4, int(bw // 7))
-                lit = int(round(max(0.0, min(1.0, frac)) * segs))
+                lit = int(round(frac * segs))
                 for s in range(segs):
                     seg_frac = (s + 1) / segs
                     c = _bar_color(seg_frac)

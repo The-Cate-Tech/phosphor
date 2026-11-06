@@ -192,6 +192,8 @@ For a folder model the MODEL window has three more settings, also on CH2:
 
 **Starter models.** `/get` lists three small Apache-2.0 models and marks the one that suits the machine: Qwen3 0.6B (runs on anything, even integrated graphics or a plain CPU), Qwen3 1.7B (fits a 4 GB card), and Nuro AI's Avalon 2B. The download resumes if interrupted, and nothing else is sent. Models are files you run: only use publishers you trust.
 
+A model that fails to load, or crashes llama-server outright (some files are made for another engine, or use an architecture this llama.cpp doesn't know), is marked **✗ crashed on b12017** (or *failed*) in the MODEL window and in `/model`, with the reason when you select it. The mark lasts only while the same llama.cpp build and the same file are in place: a newer llama.cpp, or a replaced file, gets a fresh try, and a load that works clears it. You can still double-click a marked model to try again.
+
 ### Importing from LM Studio and Alpaca
 
 LM Studio keeps plain `.gguf` files in `~/.lmstudio/models` (or its moved downloads folder); they keep their `publisher/model/` layout in your folder. Alpaca runs its own copy of Ollama, which keeps models in `~/.var/app/com.jeffser.Alpaca/data/.ollama/models` as checksum-named "blobs" plus a small manifest per tag. The model blob is a `.gguf` already, so it only needs a name: `ollama/qwen3-8b/qwen3-8b.gguf`, with a vision model's projector beside it as `mmproj-…`. Ollama's own install (`~/.ollama/models`, `$OLLAMA_MODELS`, or the system service's folder) is found the same way. A blob that is not a `.gguf` (a format only Ollama runs) is listed and left alone.
@@ -236,11 +238,25 @@ Generating text is mostly limited by how fast the model's bytes can be read, so 
 
 The estimates come from memory bandwidth; `/bench` before and after is the proof.
 
+## Looks: CRT, MODERN, GLASS, SYNTHWAVE
+
+The **LOOK** button (beside BARGE-IN) steps through four looks, live; `/theme` lists them and `/theme modern` picks one. Your choice is remembered. A new install starts in **MODERN**; anyone who used Phosphor before keeps **CRT**. `[ui] theme` in the config sets the first look instead.
+
+| CRT: the original tube and control panel | MODERN: flat, no screen effects, calm colours |
+|---|---|
+| ![CRT](docs/looks/chat-crt.png) | ![MODERN](docs/looks/chat-modern.png) |
+| **GLASS**: modern and slightly see-through | **SYNTHWAVE**: 80s neon, glow and soft scanlines |
+| ![GLASS](docs/looks/chat-glass.png) | ![SYNTHWAVE](docs/looks/chat-synthwave.png) |
+
+Each look covers everything: the panel, the screen's colours (the CH2 to CH4 pages included), the monitor case, the scopes, the gauges and the stat card. GLASS needs a see-through window, which has to be set before the window first opens: switch to it and it fully takes effect the next time Phosphor starts. It relies on your desktop's compositor (GNOME and KDE have one); without one the see-through parts show black. The CRT look still follows `scanlines`, `bloom` and `phosphor` (color, green or amber) in `[ui]`.
+
+*The GLASS picture is laid over a made-up desktop so the effect shows.*
+
 ## `/compare` and `/card`
 
 `/compare 1 2` (the numbers from `/model`; `this` means the model in use) asks two or three models the same question, one after the other: each loads on its own with graphics memory freed in between, temperature 0, thinking off where it can be. The speeds go in a table and the answers side by side; which is better is yours to judge. `/compare 1 2 -- your own question` asks something else. Results go to `~/.local/share/phosphor/compare.csv`, and Phosphor goes back to the model you were using.
 
-`/card` turns your last benchmark into a 1200×630 picture in the CRT style, the size social sites preview. It prints everything that decides the number (model and quantization, engine and llama.cpp build, context, how many runs, the card and its PCIe link, power, temperature, CPU, RAM and OS) so a number can be compared like with like. No user or computer name goes on it.
+`/card` turns your last benchmark into a 1200×630 picture in the look you use, the size social sites preview. It prints everything that decides the number (model and quantization, engine and llama.cpp build, context, how many runs, the card and its PCIe link, power, temperature, CPU, RAM and OS) so a number can be compared like with like. No user or computer name goes on it.
 
 ![an example /card](docs/card-example.png)
 
@@ -381,7 +397,7 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, about 280 tests, plus offscreen screenshots and CPU measurements):
+Tested in a Linux sandbox (`python -m pytest`, about 300 tests, plus offscreen screenshots and CPU measurements):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools

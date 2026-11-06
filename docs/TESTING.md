@@ -57,6 +57,16 @@ say so in the `/testlog` note.
 - [ ] `/compare 1 2` between two folder models, and between a folder model and LM Studio.
 - [ ] `/card`: the picture in ~/Pictures/Phosphor reads right and names nothing private.
 
+## Looks
+
+- [ ] LOOK steps CRT → MODERN → GLASS → SYNTHWAVE, live: the screen, panel, scopes and
+      gauges all change; CH3 and CH4 headings and values follow the look.
+- [ ] `/theme` lists them; `/theme synth` picks one; restart: the same look comes back.
+- [ ] Restart in GLASS: the desktop shows faintly through the panel and the screen. If it
+      shows black instead, note the desktop (GNOME/KDE, Wayland/X11) and the GPU.
+- [ ] `/card` in each look reads right.
+- [ ] A model that crashes llama-server shows ✗ in MODEL and `/model`, with the reason.
+
 ## After
 
 - [ ] Close the app; `pgrep llama-server` shows nothing left running.

@@ -247,3 +247,49 @@ CH4 notes wrapped instead of cut, LM Studio model files found by name when its A
 isn't the file's path, the installer naming AMD cards instead of printing a PCI id, and
 spin boxes styled like the rest of the window.
 
+
+
+## 0.8.0: looks, and remembering what crashed
+
+**Why looks at all, and which.** Before building, Dennis asked what kind of interface
+markets best. No single number answers that: stars measure attention, installs measure
+what people keep, shares measure what they show off. Together (November 2026):
+- The biggest local-AI front-end, Open WebUI (157.5k GitHub stars), deliberately looks
+  like ChatGPT; Jan (45.1k) is clean and familiar. Familiar wins the mass audience
+  (Jakob's Law: people expect a new app to work like the ones they know).
+- Distinctive retro looks win attention: cool-retro-term (25.9k stars) is a terminal
+  whose whole point is the CRT look; btop (34k) is the monitor people post screenshots of.
+- Dark themes dominate VS Code installs (GitHub Theme 20.6M, One Dark Pro 12.9M, Dracula
+  11.1M, SynthWave '84 with its neon glow 2.57M, Catppuccin 1.48M).
+- Attractive designs are judged easier to use (Kurosu & Kashimura, CHI 1995: 26 ATM
+  layouts, 252 people), though looks forgive small problems, not big ones (NN/g).
+- Shareable output spreads: Spotify Wrapped 2025 had 500M+ shares on day one.
+- Scanlines and glow cost contrast; some people can't read a heavy CRT look comfortably.
+
+So: a small set of complete, well-made looks rather than a colour picker, one of them
+plain and familiar. Dennis picked MODERN, GLASS (his "slightly translucent modern"
+option) and SYNTHWAVE beside CRT, MODERN as the first look for new installs (my
+recommendation was CRT, as the identity and the screenshot hook; his call, on the
+familiarity evidence), the card following the look, and a panel button plus `/theme`.
+People who already use Phosphor keep CRT, so an upgrade never changes their screen.
+
+**How.** A look is a full set of tokens in `ui/theme.py` (panel, screen palette, case,
+scopes, card, effects); everything reads them at paint time, so `apply()` switches the
+whole window live. The CH2-CH4 pages colour text with exact 24-bit CRT colours; in the
+other looks each of those colours is a role (heading, value, warning...) that maps to the
+look's own colour, so the pages restyle without being rewritten. The CRT look stays
+byte-for-byte what it was and still follows `scanlines`, `bloom` and `phosphor` in the
+config.
+
+**GLASS needs a see-through window.** Qt can only make a window see-through before it is
+first shown, so the window asks for it only when it opens in GLASS; switching to GLASS
+later applies the colours at once and says the see-through part starts next time.
+Rejected: making every window see-through always (live switching, but every look would
+then depend on the compositor, and a desktop without one would show black). Rejected: a
+blur behind the glass (only KDE offers it, through its own window properties).
+
+**Models that crash llama-server are remembered** (`load-failures.json`), per file and
+per llama.cpp build: the MODEL window and `/model` mark them ✗ with the reason. The mark
+holds only while the same build and the same file (by size) are in place, so a newer
+llama.cpp or a replaced file gets a fresh try; a load that works clears it. It was the
+`mtp-` Qwen3.8 files on Dennis's laptop: llama.cpp b12017 segfaults opening them.

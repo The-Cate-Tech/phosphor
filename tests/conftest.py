@@ -24,6 +24,23 @@ def _private_load_failures(monkeypatch, tmp_path):
     monkeypatch.setattr(loadfail, "PATH", tmp_path / "load-failures.json")
 
 
+@pytest.fixture(autouse=True)
+def _private_look(monkeypatch, tmp_path):
+    """Each test starts in the CRT look (what the existing tests and screenshots expect)
+    with its own look.json, and leaves the module as it found it."""
+    try:
+        from phosphor.ui import theme
+    except Exception:
+        yield
+        return
+    path = tmp_path / "look.json"
+    path.write_text('{"theme": "crt"}')
+    monkeypatch.setattr(theme, "_state_path", lambda: path)
+    theme.apply("crt")
+    yield
+    theme.apply("crt")
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "no_strata: run as if Strata were not installed")
     config.addinivalue_line("markers", "fresh: a first start, with nothing picked before")

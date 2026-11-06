@@ -104,16 +104,15 @@ def boot_engine_lines(cfg: dict, profile) -> dict:
             "hint2": f"or {B}[MODEL] → ⇄ IMPORT{R} it so Phosphor runs it by itself."}
 
 
-WHATS_NEW = """## NEW IN PHOSPHOR 0.7
-  MODEL         your Phosphor folder comes first, with tabs for LM Studio
-                and Strata; an empty folder shows how to fill it
-  /import       bring your LM Studio and Alpaca models over (undoable)
-  /start        a guided first run, seven small steps
-  /doctor       why a model runs as fast as it does, and what would help
-  /compare 1 2  the same question to two models, side by side
-  /card         a picture of your last benchmark, for posting
-  /engines      which engines MODEL shows (phosphor is always on)
-Folder models now load by themselves when Phosphor opens."""
+WHATS_NEW = """## NEW IN PHOSPHOR 0.8
+  LOOK          four looks: CRT (yours), MODERN, GLASS (see-through) and
+                SYNTHWAVE. The button beside BARGE-IN steps through them
+  /theme        lists them and picks one; your choice is remembered
+  /card         the stat card is drawn in the look you use
+  MODEL         a model that crashed llama.cpp is marked ✗ with the reason,
+                until a newer llama.cpp or a new file gets it a fresh try
+  CANCEL LOAD   the MODEL button stops a load that is taking too long
+New installs start in MODERN; you keep CRT."""
 
 
 def _k(n: int) -> str:
@@ -129,6 +128,13 @@ class MainWindow(QMainWindow):
         self.hw = hw or hardware.detect()
         brand.configure(cfg)
         self.setWindowTitle(f"Phosphor · by {brand.AUTHOR}")
+        # the look: the one picked last, else MODERN for someone new, CRT for someone who
+        # used Phosphor before looks existed. Only GLASS needs a see-through window, and
+        # that has to be asked for before the window first shows.
+        self.look = theme.apply(theme.resolve(cfg, data_dir=DATA_DIR))
+        self._see_through = theme.TRANSLUCENT
+        if self._see_through:
+            self.setAttribute(Qt.WA_TranslucentBackground, True)
         icon = QIcon.fromTheme("phosphor")
         if icon.isNull() and (DATA_DIR / "phosphor.svg").exists():
             icon = QIcon(str(DATA_DIR / "phosphor.svg"))
@@ -363,6 +369,13 @@ class MainWindow(QMainWindow):
         self.barge_chk.toggled.connect(lambda on: setattr(self.engine, "barge_in", on))
         for c in (self.speak_chk, self.web_chk, self.barge_chk):
             checks.addWidget(c)
+        checks.addStretch(1)
+        self.look_btn = QPushButton()
+        self.look_btn.setToolTip("Change how Phosphor looks: CRT, MODERN, GLASS or SYNTHWAVE. "
+                                 "/theme lists them. Your choice is remembered.")
+        self.look_btn.clicked.connect(lambda: self.set_look(theme.next_name()))
+        checks.addWidget(self.look_btn)
+        self._show_look()
         col.addLayout(checks)
 
         split.addWidget(panel)
@@ -405,6 +418,31 @@ class MainWindow(QMainWindow):
         self._ch1_strata = True
         self.term.run(strata_command(self.cfg, self.hw))
         self.term.setFocus()
+
+    # ---------------------------------------------------------------- the look
+    def _show_look(self) -> None:
+        self.look_btn.setText(f"◑ LOOK: {theme.label()}")
+
+    def set_look(self, name: str, say: bool = True) -> str:
+        """Switch the whole interface to another look, live, and remember it."""
+        name = theme.apply(name)
+        theme.save(name)
+        self.look = name
+        self.setStyleSheet(theme.STYLESHEET)
+        self.term.restyle()
+        for w in self.findChildren(QWidget):
+            if hasattr(w, "restyle") and w is not self.term:
+                w.restyle()
+            w.update()
+        self._show_look()
+        self._update_buttons()
+        if say:
+            msg = f"Look: {theme.label()} ({theme.THEMES[name]['about']})."
+            if theme.TRANSLUCENT and not self._see_through:
+                msg += (" The see-through part starts the next time Phosphor opens: the "
+                        "window has to be made see-through before it first shows.")
+            self.statusBar().showMessage(msg, 8000)
+        return name
 
     def _shell(self) -> None:
         if self._ch1_shell and self.term.running:
@@ -927,7 +965,7 @@ class MainWindow(QMainWindow):
         self._answer_open = False
         self._append(("\n" if self.log.document().characterCount() > 1 else "") + "YOU › ",
                      theme.AMBER, bold=True)
-        self._append(text + "\n", "#ffd89a")
+        self._append(text + "\n", theme.LOG_YOU)
         self._section = None
         self.term.chat_event("user", text)
         if self.cfg["ui"].get("crt_follow", True):
@@ -953,9 +991,9 @@ class MainWindow(QMainWindow):
                 self._append("AI › ", theme.GREEN, bold=True)
             self._section = kind
         if kind == "thought":
-            self._append(text, "#6f8f76", italic=True)
+            self._append(text, theme.LOG_THOUGHT, italic=True)
         else:
-            self._append(text, "#c8ffd8")
+            self._append(text, theme.LOG_AI)
 
     def _on_tool_call(self, name: str, args) -> None:
         detail = " · ".join(str(v) for v in args.values()) if isinstance(args, dict) else str(args)
@@ -964,8 +1002,8 @@ class MainWindow(QMainWindow):
         self._answer_open = False
         if self._section == "answer":
             self._append("\n", theme.DIM)
-        self._append("WEB › ", "#7fd8ff", bold=True)
-        self._append(f"{name}: {detail}\n", "#9fdcf5")
+        self._append("WEB › ", theme.LOG_WEB, bold=True)
+        self._append(f"{name}: {detail}\n", theme.LOG_WEB_DETAIL)
         self._section = None
         self.term.chat_event("tool_call", name, args if isinstance(args, dict) else {"": args})
 

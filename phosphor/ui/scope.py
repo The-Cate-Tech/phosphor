@@ -65,7 +65,7 @@ class Oscilloscope(QWidget):
         pm.setDevicePixelRatio(self.devicePixelRatioF())
         pm.fill(Qt.transparent)
         p = QPainter(pm)
-        p.setPen(QPen(QColor(51, 255, 138, 28), 1))
+        p.setPen(QPen(theme.color(theme.TRACE, 28), 1))
         for gx in range(1, 10):
             x = sw * gx / 10
             p.drawLine(QPointF(x, 0), QPointF(x, h))
@@ -73,10 +73,15 @@ class Oscilloscope(QWidget):
             y = h * gy / 6
             p.drawLine(QPointF(0, y), QPointF(sw, y))
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor("#0b0a08"), 2))
+        p.setPen(QPen(theme.color(theme.SHADOW if theme.CASE in ("crt", "neon")
+                                  else theme.PANEL_EDGE), 2))
         p.drawRoundedRect(QRectF(1, 1, sw - 2, h - 2), 6, 6)
         p.end()
         return pm
+
+    def restyle(self) -> None:
+        self._trail = None
+        self.update()
 
     def paintEvent(self, event) -> None:
         w, h = self.width(), self.height()
@@ -87,28 +92,37 @@ class Oscilloscope(QWidget):
         tw, th = max(8, sw // 2), max(8, h // 2)
         if self._trail is None or (self._trail.width(), self._trail.height()) != (tw, th):
             self._trail = QImage(tw, th, QImage.Format_ARGB32_Premultiplied)
-            self._trail.fill(QColor("#040805"))
+            self._trail.fill(Qt.transparent)
             self._grid = self._grid_pixmap(sw, h)
 
         t = QPainter(self._trail)
-        t.fillRect(self._trail.rect(), QColor(4, 8, 5, 90))  # fade = persistence
+        # fade what was drawn before (phosphor persistence), on a see-through layer so
+        # the screen colour under it is the look's own
+        t.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+        t.fillRect(self._trail.rect(), QColor(0, 0, 0, 165))
+        t.setCompositionMode(QPainter.CompositionMode_SourceOver)
         trace = self._trace(tw, th)
-        t.setPen(QPen(QColor(51, 255, 138, 90), 2))
+        t.setPen(QPen(theme.color(theme.TRACE, 90), 2))
         t.drawPolyline(trace)
         t.setRenderHint(QPainter.Antialiasing)
-        t.setPen(QPen(QColor(150, 255, 190), 0.8))
+        t.setPen(QPen(theme.color(theme.TRACE_CORE), 0.8))
         t.drawPolyline(trace)
         t.end()
 
         p = QPainter(self)
-        p.fillRect(QRectF(sw, 0, w - sw, h), QColor(theme.PANEL_BG))
+        if not theme.TRANSLUCENT:
+            p.fillRect(QRectF(sw, 0, w - sw, h), theme.color(theme.PANEL_BG))
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(theme.color(theme.SCOPE_BG))
+        p.drawRoundedRect(QRectF(1, 1, sw - 2, h - 2), 6, 6)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.drawImage(QRectF(0, 0, sw, h), self._trail)
         p.drawPixmap(0, 0, self._grid)
         mid = h / 2
         if self._threshold:
             ty = self._threshold * self.GAIN * (h / 2 - 8)
-            p.setPen(QPen(QColor(255, 184, 74, 110), 1, Qt.DashLine))
+            p.setPen(QPen(theme.color(theme.AMBER, 110), 1, Qt.DashLine))
             p.drawLine(QPointF(0, mid - ty), QPointF(sw, mid - ty))
             p.drawLine(QPointF(0, mid + ty), QPointF(sw, mid + ty))
 
@@ -135,9 +149,11 @@ class Lamps(QWidget):
 
     LABELS = [("listening", "LISTEN"), ("hearing", "HEAR"), ("transcribing", "STT"),
               ("thinking", "THINK"), ("searching", "WEB"), ("speaking", "SPEAK")]
-    COLORS = {"listening": theme.GREEN, "hearing": theme.AMBER, "transcribing": theme.AMBER,
-              "thinking": "#7fb8ff", "searching": "#7fd8ff", "speaking": theme.GREEN,
-              "loading": theme.AMBER}
+    @property
+    def COLORS(self) -> dict:  # read at paint time, so a new look shows at once
+        return {"listening": theme.GREEN, "hearing": theme.AMBER, "transcribing": theme.AMBER,
+                "thinking": theme.THINK, "searching": theme.SEARCH, "speaking": theme.GREEN,
+                "loading": theme.AMBER}
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -162,7 +178,8 @@ class Lamps(QWidget):
     def paintEvent(self, event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor(theme.PANEL_BG))
+        if not theme.TRANSLUCENT:
+            p.fillRect(self.rect(), theme.color(theme.PANEL_BG))
         n = len(self.LABELS)
         cell = self.width() / n
         font = QFont(self.font())
@@ -186,7 +203,7 @@ class Lamps(QWidget):
                 lamp = base
             else:
                 lamp = base.darker(420)
-            p.setPen(QPen(QColor("#0b0a08"), 1.5))
+            p.setPen(QPen(theme.color(theme.SHADOW), 1.5))
             p.setBrush(lamp)
             p.drawEllipse(QPointF(cx, 16), 7, 7)
             p.setPen(QColor(theme.LABEL if active else theme.DIM))
@@ -247,14 +264,18 @@ class VoiceWave(QWidget):
 
     def _background(self) -> QPixmap:
         w, h = self.width(), self.height()
-        key = (w, h, self.devicePixelRatioF())
+        key = (w, h, self.devicePixelRatioF(), theme.CURRENT)
         if getattr(self, "_bg_key", None) != key:
             self._bg_key = key
             pm = QPixmap(self.size() * self.devicePixelRatioF())
             pm.setDevicePixelRatio(self.devicePixelRatioF())
-            pm.fill(QColor("#040805"))
+            pm.fill(Qt.transparent)
             p = QPainter(pm)
-            p.setPen(QPen(QColor(51, 255, 138, 22), 1))
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(theme.color(theme.SCOPE_BG))
+            p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 6, 6)
+            p.setPen(QPen(theme.color(theme.TRACE, 22), 1))
             for gx in range(1, 12):
                 p.drawLine(QPointF(w * gx / 12, 0), QPointF(w * gx / 12, h))
             p.drawLine(QPointF(0, h / 2), QPointF(w, h / 2))
@@ -281,17 +302,17 @@ class VoiceWave(QWidget):
             amp = max(level, breath) * (hh / 2 - 3)
             age = (i + 1) / max(1, n)
             q.fillRect(QRectF(x + 0.5, mid - amp, bar - 1, amp * 2),
-                       QColor(51, 255, 138, int(70 + 150 * age)))
+                       theme.color(theme.TRACE, int(70 + 150 * age)))
         if float(np.max(np.abs(self._wave))) > 0.002:
             m = len(self._wave)
             idx = np.linspace(0, m - 1, self.POINTS).astype(int)
             xs = hw_ * np.arange(self.POINTS) / (self.POINTS - 1)
             ys = mid - np.clip(self._wave[idx] * 2.5, -1.0, 1.0) * (hh / 2 - 3)
             line = QPolygonF(list(map(QPointF, xs.tolist(), ys.tolist())))
-            q.setPen(QPen(QColor(51, 255, 138, 70), 2.5))
+            q.setPen(QPen(theme.color(theme.TRACE, 70), 2.5))
             q.drawPolyline(line)
             q.setRenderHint(QPainter.Antialiasing)
-            q.setPen(QPen(QColor(190, 255, 215), 0.7))
+            q.setPen(QPen(theme.color(theme.TRACE_CORE), 0.7))
             q.drawPolyline(line)
         q.end()
 
@@ -300,7 +321,8 @@ class VoiceWave(QWidget):
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.drawImage(QRectF(0, 0, w, h), img)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor("#0b0a08"), 2))
+        p.setPen(QPen(theme.color(theme.SHADOW if theme.CASE in ("crt", "neon")
+                                  else theme.PANEL_EDGE), 2))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 6, 6)
         p.end()

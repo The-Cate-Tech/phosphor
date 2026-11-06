@@ -72,7 +72,10 @@ max_result_chars = 2500    # keep results short: Strata re-reads the whole promp
 timeout_s = 12
 
 [ui]
-phosphor = "color"         # color, green or amber
+theme = ""                 # the first look: crt, modern, glass or synthwave. Empty = modern
+                           # for a new install, crt for anyone who used Phosphor before.
+                           # The LOOK button and /theme change it; that choice is remembered.
+phosphor = "color"         # the CRT look's tint: color, green or amber
 scanlines = true
 bloom = true
 boot_animation = true

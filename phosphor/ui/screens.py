@@ -24,7 +24,7 @@ K = "\x1b[38;2;201;185;143m"  # keys / labels
 V = "\x1b[38;2;200;255;216m"  # values
 G = "\x1b[38;2;51;255;138m"  # good / highlighted
 D = "\x1b[2;38;2;150;160;150m"  # dim notes
-W = "\x1b[38;2;255;184;74m"  # warnings, amber
+W = "\x1b[38;2;255;185;74m"  # warnings, amber (one step off the headings: its own role)
 R = "\x1b[38;2;255;110;95m"  # bad
 C = "\x1b[38;2;127;216;255m"  # cyan: devices
 
@@ -39,7 +39,8 @@ def _bar(frac: float | None, width: int) -> str:
     if frac is None:
         return "·" * width
     n = max(0, min(width, round(frac * width)))
-    return "█" * n + "░" * (width - n)
+    fill = G if frac < 0.75 else W if frac < 0.92 else R  # like the gauges under the screen
+    return f"{fill}{'█' * n}{D}{'░' * (width - n)}{RESET}"
 
 
 def _fit(text: str, width: int) -> str:

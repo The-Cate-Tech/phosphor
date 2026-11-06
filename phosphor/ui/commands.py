@@ -20,6 +20,7 @@ from .. import bench as benchmark
 from ..config import DATA_DIR
 from ..reader import ReadError, read_document
 from ..trace import format_trace, last_pieces
+from . import theme
 
 HELP = """## PHOSPHOR COMMANDS
   /help              this list
@@ -52,6 +53,7 @@ HELP = """## PHOSPHOR COMMANDS
   /save              save the conversation as a Markdown file
   /copy [what]       the last answer; all, screen, raw, log, stats or bench
   /about             who made Phosphor, and where to find them
+  /theme [name]      how Phosphor looks: crt, modern, glass or synthwave (LOOK button)
   /raw [n]           what was really sent and streamed in the last exchange
   /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
@@ -97,7 +99,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines",
-            "/doctor", "/compare", "/card", "/about"]
+            "/doctor", "/compare", "/card", "/about", "/theme", "/look"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -165,6 +167,8 @@ class Commands:
             "/web": ["on", "off"],
             "/bench": ["full", "list"],
             "/copy": ["all", "screen", "raw", "log", "stats", "bench"],
+            "/theme": list(theme.ORDER),
+            "/look": list(theme.ORDER),
             "/gpu": ["all", "cpu", "auto"] + [str(g.index) for g in self.win.hw.gpus],
             "/moe": ["0", "all"],
             "/folder": ["add", "remove", "open", "scan"],
@@ -217,6 +221,31 @@ class Commands:
         return line, options
 
     # ------------------------------------------------------------ commands
+    def cmd_theme(self, arg: str) -> None:
+        want = arg.strip().lower()
+        if not want:
+            lines = []
+            for name in theme.ORDER:
+                mark = "*" if name == theme.CURRENT else " "
+                lines.append(f"  {mark} {name:<10} {theme.THEMES[name]['about']}")
+            self.out("## LOOKS   * in use\n" + "\n".join(lines)
+                     + "\nPick one with /theme modern, or press LOOK to step through them. "
+                     "Your choice is remembered; [ui] theme in the config sets the first one.",
+                     "help")
+            return
+        match = [n for n in theme.ORDER if n.startswith(want)]
+        if len(match) != 1:
+            self.say(f"No look called '{want}'. There are: {', '.join(theme.ORDER)}.")
+            return
+        name = self.win.set_look(match[0], say=False)
+        note = ""
+        if theme.TRANSLUCENT and not self.win._see_through:
+            note = (" The see-through part starts the next time Phosphor opens (the window "
+                    "has to be made see-through before it first shows).")
+        self.say(f"Look: {theme.label(name)}, {theme.THEMES[name]['about']}.{note}")
+
+    cmd_look = cmd_theme
+
     def cmd_about(self, arg: str) -> None:
         links = brand.links()
         self.out(f"## ABOUT\n{brand.name()}\nA retro voice front-end for local AI. It runs "

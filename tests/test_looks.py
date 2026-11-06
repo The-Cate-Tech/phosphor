@@ -1,0 +1,141 @@
+"""Looks (themes): CRT, MODERN, GLASS, SYNTHWAVE. Switching live, remembering, the first
+look for new and old users, the see-through window, the pages' colours and the card."""
+
+import json
+
+import pytest
+from PySide6.QtGui import QColor, QImage
+
+from phosphor.ui import theme
+
+from test_pages import HW, app, page, printed, pump, win  # noqa: F401  (fixtures)
+
+
+def test_every_look_is_complete_and_its_own():
+    crt_keys = {k for k in theme.THEMES["crt"] if k.isupper()}
+    for name in theme.ORDER:
+        assert crt_keys <= set(theme.THEMES[name]), name  # nothing missing
+        theme.apply(name)
+        assert theme.CURRENT == name and theme.STYLESHEET
+        for token in ("PANEL_BG", "DEFAULT_FG", "GREEN", "CASE_TOP", "CARD_TEXT", "TRACE"):
+            assert QColor(getattr(theme, token)).isValid(), (name, token)
+    theme.apply("modern")
+    assert "#33ff8a" not in theme.STYLESHEET  # no CRT green left in the flat look
+    assert theme.fx("scanlines", {"scanlines": True}) is False
+    theme.apply("crt")
+    assert "#33ff8a" in theme.STYLESHEET
+    assert theme.fx("scanlines", {"scanlines": False}) is False  # CRT follows the config
+    assert theme.fx("scanlines", {"scanlines": True}) is True
+    theme.apply("glass")
+    assert theme.TRANSLUCENT and "rgba(" in theme.STYLESHEET
+    assert theme.next_name("synthwave") == "crt" and theme.next_name("crt") == "modern"
+    assert theme.apply("nonsense") == "crt"
+
+
+def test_the_first_look_new_users_get_modern_old_users_keep_crt(tmp_path):
+    fresh, old = tmp_path / "fresh", tmp_path / "old"
+    fresh.mkdir()
+    old.mkdir()
+    (old / "models.json").write_text("{}")
+    assert theme.resolve({}, path=fresh / "look.json", data_dir=fresh) == "modern"
+    assert theme.resolve({}, path=old / "look.json", data_dir=old) == "crt"
+    # the answer is remembered, so it never changes by itself
+    (fresh / "bench.csv").write_text("")
+    assert theme.resolve({}, path=fresh / "look.json", data_dir=fresh) == "modern"
+    # the config's [ui] theme picks the first look when nothing was chosen yet
+    cfg_dir = tmp_path / "cfg"
+    cfg_dir.mkdir()
+    got = theme.resolve({"ui": {"theme": "synthwave"}}, path=cfg_dir / "look.json",
+                        data_dir=cfg_dir)
+    assert got == "synthwave"
+    assert json.loads((cfg_dir / "look.json").read_text()) == {"theme": "synthwave"}
+
+
+def test_look_button_and_theme_command_switch_live_and_remember(app, win):
+    assert win.look == "crt" and win.look_btn.text() == "◑ LOOK: CRT"
+    crt_case = win.term.grab().toImage().pixelColor(4, win.term.height() // 2)
+    win.look_btn.click()
+    assert theme.CURRENT == "modern" and win.look_btn.text() == "◑ LOOK: MODERN"
+    assert theme.saved() == "modern"
+    assert pump(app, lambda: True, 0.2)
+    modern_case = win.term.grab().toImage().pixelColor(4, win.term.height() // 2)
+    assert modern_case != crt_case  # the monitor case was redrawn in the new look
+    win._send_text("/theme")
+    text = printed(win)
+    assert "## LOOKS" in text and "* modern" in text and "synthwave" in text
+    win._send_text("/theme synth")
+    assert theme.CURRENT == "synthwave" and "Look: SYNTHWAVE" in printed(win)
+    win._send_text("/look glass")
+    assert theme.CURRENT == "glass"
+    assert "starts the next time Phosphor opens" in printed(win)  # this window is opaque
+    win._send_text("/theme beige")
+    assert "No look called 'beige'" in printed(win)
+    win._send_text("/theme crt")
+    assert theme.CURRENT == "crt" and theme.saved() == "crt"
+
+
+def test_the_pages_colours_follow_the_look(app, win):
+    term = win.term
+    theme.apply("crt")
+    term.restyle()
+    assert term._make_color("ffb84a", theme.DEFAULT_FG).name() == "#ffb84a"
+    win.set_look("modern", say=False)
+    assert term._make_color("ffb84a", theme.DEFAULT_FG).name() == theme.T_HEAD
+    assert term._make_color("c8ffd8", theme.DEFAULT_FG).name() == theme.T_VALUE
+    assert term._make_color("ffb94a", theme.DEFAULT_FG).name() == theme.T_WARN
+    assert term._make_color("123456", theme.DEFAULT_FG).name() == "#123456"  # not a role
+    win.set_look("crt", say=False)
+
+
+@pytest.mark.parametrize("name", ["crt", "modern", "glass", "synthwave"])
+def test_the_card_is_drawn_in_each_look(tmp_path, name):
+    from phosphor.ui import card
+    theme.apply(name)
+    path = card.render({"model": "MiniCPM5-2B-Q6_K", "tok_s": 93.7, "engine": "llama.cpp",
+                        "gpu": "RTX 4060 Laptop GPU", "cpu": "AMD Ryzen 7 7735HS",
+                        "version": "0.8.0", "counts": "server"}, tmp_path / f"{name}.png")
+    img = QImage(str(path))
+    assert (img.width(), img.height()) == (1200, 630)
+    corner = img.pixelColor(5, 5)
+    if name != "glass":  # glass paints a colour field there instead
+        assert corner.name() == QColor(theme.CARD_FRAME).name()
+
+
+def test_a_glass_window_is_see_through_and_the_others_are_not(app, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from phosphor import bench, config, models, testlog
+    from phosphor.plugins import load_registry
+    from phosphor.ui import window as window_mod
+    monkeypatch.setattr(window_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(models, "STATE_PATH", tmp_path / "models.json")
+    monkeypatch.setattr(bench, "BENCH_PATH", tmp_path / "bench.csv")
+    monkeypatch.setattr(testlog, "PATH", tmp_path / "testlog.csv")
+    monkeypatch.setattr(models, "discover_lmstudio", lambda *a, **k: [])
+    cfg = config.load(Path("/nonexistent.toml"))
+    cfg["strata"]["url"] = cfg["lmstudio"]["url"] = "http://127.0.0.1:9"
+    cfg["tts"]["backend"] = "none"
+    cfg["ui"]["boot_animation"] = False
+    cfg["ui"]["show_hardware"] = False
+    cfg["stt"]["preload"] = False
+    cfg["models"]["folders"] = [str(tmp_path / "empty")]
+
+    def alpha_of(look):
+        theme.save(look)
+        w = window_mod.MainWindow(cfg, load_registry(), hw=HW)
+        try:
+            w.resize(1000, 700)
+            w.show()
+            pump(app, lambda: False, 0.3)
+            img = w.grab().toImage()
+            # the panel beside the screen, and the middle of the screen itself
+            return (w._see_through, img.pixelColor(img.width() - 30, img.height() // 2).alpha(),
+                    img.pixelColor(img.width() // 4, img.height() // 2).alpha())
+        finally:
+            w.closeEvent = lambda e: (w.engine.shutdown(), e.accept())
+            w.close()
+
+    see, panel, screen = alpha_of("glass")
+    assert see and panel < 255 and screen < 255
+    see, panel, screen = alpha_of("modern")
+    assert not see and panel == 255 and screen == 255

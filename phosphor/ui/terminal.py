@@ -307,7 +307,7 @@ class CRTTerminal(QWidget):
         super().__init__(parent)
         self.ui = ui_cfg
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.setAttribute(Qt.WA_OpaquePaintEvent, not theme.TRANSLUCENT)
         self.setCursor(Qt.IBeamCursor)
         self.setMinimumSize(520, 360)
 
@@ -967,17 +967,25 @@ class CRTTerminal(QWidget):
         self._full = True
         self.update()
 
+    def restyle(self) -> None:
+        """The look changed: rebuild the case, the glass, the colours and the glow."""
+        self.setAttribute(Qt.WA_OpaquePaintEvent, not theme.TRANSLUCENT)
+        self._static_key = None
+        self._glow = None
+        self._glow_rows.clear()
+        self.mode = self._mode
+
     def _make_color(self, name: str, default: str, bold: bool = False) -> QColor:
         if name == "default":
             c = QColor(default)
         elif len(name) == 6 and all(ch in "0123456789abcdefABCDEF" for ch in name):
-            c = QColor("#" + name)
+            c = QColor(theme.semantic(name) or "#" + name)
         else:
             key = name.replace(" ", "")
             if bold and not key.startswith("bright") and default == theme.DEFAULT_FG:
                 key = "bright" + key
             c = QColor(theme.ANSI.get(key, default))
-        if self._mode in theme.PHOSPHOR:
+        if self._mode in theme.PHOSPHOR and theme.CURRENT == "crt":
             p = theme.PHOSPHOR[self._mode]
             lum = 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()
             k = 0.12 + 0.88 * lum ** 0.8
@@ -1093,7 +1101,7 @@ class CRTTerminal(QWidget):
             self._draw_line(p, scr, y)
         p.end()
         self._glow_rows.update(rows)
-        if self.ui.get("bloom", True) and not self._glow_timer.isActive():
+        if theme.fx("bloom", self.ui) and not self._glow_timer.isActive():
             self._glow_timer.start()
 
     def _band(self, y: int) -> QRectF:
@@ -1107,7 +1115,7 @@ class CRTTerminal(QWidget):
 
     def _rebuild_glow(self, update: bool = True) -> None:
         """Cheap bloom: shrink the text to a fifth and blow it back up."""
-        if not self.ui.get("bloom", True) or self._frame is None:
+        if not theme.fx("bloom", self.ui) or self._frame is None:
             self._glow = None
             return
         f = self._frame
@@ -1235,7 +1243,8 @@ class CRTTerminal(QWidget):
         p.drawText(QPointF(0, y + asc), ">")
         p.setFont(self.font_)
         command = shown.startswith("/")
-        p.setPen(self._qcolor("7fd8ff" if command else "ffd89a", theme.DEFAULT_FG))
+        p.setPen(self._qcolor((theme.LOG_WEB if command else theme.LOG_YOU).lstrip("#")[-6:],
+                              theme.DEFAULT_FG))
         p.drawText(QPointF(2 * cw, y + asc), shown)
         if self._cursor_on and self.hasFocus():
             p.fillRect(QRectF((2 + len(shown)) * cw, y + 1, cw, ch - 1),
@@ -1272,7 +1281,8 @@ class CRTTerminal(QWidget):
 
     def _ensure_static(self) -> None:
         dpr = self.devicePixelRatioF()
-        key = (self.width(), self.height(), dpr, self.ui.get("scanlines", True))
+        scan = bool(theme.fx("scanlines", self.ui))
+        key = (self.width(), self.height(), dpr, scan, theme.CURRENT)
         if key == self._static_key:
             return
         self._static_key = key
@@ -1287,50 +1297,70 @@ class CRTTerminal(QWidget):
             return pm, painter
 
         sr = self._screen_rect()
+        style = theme.CASE
+        radius = 26 if style in ("crt", "neon") else 14
         glass = QPainterPath()
-        glass.addRoundedRect(sr, 26, 26)
+        glass.addRoundedRect(sr, radius, radius)
 
-        # the monitor case, the dark glass and the badge
+        # the monitor case, the screen and the badge
         self._chrome, p = canvas()
-        case = QLinearGradient(0, 0, 0, h)
-        case.setColorAt(0, QColor("#4a4437"))
-        case.setColorAt(0.5, QColor("#35302a"))
-        case.setColorAt(1, QColor("#221f1a"))
-        p.fillRect(QRectF(0, 0, w, h), QColor(theme.PANEL_BG))
-        p.setBrush(case)
-        p.setPen(QPen(QColor("#0b0a08"), 2))
-        p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), 18, 18)
-        p.fillPath(glass, QColor(theme.DEFAULT_BG))
-        p.setPen(QColor("#8c8068"))
+        if not theme.TRANSLUCENT:  # see-through looks let the panel behind show instead
+            p.fillRect(QRectF(0, 0, w, h), theme.color(theme.PANEL_BG))
+        if style in ("crt", "neon"):
+            case = QLinearGradient(0, 0, 0, h)
+            case.setColorAt(0, theme.color(theme.CASE_TOP))
+            case.setColorAt(0.5, theme.color(theme.CASE_MID))
+            case.setColorAt(1, theme.color(theme.CASE_BOT))
+            p.setBrush(case)
+            p.setPen(QPen(theme.color(theme.SHADOW), 2))
+            p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), 18, 18)
+        else:  # flat and glass: a plain rounded panel with a hairline edge
+            p.setBrush(theme.color(theme.CASE_MID))
+            p.setPen(QPen(theme.color(theme.RIM), 1))
+            p.drawRoundedRect(QRectF(1.5, 1.5, w - 3, h - 3), 14, 14)
+        p.fillPath(glass, theme.color(theme.DEFAULT_BG))
+        p.setPen(theme.color(theme.BADGE))
         badge = QFont(self.font_)
         badge.setPointSize(8)
         badge.setBold(True)
-        badge.setLetterSpacing(QFont.AbsoluteSpacing, 3)
+        badge.setLetterSpacing(QFont.AbsoluteSpacing, 3 if style in ("crt", "neon") else 2)
         p.setFont(badge)
         # the badge sits centred in the room between the channel buttons and the lamp
         left = self._channel_buttons()[-1][2].right() + 16
         p.drawText(QRectF(left, h - 26, max(10.0, w - 60 - left), 20), Qt.AlignCenter,
-                   "P H O S P H O R")
+                   "P H O S P H O R" if style in ("crt", "neon") else "PHOSPHOR")
         p.end()
 
         # what sits on the glass: scanlines, vignette, a little shine, the rim
         self._overlay, p = canvas()
         p.save()
         p.setClipPath(glass)
-        if self.ui.get("scanlines", True):
+        if scan:
             p.fillRect(sr, QBrush(self._scanline_pixmap()))
-        vignette = QRadialGradient(sr.center(), max(sr.width(), sr.height()) * 0.75)
-        vignette.setColorAt(0.55, QColor(0, 0, 0, 0))
-        vignette.setColorAt(1.0, QColor(0, 0, 0, 170))
-        p.fillRect(sr, vignette)
-        shine = QLinearGradient(sr.topLeft(), sr.bottomLeft())
-        shine.setColorAt(0, QColor(255, 255, 255, 22))
-        shine.setColorAt(0.25, QColor(255, 255, 255, 0))
-        p.fillRect(sr, shine)
+        vig = int(theme.fx("vignette") or 0)
+        if vig:
+            vignette = QRadialGradient(sr.center(), max(sr.width(), sr.height()) * 0.75)
+            vignette.setColorAt(0.55, QColor(0, 0, 0, 0))
+            vignette.setColorAt(1.0, QColor(0, 0, 0, vig))
+            p.fillRect(sr, vignette)
+        shine_a = int(theme.fx("shine") or 0)
+        if shine_a:
+            shine = QLinearGradient(sr.topLeft(), sr.bottomLeft())
+            shine.setColorAt(0, QColor(255, 255, 255, shine_a))
+            shine.setColorAt(0.25, QColor(255, 255, 255, 0))
+            p.fillRect(sr, shine)
         p.restore()
-        p.setPen(QPen(QColor("#0b0a08"), 3))
         p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(sr, 26, 26)
+        if style == "neon":  # a soft neon line around the tube
+            for width, alpha in ((7, 40), (4, 80), (1.5, 230)):
+                p.setPen(QPen(theme.color(theme.RIM, alpha), width))
+                p.drawRoundedRect(sr, radius, radius)
+        elif style == "crt":
+            p.setPen(QPen(theme.color(theme.RIM), 3))
+            p.drawRoundedRect(sr, radius, radius)
+        else:
+            p.setPen(QPen(theme.color(theme.RIM), 1))
+            p.drawRoundedRect(sr, radius, radius)
         p.end()
 
     # ---------------------------------------------------------------- paint
@@ -1339,9 +1369,13 @@ class CRTTerminal(QWidget):
         self._sync_frame()
         inner = self._inner_rect()
         p = QPainter(self)
+        if theme.TRANSLUCENT:  # nothing of the last frame may show through the glass
+            p.setCompositionMode(QPainter.CompositionMode_Clear)
+            p.fillRect(event.rect(), Qt.transparent)
+            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         p.drawPixmap(0, 0, self._chrome)
         p.drawImage(inner.topLeft(), self._frame)
-        if self._glow is not None and self.ui.get("bloom", True):
+        if self._glow is not None and theme.fx("bloom", self.ui):
             p.setCompositionMode(QPainter.CompositionMode_Plus)
             p.setOpacity(0.55)
             p.drawImage(inner.topLeft(), self._glow)
@@ -1364,19 +1398,20 @@ class CRTTerminal(QWidget):
         blink = self._cursor_on
         for name, label, rect in self._channel_buttons():
             active = name == self.channel
-            p.setPen(QPen(QColor("#0b0a08"), 1.2))
-            p.setBrush(QColor("#1b1915") if active else QColor("#2e2a23"))
+            p.setPen(QPen(theme.color(theme.SHADOW if theme.CASE in ("crt", "neon")
+                                      else theme.PANEL_EDGE), 1.2))
+            p.setBrush(theme.color(theme.CH_ON if active else theme.CH_OFF))
             p.drawRoundedRect(rect, 4, 4)
-            led = QColor(theme.GREEN if active else
-                         theme.AMBER if (self._activity[name] and blink) else "#3a352b")
+            led = theme.color(theme.ACCENT if active else
+                              theme.AMBER if (self._activity[name] and blink) else theme.LED_OFF)
             p.setPen(Qt.NoPen)
             p.setBrush(led)
             p.drawEllipse(QPointF(rect.left() + 9, rect.center().y()), 3, 3)
-            p.setPen(QColor(theme.GREEN if active else "#8c8068"))
+            p.setPen(theme.color(theme.ACCENT if active else theme.BADGE))
             p.drawText(rect.adjusted(16, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft, label)
 
-        lamp = QColor(theme.GREEN if self.proc.running else
-                      (theme.AMBER if self._boot_timer.isActive() else "#3a2a20"))
+        lamp = theme.color(theme.GREEN if self.proc.running else
+                           (theme.AMBER if self._boot_timer.isActive() else theme.LAMP_OFF))
         if self.hasFocus() and self.proc.running:
             lamp = lamp.lighter(130)
         glow = QRadialGradient(QPointF(w - 40, h - 16), 9)

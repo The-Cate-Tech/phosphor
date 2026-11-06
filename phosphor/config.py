@@ -100,7 +100,8 @@ DEFAULTS: dict = {
     },
     "about": {"links": []},  # your socials/git, shown under Phosphor's name in /about and on cards
     "ui": {
-        "phosphor": "color",  # color | green | amber
+        "theme": "",  # crt | modern | glass | synthwave; empty: modern when new, else crt
+        "phosphor": "color",  # color | green | amber (the CRT look)
         "scanlines": True,
         "bloom": True,
         "boot_animation": True,
