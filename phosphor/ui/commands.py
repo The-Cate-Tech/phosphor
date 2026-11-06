@@ -40,7 +40,7 @@ HELP = """## PHOSPHOR COMMANDS
   /bench [full|list] measure speed; full adds reading speed and hardware
   /doctor            why it runs as fast as it does, and what would help
   /compare 1 2       the same question to two models, side by side
-  /card              a picture of your last benchmark, for posting
+  /card [pick]       your last benchmark as a picture (pick: choose the folder)
   /gpu [n|all|cpu]   your graphics cards, or run the folder model on one
   /context [n]       context size for a folder model (0 = its default)
   /moe [n|all|0]     keep the first n layers' experts in system RAM
@@ -168,6 +168,7 @@ class Commands:
             "/bench": ["full", "list"],
             "/copy": ["all", "screen", "raw", "log", "stats", "bench"],
             "/theme": list(theme.ORDER),
+            "/card": ["pick"],
             "/look": list(theme.ORDER),
             "/gpu": ["all", "cpu", "auto"] + [str(g.index) for g in self.win.hw.gpus],
             "/moe": ["0", "all"],
@@ -542,9 +543,11 @@ class Commands:
 
     def bench_done(self, result: dict) -> None:
         if result.get("error") and not result.get("runs"):
+            self.win._card_after_bench = False  # nothing to make a picture of
             self.out(f"bench failed: {result['error']}", "error")
             return
         if not result.get("tok_s"):
+            self.win._card_after_bench = False
             self.out("bench: no tokens came back.", "error")
             return
         machine = benchmark.machine_name(self.win.hw)
@@ -568,10 +571,14 @@ class Commands:
         if len(board) > 1:
             self.out("## SPEED BOARD\n" + "\n".join(
                 benchmark.bar_lines(board, self.width, mark=result["model"])))
-        self.out(f"Saved to {benchmark.BENCH_PATH}. CH3 (Alt+3) has the full table. /card "
-                 "makes a picture of it.", "note")
+        self.out(f"Saved to {benchmark.BENCH_PATH}. CH3 (Alt+3) has the full table. "
+                 "⤓ STATS IMAGE (or /card) saves a picture of it to share.", "note")
         self.win._refresh_pages()
         self.guide_event("bench")
+        if getattr(self.win, "_card_after_bench", False):  # STATS IMAGE asked for this run
+            self.win._card_after_bench = False
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, self.win.save_stats_image)
 
     def cmd_stats(self, arg: str) -> None:
         st = self.win.session_stats()
@@ -1249,15 +1256,13 @@ class Commands:
         win.run_bg(work, done)
 
     # ------------------------------------------------------------ a picture to share
-    def cmd_card(self, arg: str) -> None:
+    def card_data(self) -> dict | None:
+        """What the stats image shows, from the last benchmark; None when there is none."""
         from .. import bench as benchmark
-        from .card import card_dir, render
         win = self.win
         result = win._last_bench
         if not result:
-            self.out("No benchmark yet in this session: /bench or /bench full first, then "
-                     "/card.", "note")
-            return
+            return None
         s = benchmark.summarise(result)
         prof = win.engine.profile
         info, _, rep = win._placement()
@@ -1268,39 +1273,75 @@ class Commands:
                                                                                    engine)
         gpu = next((g for g in win.hw.gpus if g.short in (s.get("gpu") or "")
                     or (s.get("gpu") or "") in g.name), None)
-        d = {"model": result.get("model") or win.current_model_name(),
-             "params": prof.params if prof else "", "quant": prof.quant if prof else "",
-             "arch": (info.arch if info is not None and not info.error else "")
-             or (prof.arch if prof else ""),
-             "engine": eng_text, "build": llamacpp.build_of(exe) if exe and
-             engine == "llamacpp" else "",
-             "context": win.context_limit(), "mode": result.get("mode"),
-             "runs": s.get("runs"), "tok_s": s.get("tok_s"),
-             "prompt_tok_s": s.get("prompt_tok_s"), "first_token_s": s.get("first_token_s"),
-             "counts": s.get("counts"),
-             "gpu": gpu.short if gpu else (s.get("gpu") or ""),
-             "gpu_mem": gpu.mem_text if gpu else "",
-             "pcie_now": s.get("pcie_now"), "pcie_max": s.get("pcie_max"),
-             "power_avg": s.get("gpu_power_avg"), "temp_max": s.get("gpu_temp_max"),
-             "cpu": win.hw.cpu_short, "cpu_gen": win.hw.cpu_generation,
-             "ram_gb": win.hw.ram_gb, "distro": win.hw.distro, "version": __version__}
-        name = "phosphor-bench-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".png"
+        return {"model": result.get("model") or win.current_model_name(),
+                "params": prof.params if prof else "", "quant": prof.quant if prof else "",
+                "arch": (info.arch if info is not None and not info.error else "")
+                or (prof.arch if prof else ""),
+                "engine": eng_text, "build": llamacpp.build_of(exe) if exe and
+                engine == "llamacpp" else "",
+                "context": win.context_limit(), "mode": result.get("mode"),
+                "runs": s.get("runs"), "tok_s": s.get("tok_s"),
+                "prompt_tok_s": s.get("prompt_tok_s"), "first_token_s": s.get("first_token_s"),
+                "counts": s.get("counts"),
+                "gpu": gpu.short if gpu else (s.get("gpu") or ""),
+                "gpu_mem": gpu.mem_text if gpu else "",
+                "pcie_now": s.get("pcie_now"), "pcie_max": s.get("pcie_max"),
+                "power_avg": s.get("gpu_power_avg"), "temp_max": s.get("gpu_temp_max"),
+                "cpu": win.hw.cpu_short, "cpu_gen": win.hw.cpu_generation,
+                "ram_gb": win.hw.ram_gb, "distro": win.hw.distro, "version": __version__}
+
+    def save_card(self, path: Path) -> Path | None:
+        """Draw the stats image to `path` (a .png), put it on the clipboard, remember the
+        folder for next time, and say where it went."""
+        from . import card as card_mod
+        d = self.card_data()
+        if d is None:
+            self.out("No benchmark yet in this session: /bench or /bench full first (or "
+                     "press ⤓ STATS IMAGE and let it run one).", "note")
+            return None
+        path = Path(path).expanduser()
+        if path.suffix.lower() != ".png":
+            path = path.with_name(path.name + ".png")
         try:
-            path = render(d, card_dir() / name)
+            path = card_mod.render(d, path)
         except OSError as exc:
-            self.out(f"Could not save the card: {exc}", "error")
-            return
+            self.out(f"Could not save the stats image: {exc}", "error")
+            return None
+        card_mod.remember_dir(path.parent)
         try:
             from PySide6.QtGui import QImage
             from PySide6.QtWidgets import QApplication
             QApplication.clipboard().setImage(QImage(str(path)))
-            copied = " It is on the clipboard too."
+            copied = " It is on the clipboard too, ready to paste."
         except Exception:
             copied = ""
-        win.last_card = path
-        self.say(f"Saved {path}.{copied} It shows the model, the engine and build, the "
-                 "settings and your hardware, so others can compare like with like. No "
-                 "user or computer name is on it.")
+        self.win.last_card = path
+        self.say(f"Saved the stats image to {path}.{copied} It shows the model, the engine "
+                 "and build, the settings and your hardware, so others can compare like "
+                 "with like. No user or computer name is on it.")
+        return path
+
+    def cmd_card(self, arg: str) -> None:
+        """/card saves to the usual folder (the last one used, else Downloads);
+        /card pick asks where; /card ~/somewhere saves there."""
+        from . import card as card_mod
+        want = arg.strip()
+        if want.lower() in ("pick", "as", "save", "choose", "where"):
+            self.win.save_stats_image()
+            return
+        if not want:
+            self.save_card(card_mod.card_dir() / card_mod.default_name())
+            return
+        target = Path(want).expanduser()
+        if target.is_dir() or not target.suffix:
+            if not target.exists():
+                try:
+                    target.mkdir(parents=True)
+                except OSError as exc:
+                    self.out(f"Could not make the folder {target}: {exc}", "error")
+                    return
+            target = target / card_mod.default_name()
+        self.save_card(target)
 
     def cmd_save(self, arg: str) -> None:
         path = self.win.save_transcript(arg or None)

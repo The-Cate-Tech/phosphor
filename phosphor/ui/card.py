@@ -9,6 +9,7 @@ Nothing private goes on it: no user or computer name, no paths.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -23,9 +24,44 @@ from ..config import DATA_DIR
 W, H = 1200, 630
 
 
+STATE_PATH = DATA_DIR / "card.json"  # the folder the last stats image went to
+
+
+def downloads_dir() -> Path:
+    """This user's Downloads folder, by the desktop's own name for it (XDG user dirs:
+    "Téléchargements", "Descargas"... on other languages), else ~/Downloads, else home."""
+    try:
+        from PySide6.QtCore import QStandardPaths
+        found = QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)
+        if found and Path(found).is_dir():
+            return Path(found)
+    except Exception:
+        pass
+    plain = Path.home() / "Downloads"
+    return plain if plain.is_dir() else Path.home()
+
+
 def card_dir() -> Path:
-    pics = Path.home() / "Pictures"
-    return pics / "Phosphor" if pics.is_dir() else DATA_DIR / "cards"
+    """Where a stats image goes: the folder you saved the last one to, else Downloads."""
+    try:
+        folder = Path(json.loads(STATE_PATH.read_text()).get("folder", ""))
+        if str(folder) not in ("", ".") and folder.is_dir():
+            return folder
+    except (OSError, ValueError, AttributeError):
+        pass
+    return downloads_dir()
+
+
+def remember_dir(folder: Path) -> None:
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        STATE_PATH.write_text(json.dumps({"folder": str(folder)}))
+    except OSError:
+        pass
+
+
+def default_name() -> str:
+    return "phosphor-stats-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".png"
 
 
 def card_lines(d: dict) -> dict:

@@ -65,6 +65,8 @@ say so in the `/testlog` note.
 - [ ] Restart in GLASS: the desktop shows faintly through the panel and the screen. If it
       shows black instead, note the desktop (GNOME/KDE, Wayland/X11) and the GPU.
 - [ ] `/card` in each look reads right.
+- [ ] ⤓ STATS IMAGE before any benchmark: it offers a quick one, then the save dialog
+      opens in Downloads; save; the next time it opens where that one went.
 - [ ] A model that crashes llama-server shows ✗ in MODEL and `/model`, with the reason.
 
 ## After

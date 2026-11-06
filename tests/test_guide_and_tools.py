@@ -253,3 +253,49 @@ def test_model_button_cancels_a_load_and_keeps_the_old_model(app, win, monkeypat
     assert pump(app, lambda: "Load cancelled" in win.log.toPlainText(), 20)
     assert win._load_cancel is None and "CANCEL" not in win.model_btn.text()
     assert win.model_btn.isEnabled() and win.engine.profile is before
+
+
+def test_stats_image_button_runs_a_bench_then_asks_where_downloads_first(app, win, tmp_path,
+                                                                         monkeypatch):
+    from phosphor.ui import card as card_mod
+    from phosphor.ui import window as window_mod
+    downloads = card_mod.downloads_dir()
+    asked, offered = [], []
+    monkeypatch.setattr(window_mod, "ask_run_bench", lambda parent: offered.append(1) or True)
+    chosen = tmp_path / "Shared" / "my-card"  # no .png: one is added
+    chosen.parent.mkdir()
+    monkeypatch.setattr(window_mod, "ask_save_path",
+                        lambda parent, start: asked.append(start) or str(chosen))
+    assert pump(app, lambda: win.server_online(), 10)
+    assert win.card_btn.text() == "⤓ STATS IMAGE" and win._last_bench is None
+    win.card_btn.click()
+    assert offered and win._card_after_bench
+    assert pump(app, lambda: bool(asked), 30)  # the bench ran, then the dialog opened
+    assert asked[0].parent == downloads and asked[0].name.startswith("phosphor-stats-")
+    saved = chosen.with_name("my-card.png")
+    assert pump(app, lambda: saved.exists(), 5) and win.last_card == saved
+    assert QImage(str(saved)).width() == 1200
+    assert "Saved the stats image to" in printed(win)
+    # next time the dialog opens where the last one went
+    asked.clear()
+    win.save_stats_image()
+    assert asked and asked[0].parent == chosen.parent
+    # cancelling saves nothing
+    monkeypatch.setattr(window_mod, "ask_save_path", lambda parent, start: "")
+    before = set(chosen.parent.iterdir())
+    win.save_stats_image()
+    assert set(chosen.parent.iterdir()) == before
+    assert "not saved" in win.statusBar().currentMessage()
+
+
+def test_card_command_saves_to_downloads_or_a_folder_you_name(app, win, tmp_path):
+    from phosphor.ui import card as card_mod
+    win._send_text("/bench")
+    assert pump(app, lambda: win._last_bench is not None, 20)
+    win._send_text("/card")
+    assert win.last_card.parent == card_mod.downloads_dir() and win.last_card.exists()
+    elsewhere = tmp_path / "cards for posting"
+    win._send_text(f"/card {elsewhere}")
+    assert win.last_card.parent == elsewhere and win.last_card.exists()
+    win._send_text("/card")  # the folder used last is remembered
+    assert win.last_card.parent == elsewhere

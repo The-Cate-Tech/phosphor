@@ -41,6 +41,19 @@ def _private_look(monkeypatch, tmp_path):
     theme.apply("crt")
 
 
+@pytest.fixture(autouse=True)
+def _private_stats_images(monkeypatch, tmp_path_factory):
+    """Stats images a test saves land in that test's own 'Downloads' (kept apart from
+    tmp_path, which some tests list)."""
+    try:
+        from phosphor.ui import card
+    except Exception:
+        return
+    downloads = tmp_path_factory.mktemp("Downloads")
+    monkeypatch.setattr(card, "downloads_dir", lambda: downloads)
+    monkeypatch.setattr(card, "STATE_PATH", downloads.parent / (downloads.name + "-card.json"))
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "no_strata: run as if Strata were not installed")
     config.addinivalue_line("markers", "fresh: a first start, with nothing picked before")

@@ -293,3 +293,13 @@ per llama.cpp build: the MODEL window and `/model` mark them ✗ with the reason
 holds only while the same build and the same file (by size) are in place, so a newer
 llama.cpp or a replaced file gets a fresh try; a load that works clears it. It was the
 `mtp-` Qwen3.8 files on Dennis's laptop: llama.cpp b12017 segfaults opening them.
+
+**⤓ STATS IMAGE (0.8.1).** Dennis asked for a more obvious way to save the stat card,
+with a choice of folder and Downloads as the default for everyone. A button under MODEL
+(and the screen's right-click menu) opens the desktop's own save dialog at the user's
+Downloads folder, found through Qt's standard locations so a localised name
+("Téléchargements") works; after that it opens where the last image went. With no
+benchmark yet, the button offers to run a quick one and opens the dialog when it ends,
+instead of a dead end. `/card` keeps the no-questions path for the command line and saves
+to the same folder; the old ~/Pictures/Phosphor default is gone. The button sits on its
+own row with LOOK because the checkbox row clipped "LOOK: SYNTHWAVE" at the default width.

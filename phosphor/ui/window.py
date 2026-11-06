@@ -12,8 +12,8 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-    QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from .. import __version__, brand, firstrun, gguf_info, hardware, learn, llamacpp, models, placement, \
@@ -108,11 +108,29 @@ WHATS_NEW = """## NEW IN PHOSPHOR 0.8
   LOOK          four looks: CRT (yours), MODERN, GLASS (see-through) and
                 SYNTHWAVE. The button beside BARGE-IN steps through them
   /theme        lists them and picks one; your choice is remembered
-  /card         the stat card is drawn in the look you use
+  ⤓ STATS IMAGE save your benchmark as a picture: you pick the folder
+                (Downloads first); /card does it without asking
   MODEL         a model that crashed llama.cpp is marked ✗ with the reason,
                 until a newer llama.cpp or a new file gets it a fresh try
   CANCEL LOAD   the MODEL button stops a load that is taking too long
 New installs start in MODERN; you keep CRT."""
+
+
+def ask_save_path(parent, start: Path) -> str:
+    """The desktop's own save dialog, opened at `start` (a file name in a folder).
+    Returns the chosen path, or '' when cancelled."""
+    path, _ = QFileDialog.getSaveFileName(parent, "Save stats image", str(start),
+                                          "PNG image (*.png)")
+    return path
+
+
+def ask_run_bench(parent) -> bool:
+    answer = QMessageBox.question(
+        parent, "Phosphor",
+        "There is no benchmark yet to make a stats image from.\n\n"
+        "Run a quick one now? It takes about ten seconds; then Phosphor asks where to "
+        "save the picture.", QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+    return answer == QMessageBox.Yes
 
 
 def _k(n: int) -> str:
@@ -177,6 +195,7 @@ class MainWindow(QMainWindow):
         self._compare_cancel = None
         self._turn_chars = {"thought": 0, "answer": 0}
         self.last_card = None
+        self._card_after_bench = False  # ⤓ STATS IMAGE ran a bench: ask where when it ends
         self.engine.monitor_factory = lambda: hardware.BenchMonitor(self.hw)
 
         self._build()
@@ -266,6 +285,8 @@ class MainWindow(QMainWindow):
             ("Copy the last exchange, raw (for troubleshooting)",
              lambda: self.commands.handle("/copy raw")),
             ("Show the last exchange's tokens", lambda: self.commands.handle("/tokens")),
+            None,
+            ("Save stats image…", self.save_stats_image),
         ]
         self.term.process_finished.connect(self._on_ch1_finished)
         self.term.page_render = {"stats": self._render_stats, "experts": self._render_experts}
@@ -353,6 +374,18 @@ class MainWindow(QMainWindow):
                                   "Strata when you have them.")
         self.model_btn.clicked.connect(self._model_clicked)
         grid.addWidget(self.model_btn, 3, 0, 1, 3)
+        self.card_btn = QPushButton("⤓ STATS IMAGE")
+        self.card_btn.setToolTip("Save your last benchmark as a picture to share. You "
+                                 "choose the folder (Downloads to start with). No benchmark "
+                                 "yet? It offers to run a quick one.")
+        self.card_btn.clicked.connect(self.save_stats_image)
+        self.look_btn = QPushButton()
+        self.look_btn.setToolTip("Change how Phosphor looks: CRT, MODERN, GLASS or SYNTHWAVE. "
+                                 "/theme lists them. Your choice is remembered.")
+        self.look_btn.clicked.connect(lambda: self.set_look(theme.next_name()))
+        self._show_look()
+        grid.addWidget(self.card_btn, 4, 0)
+        grid.addWidget(self.look_btn, 4, 1, 1, 2)
         col.addLayout(grid)
 
         checks = QHBoxLayout()
@@ -369,13 +402,6 @@ class MainWindow(QMainWindow):
         self.barge_chk.toggled.connect(lambda on: setattr(self.engine, "barge_in", on))
         for c in (self.speak_chk, self.web_chk, self.barge_chk):
             checks.addWidget(c)
-        checks.addStretch(1)
-        self.look_btn = QPushButton()
-        self.look_btn.setToolTip("Change how Phosphor looks: CRT, MODERN, GLASS or SYNTHWAVE. "
-                                 "/theme lists them. Your choice is remembered.")
-        self.look_btn.clicked.connect(lambda: self.set_look(theme.next_name()))
-        checks.addWidget(self.look_btn)
-        self._show_look()
         col.addLayout(checks)
 
         split.addWidget(panel)
@@ -418,6 +444,35 @@ class MainWindow(QMainWindow):
         self._ch1_strata = True
         self.term.run(strata_command(self.cfg, self.hw))
         self.term.setFocus()
+
+    # ---------------------------------------------------------------- stats image
+    def save_stats_image(self) -> None:
+        """⤓ STATS IMAGE: ask where, then save the last benchmark as a picture. With no
+        benchmark yet, offer to run a quick one first and come back here when it ends."""
+        from . import card as card_mod
+        if not self._last_bench:
+            if self.no_model or not self.server_online():
+                self._note("Load a model first (MODEL), then ⤓ STATS IMAGE: it benchmarks "
+                           "the model that is answering.", theme.AMBER)
+                return
+            if getattr(self, "_card_after_bench", False):
+                self.statusBar().showMessage("The benchmark for the stats image is running; "
+                                             "the save dialog opens when it ends.", 5000)
+                return
+            if not ask_run_bench(self):
+                return
+            self._card_after_bench = True
+            self.term.show_channel("chat")
+            self.commands.handle("/bench")
+            return
+        chosen = ask_save_path(self, card_mod.card_dir() / card_mod.default_name())
+        if not chosen:
+            self.statusBar().showMessage("Stats image not saved.", 4000)
+            return
+        path = self.commands.save_card(Path(chosen))
+        if path is not None:
+            self.statusBar().showMessage(f"Saved the stats image to {path} (and copied it).",
+                                         8000)
 
     # ---------------------------------------------------------------- the look
     def _show_look(self) -> None:
