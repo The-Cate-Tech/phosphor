@@ -77,6 +77,11 @@ DEFAULTS: dict = {
         "max_result_chars": 2500,
         "timeout_s": 12,
     },
+    "link": {
+        # Phosphor Link (/link on): your phone or another computer, over Tailscale only
+        "name": "Phosphor",  # what a paired device calls this computer
+        "port": 8765,
+    },
     "images": {
         # image servers to look for, in order: "kind url". kinds: comfyui, a1111 (also
         # Forge and SD.Next, started with --api), openai (sd-server, LocalAI...)

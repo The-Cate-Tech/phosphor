@@ -275,13 +275,15 @@ class Profile:
 # that needs no other app.
 ENGINES = ("phosphor", "lmstudio", "strata", "other")
 ENGINE_LABEL = {"phosphor": "PHOSPHOR", "lmstudio": "LM STUDIO", "strata": "STRATA",
-                "other": "OTHER"}
+                "remote": "REMOTE", "other": "OTHER"}
 
 
 def engine_of(p: "Profile") -> str:
     """phosphor | lmstudio | strata | other: who runs this profile's model."""
     if p.kind == "llamacpp" or p.source == "folder":
         return "phosphor"
+    if p.kind == "link":
+        return "remote"
     if p.source == "builtin" or p.kind == "strata":
         return "strata"
     if p.is_lmstudio or ":1234" in (p.url or ""):
@@ -759,6 +761,12 @@ def discover_all(cfg: dict, path: Path | None = None) -> list[Profile]:
         found += discover_folders(cfg, path)
     except Exception:
         pass
+    try:
+        from . import remote
+        if remote.load():
+            found += remote.profiles()
+    except Exception:
+        pass
     if "lmstudio" not in sources(cfg, path):
         return found
     lm = cfg.get("lmstudio", {}) or {}
@@ -926,6 +934,9 @@ def prepare(profile: Profile, say: Callable[[str], None], unload_others: bool = 
     if profile.is_folder:
         return prepare_folder(profile, say, cfg=cfg, hw=hw, load_timeout=load_timeout,
                               on_line=on_line, cancel=cancel)
+    if profile.kind == "link":  # another Phosphor's model, through its link
+        from . import remote
+        return remote.prepare(profile, say, cancel)
     lmstudio = profile.is_lmstudio
     key = profile.api_key
     ids = server_ids(profile.url, api_key=key)

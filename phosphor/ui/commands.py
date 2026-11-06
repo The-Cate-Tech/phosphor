@@ -62,6 +62,8 @@ HELP = """## PHOSPHOR COMMANDS
   /stats             this session in numbers
   /save              save the conversation as a Markdown file
   /copy [what]       the last answer; all, screen, raw, log, stats or bench
+  /link [on|pair]    Phosphor Link: your phone or another computer, over Tailscale
+  /remote [add CODE] use another Phosphor's models (the workstation's, say) through its link
   /about             who made Phosphor, and where to find them
   /theme [name]      how Phosphor looks: crt, modern, glass or synthwave (LOOK button)
   /raw [n]           what was really sent and streamed in the last exchange
@@ -110,7 +112,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
-            "/manifest", "/verify"]
+            "/manifest", "/verify", "/link", "/remote"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -182,6 +184,8 @@ class Commands:
             "/task": list(models.TASKS) + ["off"],
             "/pick": list(models.TASKS),
             "/verify": ["online"],
+            "/link": ["on", "off", "pair", "status", "new-token"],
+            "/remote": ["add", "remove", "list"],
             "/think": ["none", "low", "medium", "high"],
             "/web": ["on", "off"],
             "/tools": (["auto", "off", "on", "find"]
@@ -1132,6 +1136,91 @@ class Commands:
                 self.say("Nothing changed." + (f" {news} new file{'s' if news != 1 else ''}: "
                                                "/manifest adds them." if news else ""))
         self._sums_job("verify", work, report)
+
+    def cmd_link(self, arg: str) -> None:
+        from .. import link
+        a = arg.lower().strip()
+        win = self.win
+        if a == "on":
+            if win.start_link():
+                self.cmd_link("pair")
+            return
+        if a == "off":
+            win.stop_link()
+            self.say("Phosphor Link is off: nothing listens for other devices.")
+            return
+        if a == "new-token":
+            link.token(new=True)
+            if win.link_server is not None:
+                win.link_server.token = link.token()
+            self.say("New token made: every paired device has to pair again (/link pair).")
+            return
+        if a == "pair":
+            srv = win.link_server
+            if srv is None:
+                self.say("Phosphor Link is off. /link on starts it (Tailscale only).")
+                return
+            uri = link.pairing_uri(srv.bind, srv.port, srv.token, win.cfg.get("link", {})
+                                   .get("name") or "Phosphor")
+            try:
+                code = link.qr_text(uri)
+            except ImportError:
+                code = ""
+            self.out("## PAIR A DEVICE   scan this with the Phosphor app"
+                     + ("\n" + code if code else "\n  (install segno for a QR code: "
+                        "pip install segno)"))
+            self.say("Or type it in. It holds this computer's Tailscale address and the "
+                     "token, so treat it like a password: anyone on your tailnet with it can "
+                     "use your models. /link new-token unpairs every device.")
+            self.out(f"  {uri}", "note")
+            return
+        srv = win.link_server
+        lines = ["## PHOSPHOR LINK"]
+        if srv is None:
+            ip = link.tailscale_ip()
+            lines.append("  off" + (f"   (Tailscale is up here: {ip})" if ip else
+                                    "   (Tailscale isn't up on this computer)"))
+            lines.append("  $ /link on        listen on the Tailscale address only")
+        else:
+            lines += [f"  on at {srv.url}   Tailscale addresses only, token required",
+                      "  $ /link pair      the QR code for your phone",
+                      "  $ /link off       stop listening",
+                      "  $ /link new-token unpair every device"]
+        lines.append("  API for app authors: docs/LINK-API.md")
+        self.out("\n".join(lines))
+
+    def cmd_remote(self, arg: str) -> None:
+        from .. import remote
+        words = arg.split()
+        verb = words[0].lower() if words else "list"
+        if verb == "add" and len(words) >= 2:
+            try:
+                r = remote.add(" ".join(words[1:]))
+            except (ValueError, remote.link.LinkError) as exc:
+                self.out(f"/remote: {exc}", "error")
+                return
+            self.say(f"Paired with {r['name']} at {r['url']}: {r['models']} models. They "
+                     "show on MODEL's REMOTE tab, and /model NAME uses one; the chat goes "
+                     "to that computer, nothing else does.")
+            self.win._lm_models = None
+            self.win.scan_models()
+            return
+        if verb == "remove" and len(words) >= 2:
+            gone = remote.remove(" ".join(words[1:]))
+            self.say(f"Removed {gone}." if gone else "No remote by that name or address.")
+            self.win._lm_models = None
+            self.win.scan_models()
+            return
+        known = remote.load()
+        if not known:
+            self.say("No remotes yet. On the other computer: /link on, then /link pair; "
+                     "here: /remote add and the code it shows (phosphor+link://...).")
+            return
+        lines = ["## REMOTES   other Phosphors whose models you can use"]
+        for r in known:
+            lines.append(f"  {r['name']:<20} {r['url']}")
+        lines.append("  $ /remote remove NAME")
+        self.out("\n".join(lines))
 
     def cmd_pick(self, arg: str) -> None:
         from .pickdlg import folder_names, machine_line

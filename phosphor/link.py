@@ -1,0 +1,559 @@
+"""Phosphor Link: your models, voice and benchmarks, from your phone or another computer,
+over Tailscale only.
+
+Off until you switch it on (/link on). Then a small HTTP server listens on this
+computer's Tailscale address (100.x.y.z) and nowhere else: not on your home network, not
+on localhost, not on the internet. Every request must come from a Tailscale address and
+carry the link's token (Authorization: Bearer ...). Ten wrong tokens from one address
+lock it out for five minutes. Nothing here reaches the internet; the phone talks to this
+computer through your tailnet, encrypted end to end by WireGuard.
+
+What a paired device can do (docs/LINK-API.md has the details for app authors):
+  GET  /v1/link                 who this is, the model loaded, whether voice is ready
+  GET  /v1/models               the models it can switch to (OpenAI-style list)
+  POST /v1/models/load          switch model (waits until it is loaded)
+  POST /v1/chat/completions     chat with the loaded model (OpenAI API, streaming too)
+  POST /v1/audio/transcriptions speech to text with Phosphor's Whisper
+  POST /v1/audio/speech         text to speech with Phosphor's voice (WAV)
+  POST /v1/bench                benchmark the loaded model
+  GET  /v1/bench/last           the last result; /v1/bench/card.png its stats image
+
+The token lives in Phosphor's data folder (link.json, readable by you only). /link pair
+shows it as a QR code to scan; /link new-token replaces it, which unpairs every device.
+"""
+
+from __future__ import annotations
+
+import base64
+import email.parser
+import email.policy
+import hmac
+import ipaddress
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from pathlib import Path
+
+from . import __version__
+from .config import DATA_DIR
+
+DEFAULT_PORT = 8765
+TAILNET4 = ipaddress.ip_network("100.64.0.0/10")
+TAILNET6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+MAX_JSON = 8 << 20
+MAX_AUDIO = 32 << 20
+LOCKOUT_TRIES, LOCKOUT_S = 10, 300
+SCHEME = "phosphor+link"
+
+# never through a proxy: chat is forwarded to the model server on this computer
+_local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class LinkError(Exception):
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+# ------------------------------------------------------------------ settings
+
+def _state_path() -> Path:
+    return DATA_DIR / "link.json"
+
+
+def load_state() -> dict:
+    try:
+        j = json.loads(_state_path().read_text())
+        return j if isinstance(j, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state: dict) -> None:
+    path = _state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f, indent=1)
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def token(state: dict | None = None, new: bool = False) -> str:
+    state = load_state() if state is None else state
+    if new or not state.get("token"):
+        state["token"] = secrets.token_urlsafe(32)
+        save_state(state)
+    return state["token"]
+
+
+def in_tailnet(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return addr in TAILNET4 if addr.version == 4 else addr in TAILNET6
+
+
+def tailscale_ip() -> str | None:
+    """This computer's Tailscale IPv4 address, or None when Tailscale isn't up."""
+    exe = shutil.which("tailscale")
+    if exe:
+        try:
+            out = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True, timeout=4)
+            for line in out.stdout.split():
+                if in_tailnet(line.strip()):
+                    return line.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    ip = shutil.which("ip")
+    if ip:
+        try:
+            out = subprocess.run([ip, "-j", "-4", "addr"], capture_output=True, text=True,
+                                 timeout=4)
+            for dev in json.loads(out.stdout or "[]"):
+                for a in dev.get("addr_info", []):
+                    if in_tailnet(a.get("local", "")):
+                        return a["local"]
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+    return None
+
+
+def pairing_uri(host: str, port: int, tok: str, name: str = "Phosphor") -> str:
+    q = urllib.parse.urlencode({"t": tok, "n": name, "v": 1})
+    return f"{SCHEME}://{host}:{port}/?{q}"
+
+
+def parse_pairing(text: str) -> tuple[str, str, str]:
+    """(base url, token, name) from a pairing link, or ValueError."""
+    text = text.strip()
+    u = urllib.parse.urlsplit(text)
+    if u.scheme != SCHEME or not u.hostname:
+        raise ValueError("not a Phosphor Link pairing code")
+    q = urllib.parse.parse_qs(u.query)
+    tok = (q.get("t") or [""])[0]
+    if len(tok) < 20:
+        raise ValueError("the pairing code has no token")
+    host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+    return f"http://{host}:{u.port or DEFAULT_PORT}", tok, (q.get("n") or ["Phosphor"])[0]
+
+
+def qr_text(data: str) -> str:
+    """The pairing code as a QR made of half blocks, for CH2. Needs segno."""
+    import segno
+    qr = segno.make(data, error="m", micro=False)
+    rows = [[bool(c) for c in row] for row in qr.matrix_iter(scale=1, border=2)]
+    out = []
+    for y in range(0, len(rows), 2):
+        top, bottom = rows[y], rows[y + 1] if y + 1 < len(rows) else [False] * len(rows[y])
+        out.append("".join(" " if not t and not b else "▀" if t and not b else "▄" if b and not t
+                           else "█" for t, b in zip(top, bottom)))
+    return "\n".join(out)
+
+
+def qr_png(data: str, path: Path, scale: int = 8) -> Path:
+    import segno
+    segno.make(data, error="m", micro=False).save(str(path), scale=scale, border=3)
+    return path
+
+
+# ------------------------------------------------------------------ audio
+
+def wav_bytes(pcm: bytes, rate: int) -> bytes:
+    buf = BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def decode_audio(data: bytes, suffix: str = ".bin"):
+    """Any audio a phone records (wav, m4a/aac, ogg/opus, webm, mp3, flac) as 16 kHz mono
+    int16-range samples, decoded with PyAV (part of faster-whisper)."""
+    import numpy as np
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        try:
+            with wave.open(BytesIO(data)) as w:
+                if w.getsampwidth() == 2 and w.getframerate() == 16000:
+                    samples = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+                    if w.getnchannels() > 1:
+                        samples = samples.reshape(-1, w.getnchannels()).mean(axis=1)
+                    return samples.astype(np.float32)
+        except wave.Error:
+            pass
+    from faster_whisper.audio import decode_audio as fw_decode
+    with tempfile.NamedTemporaryFile(suffix=suffix) as f:
+        f.write(data)
+        f.flush()
+        return fw_decode(f.name, sampling_rate=16000) * 32768.0
+
+
+def multipart_file(content_type: str, body: bytes) -> tuple[bytes, str, dict]:
+    """(file bytes, file name, other fields) from a multipart/form-data body."""
+    msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+        b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + body)
+    data, name, fields = b"", "", {}
+    for part in msg.iter_parts():
+        key = part.get_param("name", header="content-disposition")
+        if part.get_filename() or key == "file":
+            data = part.get_payload(decode=True) or b""
+            name = part.get_filename() or "audio"
+        elif key:
+            fields[key] = (part.get_payload(decode=True) or b"").decode("utf-8", "replace")
+    return data, name, fields
+
+
+# ------------------------------------------------------------------ the server
+
+class Host:
+    """What the server asks of Phosphor. The window provides the real one (ui/linkhost.py);
+    tests provide a fake. Every method may be called from a server thread."""
+    name = "Phosphor"
+
+    def status(self) -> dict: ...
+    def models(self) -> list[dict]: ...
+    def load(self, model_id: str, timeout: float) -> str: ...
+    def chat_target(self) -> tuple[str, str, str]: ...  # (base url, model id, api key)
+    def transcribe(self, samples) -> str: ...
+    def speak(self, text: str) -> tuple[bytes, int]: ...
+    def bench(self, mode: str) -> dict: ...
+    def last_bench(self) -> dict | None: ...
+    def card_png(self) -> bytes | None: ...
+    def note(self, text: str) -> None: ...
+
+
+class LinkServer:
+    def __init__(self, host: Host, bind: str, port: int, tok: str,
+                 allow_local: bool = False) -> None:
+        self.host = host
+        self.bind = bind
+        self.token = tok
+        self.allow_local = allow_local  # tests only: accept 127.0.0.1 too
+        self._fails: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+        self.loading = threading.Lock()
+        server = self
+
+        class Handler(_Handler):
+            link = server
+
+        self.httpd = ThreadingHTTPServer((bind, port), Handler)
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+        self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True,
+                                        name="phosphor-link")
+
+    @property
+    def url(self) -> str:
+        host = f"[{self.bind}]" if ":" in self.bind else self.bind
+        return f"http://{host}:{self.port}"
+
+    def start(self) -> "LinkServer":
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    # -- who may ask
+    def allowed_peer(self, ip: str) -> bool:
+        if in_tailnet(ip):
+            return True
+        if self.allow_local:
+            try:
+                return ipaddress.ip_address(ip).is_loopback
+            except ValueError:
+                return False
+        return False
+
+    def locked_out(self, ip: str) -> bool:
+        with self._lock:
+            now = time.monotonic()
+            tries = [t for t in self._fails.get(ip, []) if now - t < LOCKOUT_S]
+            self._fails[ip] = tries
+            return len(tries) >= LOCKOUT_TRIES
+
+    def failed(self, ip: str) -> None:
+        with self._lock:
+            self._fails.setdefault(ip, []).append(time.monotonic())
+
+    def token_ok(self, header: str) -> bool:
+        if not header.startswith("Bearer "):
+            return False
+        return hmac.compare_digest(header[7:].strip().encode(), self.token.encode())
+
+
+class _Handler(BaseHTTPRequestHandler):
+    link: LinkServer
+    server_version = "PhosphorLink"
+    sys_version = ""
+
+    def log_message(self, *a) -> None:
+        pass
+
+    # -- plumbing
+    def _send(self, code: int, body, ctype: str = "application/json") -> None:
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _error(self, code: int, message: str) -> None:
+        self._send(code, {"error": {"message": message, "code": code}})
+
+    def _body(self, limit: int) -> bytes:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > limit:
+            raise LinkError(413, f"too big (over {limit >> 20} MB)")
+        return self.rfile.read(n) if n else b""
+
+    def _json(self) -> dict:
+        raw = self._body(MAX_JSON)
+        try:
+            j = json.loads(raw or b"{}")
+        except ValueError as exc:
+            raise LinkError(400, "the body isn't JSON") from exc
+        if not isinstance(j, dict):
+            raise LinkError(400, "the body must be a JSON object")
+        return j
+
+    def _gate(self) -> bool:
+        ip = self.client_address[0]
+        if not self.link.allowed_peer(ip):
+            self._error(403, "Phosphor Link answers Tailscale addresses only")
+            return False
+        if self.link.locked_out(ip):
+            self._error(429, "too many wrong tokens; try again in a few minutes")
+            return False
+        if not self.link.token_ok(self.headers.get("Authorization", "")):
+            self.link.failed(ip)
+            self.link.host.note(f"refused {ip}: wrong or missing token")
+            self._error(401, "missing or wrong token (pair again: /link pair on the computer)")
+            return False
+        return True
+
+    def _route(self, method: str) -> None:
+        if not self._gate():
+            return
+        path = urllib.parse.urlsplit(self.path).path.rstrip("/") or "/"
+        routes = {
+            ("GET", "/v1/link"): self.get_link,
+            ("GET", "/v1/models"): self.get_models,
+            ("POST", "/v1/models/load"): self.post_load,
+            ("POST", "/v1/chat/completions"): self.post_chat,
+            ("POST", "/v1/audio/transcriptions"): self.post_transcribe,
+            ("POST", "/v1/audio/speech"): self.post_speech,
+            ("POST", "/v1/bench"): self.post_bench,
+            ("GET", "/v1/bench/last"): self.get_bench_last,
+            ("GET", "/v1/bench/card.png"): self.get_card,
+        }
+        fn = routes.get((method, path))
+        if fn is None:
+            self._error(404, f"no {method} {path}")
+            return
+        try:
+            fn()
+        except LinkError as exc:
+            self._error(exc.code, str(exc))
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as exc:  # a bug must not take the server down
+            self._error(500, f"{type(exc).__name__}: {exc}")
+
+    def do_GET(self) -> None:
+        self._route("GET")
+
+    def do_POST(self) -> None:
+        self._route("POST")
+
+    # -- endpoints
+    def get_link(self) -> None:
+        st = dict(self.link.host.status())
+        st.update({"app": "phosphor", "version": __version__, "name": self.link.host.name,
+                   "loading": self.link.loading.locked()})
+        self._send(200, st)
+
+    def get_models(self) -> None:
+        self._send(200, {"object": "list", "data": self.link.host.models()})
+
+    def post_load(self) -> None:
+        want = str(self._json().get("model", "")).strip()
+        if not want:
+            raise LinkError(400, "say which model: {\"model\": \"id from /v1/models\"}")
+        if not self.link.loading.acquire(blocking=False):
+            raise LinkError(409, "another model is loading")
+        try:
+            self.link.host.note(f"{self.client_address[0]} asked for {want}")
+            got = self.link.host.load(want, timeout=900)
+        finally:
+            self.link.loading.release()
+        self._send(200, {"ok": True, "model": got})
+
+    def post_chat(self) -> None:
+        if self.link.loading.locked():
+            raise LinkError(503, "a model is loading; try again when /v1/link says it's done")
+        body = self._json()
+        base, model_id, key = self.link.host.chat_target()
+        if not base:
+            raise LinkError(503, "no model is loaded on the computer")
+        body["model"] = model_id
+        stream = bool(body.get("stream"))
+        req = urllib.request.Request(base.rstrip("/") + "/v1/chat/completions",
+                                     data=json.dumps(body).encode(), headers={
+                                         "Content-Type": "application/json",
+                                         **({"Authorization": f"Bearer {key}"} if key else {})})
+        try:
+            resp = _local.open(req, timeout=900)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read()[:2000]
+            self._send(exc.code, detail or b"{}", exc.headers.get("Content-Type",
+                                                                  "application/json"))
+            return
+        except (urllib.error.URLError, OSError) as exc:
+            raise LinkError(502, f"the model server isn't answering ({exc})") from exc
+        with resp:
+            if not stream:
+                self._send(resp.status, resp.read(), resp.headers.get("Content-Type",
+                                                                      "application/json"))
+                return
+            self.send_response(resp.status)
+            self.send_header("Content-Type", resp.headers.get("Content-Type",
+                                                              "text/event-stream"))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            for line in resp:  # server-sent events, passed on as they come
+                self.wfile.write(line)
+                self.wfile.flush()
+
+    def post_transcribe(self) -> None:
+        ctype = self.headers.get("Content-Type", "")
+        body = self._body(MAX_AUDIO)
+        if not body:
+            raise LinkError(400, "no audio in the request")
+        name = "audio"
+        if ctype.startswith("multipart/form-data"):
+            body, name, _fields = multipart_file(ctype, body)
+            if not body:
+                raise LinkError(400, "no file field in the form")
+        suffix = Path(name).suffix or {"audio/wav": ".wav", "audio/x-wav": ".wav",
+                                       "audio/ogg": ".ogg", "audio/webm": ".webm",
+                                       "audio/mp4": ".m4a", "audio/aac": ".aac",
+                                       "audio/mpeg": ".mp3", "audio/flac": ".flac"}.get(
+            ctype.split(";")[0].strip(), ".bin")
+        try:
+            samples = decode_audio(body, suffix)
+        except Exception as exc:
+            raise LinkError(415, f"couldn't decode that audio ({type(exc).__name__})") from exc
+        text = self.link.host.transcribe(samples)
+        self._send(200, {"text": text})
+
+    def post_speech(self) -> None:
+        j = self._json()
+        text = str(j.get("input", "")).strip()
+        if not text:
+            raise LinkError(400, "nothing to say: {\"input\": \"text\"}")
+        if len(text) > 4000:
+            raise LinkError(413, "at most 4000 characters at a time")
+        pcm, rate = self.link.host.speak(text)
+        self._send(200, wav_bytes(pcm, rate), "audio/wav")
+
+    def post_bench(self) -> None:
+        mode = str(self._json().get("mode", "quick"))
+        if mode not in ("quick", "full"):
+            raise LinkError(400, "mode is quick or full")
+        if self.link.loading.locked():
+            raise LinkError(503, "a model is loading")
+        self._send(200, self.link.host.bench(mode))
+
+    def get_bench_last(self) -> None:
+        last = self.link.host.last_bench()
+        if not last:
+            raise LinkError(404, "no benchmark yet: POST /v1/bench")
+        self._send(200, last)
+
+    def get_card(self) -> None:
+        png = self.link.host.card_png()
+        if not png:
+            raise LinkError(404, "no benchmark yet: POST /v1/bench")
+        self._send(200, png, "image/png")
+
+
+def start(host: Host, *, port: int = 0, bind: str | None = None, tok: str | None = None,
+          allow_local: bool = False) -> LinkServer:
+    """Start on the Tailscale address (or `bind`, for tests). Raises LinkError when
+    Tailscale isn't up, OSError when the port is taken."""
+    bind = bind or tailscale_ip()
+    if not bind:
+        raise LinkError(503, "Tailscale isn't up on this computer (no 100.x address). Start "
+                             "it (sudo systemctl enable --now tailscaled; tailscale up), "
+                             "then /link on again")
+    state = load_state()
+    return LinkServer(host, bind, port or int(state.get("port") or DEFAULT_PORT),
+                      tok or token(state), allow_local).start()
+
+
+# ------------------------------------------------------------------ the other side
+
+class Remote:
+    """Another Phosphor's link, used as an engine (remote.py builds on this)."""
+
+    def __init__(self, base: str, tok: str, timeout: float = 20.0) -> None:
+        self.base = base.rstrip("/")
+        self.token = tok
+        self.timeout = timeout
+
+    def _req(self, method: str, path: str, body: dict | None = None,
+             timeout: float | None = None):
+        req = urllib.request.Request(
+            self.base + path, method=method,
+            data=json.dumps(body).encode() if body is not None else None,
+            headers={"Authorization": f"Bearer {self.token}",
+                     "Content-Type": "application/json"})
+        try:
+            with _local.open(req, timeout=timeout or self.timeout) as resp:
+                raw = resp.read()
+                return json.loads(raw) if resp.headers.get_content_type() == \
+                    "application/json" else raw
+        except urllib.error.HTTPError as exc:
+            try:
+                msg = json.loads(exc.read())["error"]["message"]
+            except Exception:
+                msg = f"HTTP {exc.code}"
+            raise LinkError(exc.code, msg) from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise LinkError(502, f"can't reach {self.base} ({getattr(exc, 'reason', exc)})") \
+                from exc
+
+    def status(self) -> dict:
+        return self._req("GET", "/v1/link")
+
+    def models(self) -> list[dict]:
+        return self._req("GET", "/v1/models").get("data", [])
+
+    def load(self, model_id: str) -> str:
+        return self._req("POST", "/v1/models/load", {"model": model_id}, timeout=960)["model"]
+
+
+def b64_png(data: bytes) -> str:
+    return "data:image/png;base64," + base64.b64encode(data).decode()
