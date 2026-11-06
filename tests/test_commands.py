@@ -104,7 +104,7 @@ def test_dials_change_the_engine(app, win):
     win._send_text("/think low")
     assert win.engine.reasoning_effort == "low" and win.effort_btn.text().endswith("LOW")
     win._send_text("/web off")
-    assert not win.engine.tools_enabled and not win.web_chk.isChecked()
+    assert not win.engine.tools_enabled and win.tools_btn.text() == "⚒ TOOLS: OFF"
     win._send_text("/system")
     assert "Linux terminal coach" in printed(win)
 
@@ -225,3 +225,34 @@ def test_copy_commands_put_the_right_text_on_the_clipboard(app, win):
     assert any(k == "tokens" for k, _ in win.term.tape.events)
     labels = [item[0] for item in win.term.menu_extras() if item]
     assert "Copy the last exchange, raw (for troubleshooting)" in labels
+
+
+def test_task_buttons_set_the_job_and_come_back(app, win):
+    from phosphor.ui import window as window_mod
+    eng = win.engine
+    before = (eng.settings["system_prompt"], eng.settings["temperature"])
+    win.task_btns["code"].click()
+    assert win.task == "code" and win.task_btns["code"].isChecked()
+    assert "fenced code blocks" in eng.settings["system_prompt"]
+    assert eng.settings["temperature"] == 0.2 and eng.settings["max_tokens"] == 2500
+    assert eng.reasoning_effort == "medium" and win.effort_btn.text().endswith("MEDIUM")
+    assert window_mod.saved_task() == "code"
+    win._send_text("/task story")
+    assert win.task == "story" and not win.task_btns["code"].isChecked()
+    assert eng.settings["temperature"] == 1.0 and "storyteller" in eng.settings["system_prompt"]
+    win._send_text("/task")
+    assert "* story" in printed(win)
+    win._send_text("/task homework")
+    assert "No task 'homework'" in printed(win)
+    win.task_btns["story"].click()  # pressed again: the model's own settings
+    assert win.task is None and window_mod.saved_task() is None
+    assert (eng.settings["system_prompt"], eng.settings["temperature"]) == before
+    win._send_text("/task chat")
+    assert eng.settings["system_prompt"] == win.cfg["strata"]["system_prompt"]
+    win._send_text("/task write")
+    prof = models.Profile(name="Tiny", persona="creative", temperature=1.1, reasoning=True)
+    win._apply_profile(prof, "tiny")
+    assert eng.settings["temperature"] == 0.7 and "writing partner" in eng.settings["system_prompt"]
+    assert eng.reasoning_effort == "low"
+    win._send_text("/task off")
+    assert eng.settings["temperature"] == 1.1 and "witty" in eng.settings["system_prompt"]

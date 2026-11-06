@@ -53,7 +53,7 @@ class FakeBox:
     def cue(self, name):
         return "Searching the web."
 
-    def call(self, name, args):
+    def call(self, name, args, cancel=None):
         return "[1] Laudato si' (24 May 2015) | Francis\n    https://www.vatican.va/..."
 
 

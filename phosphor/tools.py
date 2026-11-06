@@ -1,5 +1,6 @@
-"""Read-only web tools the model can call: DuckDuckGo, Wikipedia, Vatican documents
-and "read this page".
+"""Tools the model can call: read-only web lookups (DuckDuckGo, Wikipedia, Vatican
+documents, "read this page") and pictures from a local image server (images.py).
+Each is AUTO, ON or OFF (the TOOLS menu, /tools).
 
 Safety rules for anything fetched:
   * http/https only, GET only, size and time limits
@@ -22,6 +23,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Callable
 
 from . import __version__
@@ -347,6 +349,9 @@ class Tool:
     parameters: dict
     run: Callable[..., str]
     cue: str  # spoken while it runs
+    label: str = ""  # for the TOOLS menu: "Web search"
+    group: str = ""  # "web": needs the internet (AUTO waits for a network); "local": stays here
+    takes_cancel: bool = False  # run(..., cancel=Event) so HUSH can stop it
 
     def spec(self) -> dict:
         return {"type": "function", "function": {
@@ -366,49 +371,208 @@ BUILTIN = [
     Tool("web_search",
          "Search the web with DuckDuckGo. Use for current events, prices, recent "
          "releases, or anything that may have changed. Returns titles, links and snippets.",
-         _params(query="what to search for"), web_search, "Searching the web."),
+         _params(query="what to search for"), web_search, "Searching the web.",
+         label="Web search", group="web"),
     Tool("wikipedia",
          "Look up a topic on English Wikipedia and return the article's introduction. "
          "Use for background facts about people, places, history, science.",
-         _params(topic="article topic"), wikipedia, "Checking Wikipedia."),
+         _params(topic="article topic"), wikipedia, "Checking Wikipedia.", label="Wikipedia", group="web"),
     Tool("vatican_documents",
          "Search official Catholic Church documents in English on vatican.va: "
          "encyclicals, apostolic letters, the Catechism, council and dicastery documents. "
          "Returns matching documents and the most relevant passages from the best one.",
          _params(query="topic or document name, e.g. 'Laudato Si care for creation'"),
-         vatican_documents, "Searching the Vatican archives."),
+         vatican_documents, "Searching the Vatican archives.", label="Vatican documents", group="web"),
     Tool("read_page",
          "Read the text of a web page, usually a link from earlier search results.",
          _params(url="the full http(s) link", focus_opt="optional: what to look for on "
                  "the page, so only the relevant passages come back"),
-         read_page, "Reading the page."),
+         read_page, "Reading the page.", label="Read web pages", group="web"),
 ]
+
+IMAGE_TOOL = "generate_image"
+MODES = ("auto", "on", "off")
+# what /tools accepts for each tool
+ALIASES = {"web": "web_search", "search": "web_search", "ddg": "web_search",
+           "wiki": "wikipedia", "vatican": "vatican_documents", "page": "read_page",
+           "read": "read_page", "pages": "read_page", "image": IMAGE_TOOL,
+           "images": IMAGE_TOOL, "picture": IMAGE_TOOL, "pictures": IMAGE_TOOL,
+           "draw": IMAGE_TOOL}
+# the old [tools] switches: false means off, true means auto
+_CONFIG_KEYS = {"web_search": "web_search", "wikipedia": "wikipedia",
+                "vatican_documents": "vatican", "read_page": "read_page",
+                IMAGE_TOOL: "images"}
+
+
+def online() -> bool:
+    """Does this computer have a route to the internet? Read from the kernel's routing
+    table, so nothing is sent anywhere to find out."""
+    for path, default in (("/proc/net/route", "00000000"), ("/proc/net/ipv6_route", "0" * 32)):
+        try:
+            with open(path) as f:
+                lines = f.read().splitlines()
+        except OSError:
+            continue
+        for line in lines[1 if path.endswith("/route") else 0:]:
+            parts = line.split()
+            if not parts:
+                continue
+            if path.endswith("/route") and len(parts) > 3 and parts[1] == default \
+                    and parts[0] != "lo" and int(parts[3], 16) & 1:
+                return True
+            if path.endswith("ipv6_route") and len(parts) > 9 and parts[0] == default \
+                    and parts[1] == "00" and parts[9] != "lo":
+                return True
+    return not any(Path(p).exists() for p in ("/proc/net/route", "/proc/net/ipv6_route"))
+
+
+def _state_path() -> Path:
+    from .config import DATA_DIR
+    return DATA_DIR / "tools.json"
+
+
+def saved_modes() -> dict:
+    try:
+        j = json.loads(_state_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    modes = j.get("modes", {}) if isinstance(j, dict) else {}
+    return {k: v for k, v in modes.items() if v in MODES}
+
+
+def save_modes(modes: dict) -> None:
+    path = _state_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"modes": modes}, indent=1))
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def image_tool(cfg: dict, on_picture: Callable | None = None) -> Tool:
+    from . import images
+
+    def run(prompt: str, size: str = "", limit: int = 0, timeout: float = 0,
+            cancel=None) -> str:
+        try:
+            pic = images.generate(cfg, prompt, size=size, cancel=cancel)
+        except images.ImageError as exc:
+            raise ToolError(str(exc)) from exc
+        if on_picture:
+            on_picture(pic)
+        where = str(pic.path).replace(str(Path.home()), "~", 1)
+        made = f"{pic.width}×{pic.height} " if pic.width else ""
+        return (f"Made a {made}picture with {pic.server.label}"
+                + (f" ({pic.model})" if pic.model else "") + f" in {pic.seconds:.0f} s. "
+                f"It is on the user's screen now and saved as {where}. You cannot see it: "
+                "tell the user in a sentence what you asked for, and don't describe "
+                "details you can't know.")
+
+    return Tool(
+        IMAGE_TOOL,
+        "Draw a picture with the image generator running on the user's own computer. "
+        "Only when the user asks for a picture, image, drawing, illustration, logo idea or "
+        "wallpaper. Write the prompt as a detailed visual description in English: subject, "
+        "setting, style, lighting, colours. Takes from seconds to a few minutes.",
+        _params(prompt="what the picture shows, in detail",
+                size_opt="optional: square, portrait, landscape, or WIDTHxHEIGHT"),
+        run, "Drawing the picture.", label="Make pictures", group="local",
+        takes_cancel=True)
 
 
 class Toolbox:
-    def __init__(self, cfg: dict, extra: list[Tool] | None = None) -> None:
+    """Every tool Phosphor has, each set to AUTO, ON or OFF.
+
+    AUTO offers a tool when it can work: the web tools while this computer has a network
+    route, the picture tool while an image server answers. ON always offers it, OFF never.
+    `tools` is what the model is offered right now.
+    """
+
+    def __init__(self, cfg: dict, extra: list[Tool] | None = None, *,
+                 remember: bool = True) -> None:
         t = cfg.get("tools", {})
+        self.cfg = cfg
         self.limit = int(t.get("max_result_chars", 2500))
         self.timeout = float(t.get("timeout_s", 12))
-        enabled = {"web_search": t.get("web_search", True),
-                   "wikipedia": t.get("wikipedia", True),
-                   "vatican_documents": t.get("vatican", True),
-                   "read_page": t.get("read_page", True)}
-        self.tools = {tool.name: tool for tool in BUILTIN if enabled.get(tool.name, True)}
+        self.on_picture: Callable | None = None  # set by the window: show it
+        self.remember = remember
+        self.all: dict[str, Tool] = {tool.name: tool for tool in BUILTIN}
+        self.all[IMAGE_TOOL] = image_tool(cfg, lambda pic: self.on_picture and
+                                          self.on_picture(pic))
         for tool in extra or []:
-            self.tools[tool.name] = tool
+            self.all[tool.name] = tool
+        self.modes: dict[str, str] = {}
+        for name in self.all:
+            key = _CONFIG_KEYS.get(name)
+            self.modes[name] = "auto" if key is None or t.get(key, True) else "off"
+        if remember:
+            self.modes.update({k: v for k, v in saved_modes().items() if k in self.all})
+
+    # -- what is offered
+    def ready(self, name: str) -> tuple[bool, str]:
+        """Can this tool work right now, and why (not)? For AUTO and the menu."""
+        tool = self.all.get(name)
+        if tool is None:
+            return False, "not installed"
+        if name == IMAGE_TOOL:
+            from . import images
+            server = images.find(self.cfg)
+            if server:
+                return True, f"{server.label} at {server.url.split('//', 1)[-1]}"
+            return False, "no image server running"
+        if tool.group == "web":
+            return (True, "online") if online() else (False, "offline")
+        return True, ""
+
+    @property
+    def tools(self) -> dict[str, Tool]:
+        out = {}
+        for name, tool in self.all.items():
+            mode = self.modes.get(name, "auto")
+            if mode == "on" or (mode == "auto" and self.ready(name)[0]):
+                out[name] = tool
+        return out
+
+    def set_mode(self, name: str, mode: str) -> str:
+        name = ALIASES.get(name, name)
+        if name not in self.all:
+            raise KeyError(name)
+        if mode not in MODES:
+            raise ValueError(mode)
+        self.modes[name] = mode
+        if self.remember:
+            save_modes(self.modes)
+        return name
+
+    def set_all(self, mode: str) -> None:
+        for name in self.all:
+            self.modes[name] = mode
+        if self.remember:
+            save_modes(self.modes)
+
+    def summary(self) -> str:
+        """For the button: AUTO when every tool is on auto, else how many are offered."""
+        if all(m == "auto" for m in self.modes.values()):
+            return "AUTO"
+        if all(m == "off" for m in self.modes.values()):
+            return "OFF"
+        return "CUSTOM"
 
     def specs(self) -> list[dict]:
         return [t.spec() for t in self.tools.values()]
 
     def cue(self, name: str) -> str:
-        tool = self.tools.get(name)
+        tool = self.all.get(name)
         return tool.cue if tool else ""
 
-    def call(self, name: str, arguments) -> str:
-        tool = self.tools.get(name)
+    def call(self, name: str, arguments, cancel=None) -> str:
+        tool = self.all.get(name)
         if tool is None:
             return f"Error: there is no tool named {name!r}."
+        if self.modes.get(name) == "off":
+            return f"Error: {name} is switched off."
         if isinstance(arguments, str):
             try:
                 arguments = json.loads(arguments) if arguments.strip() else {}
@@ -422,6 +586,8 @@ class Toolbox:
         if missing:
             return f"Error: {name} needs {', '.join(missing)}."
         try:
+            if tool.takes_cancel:
+                return tool.run(**args, limit=self.limit, timeout=self.timeout, cancel=cancel)
             return tool.run(**args, limit=self.limit, timeout=self.timeout)
         except ToolError as exc:
             return f"Error: {exc}"

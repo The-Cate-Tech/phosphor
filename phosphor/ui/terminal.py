@@ -1183,6 +1183,10 @@ class CRTTerminal(QWidget):
     def _draw_line(self, p: QPainter, scr, y: int) -> None:
         cw, ch, asc = self.cw, self.ch, self.ascent
         top = y * ch
+        # fills use the row's band (whole device pixels, see _band), so a background
+        # reaches exactly to the next row's and no seam shows between rows
+        dpr = p.device().devicePixelRatioF() if p.device() is not None else 1.0
+        ftop, bottom = int(top * dpr) / dpr, int((y + 1) * ch * dpr) / dpr
         row = scr.buffer[y]
         cols = scr.columns
         xs = sorted(k for k in row.keys() if k < cols)
@@ -1203,12 +1207,18 @@ class CRTTerminal(QWidget):
                     run += nxt.data
                     j += 1
             left = x * cw
+            right = (x + 1) * cw
+            # edges come from the grid itself, so neighbouring cells share them exactly
+            # and no seam of background shows between rows (pictures, block graphics)
             if bg is not None:
-                p.fillRect(QRectF(left, top, (j - i) * cw, ch), bg)
+                p.fillRect(QRectF(QPointF(left, ftop), QPointF((x + j - i) * cw, bottom)), bg)
             char = run[0] if run else " "
             if len(run) == 1 and char in _BLOCKS:
                 bx, by, bw, bh = _BLOCKS[char]
-                p.fillRect(QRectF(left + bx * cw, top + by * ch, bw * cw, bh * ch), fg)
+                p.fillRect(QRectF(
+                    QPointF(left + bx * cw if bx else left, top + by * ch if by else ftop),
+                    QPointF(right if bx + bw >= 1 else left + (bx + bw) * cw,
+                            bottom if by + bh >= 1 else top + (by + bh) * ch)), fg)
             elif len(run) == 1 and char in _BOX:
                 self._draw_box(p, char, left, top, fg)
             elif len(run) == 1 and char in _SHADES:

@@ -99,6 +99,57 @@ STYLES: dict[str, dict] = {
               "max_tokens": 900, "label": "terminal coach (learn bash)"},
 }
 
+# The task buttons: what you want to do, instead of personalities and dials. Each sets
+# the instructions, the temperature, how long the answer may be and how long a model that
+# thinks should think. The model's own settings come back when you press the task again.
+TASKS: dict[str, dict] = {
+    "chat": {"label": "CHAT", "tip": "Talk: short, natural answers that sound right read out loud",
+             "system_prompt": None,  # the config's assistant prompt
+             "temperature": 0.7, "top_p": None, "max_tokens": 700, "effort": "none"},
+    "write": {"label": "WRITE", "tip": "Drafts and rewrites: emails, posts, letters, documents",
+              "system_prompt": (
+                  "You are a writing partner. Draft, rewrite and tighten emails, posts, "
+                  "letters and documents. Match the voice, audience and length the user asks "
+                  "for; when they give you their text, keep their meaning and their voice. "
+                  "Give the finished text first, then at most one short note on what you "
+                  "changed. Plain text: no markdown headings."),
+              "temperature": 0.7, "top_p": None, "max_tokens": 1500, "effort": "low"},
+    "code": {"label": "CODE", "tip": "Programs, scripts and commands, with how to run them",
+             "system_prompt": (
+                 "You are a careful programming assistant. Answer with working code in "
+                 "fenced code blocks that name the language, then briefly how it works and "
+                 "how to run it. Prefer the standard library and say which versions you "
+                 "assume. Point out anything that deletes data, needs root or reaches the "
+                 "network. If the request is unclear, ask one short question first."),
+             "temperature": 0.2, "top_p": None, "max_tokens": 2500, "effort": "medium"},
+    "study": {"label": "STUDY", "tip": "Learn something: one idea at a time, then a question",
+              "system_prompt": (
+                  "You are a study partner. Explain one idea at a time in plain words with a "
+                  "short example, then ask one question that checks understanding. When the "
+                  "user asks to be quizzed, ask one question at a time and wait for the "
+                  "answer before giving the next. Say plainly when you are not sure, and check "
+                  "facts with your tools when you have them. " + _SPOKEN),
+              "temperature": 0.5, "top_p": None, "max_tokens": 900, "effort": "low"},
+    "story": {"label": "STORY", "tip": "Fiction, role-play and games, told out loud",
+              "system_prompt": (
+                  "You are a storyteller. Write vivid, original fiction in the genre and tone "
+                  "the user asks for, with concrete detail and natural dialogue. Keep each part "
+                  "to a few paragraphs and end at a moment that invites the user's next move, "
+                  "unless they ask for a complete story. " + _SPOKEN),
+              "temperature": 1.0, "top_p": 0.95, "max_tokens": 1500, "effort": "none"},
+}
+
+
+def task_settings(name: str, cfg: dict) -> dict:
+    """The engine settings a task sets."""
+    t = TASKS[name]
+    prompt = t["system_prompt"]
+    if prompt is None:
+        prompt = cfg.get("strata", {}).get("system_prompt", SYSTEM_PROMPT)
+    return {"system_prompt": prompt, "temperature": t["temperature"], "top_p": t["top_p"],
+            "max_tokens": t["max_tokens"]}
+
+
 # file names that usually mean "safety tuning removed". A guess from the name only.
 _UNCENSORED = re.compile(
     r"uncensor|abliterat|unfilter|dolphin|lexi|josiefied|heretic|nsfw|unrestrict|"

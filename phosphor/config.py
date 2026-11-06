@@ -77,6 +77,20 @@ DEFAULTS: dict = {
         "max_result_chars": 2500,
         "timeout_s": 12,
     },
+    "images": {
+        # image servers to look for, in order: "kind url". kinds: comfyui, a1111 (also
+        # Forge and SD.Next, started with --api), openai (sd-server, LocalAI...)
+        "servers": ["comfyui http://127.0.0.1:8188", "a1111 http://127.0.0.1:7860"],
+        "folder": "",  # where pictures are saved; "" = ~/Pictures/Phosphor
+        "checkpoint": "",  # "" = the one loaded (Forge) or the first one (ComfyUI)
+        "comfy_workflow": "",  # your own ComfyUI workflow, saved with Export (API)
+        "width": 0,  # 0 = 1024 for SDXL/Flux-class models, 512 for SD 1.5
+        "height": 0,
+        "steps": 0,  # 0 = 6 for turbo/lightning models, else 25
+        "cfg_scale": 0,
+        "negative": "blurry, low quality, deformed, watermark, signature, text",
+        "timeout_s": 300,
+    },
     "lmstudio": {
         "url": "http://127.0.0.1:1234",  # LM Studio's server (Developer tab)
         "api_key": "",  # only if you switched on authentication in LM Studio

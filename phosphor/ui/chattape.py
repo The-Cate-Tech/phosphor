@@ -202,6 +202,33 @@ class Formatter:
         self.col = 0
         return out
 
+    def picture(self, cells: list, caption: str = "") -> list:
+        """A picture in half-block characters: each cell is ▀ with the top pixel as its
+        colour and the bottom pixel as its background. Shrunk to fit the screen."""
+        self.section = None
+        out: list = []
+        self._ensure_line_start(out)
+        self.indent = 0
+        if cells and cells[0]:
+            w0, h0 = len(cells[0]), len(cells)
+            w = min(w0, max(8, self.cols - 4))
+            h = max(1, round(h0 * w / w0))
+            for y in range(h):
+                row = cells[min(h0 - 1, y * h0 // h)]
+                out.append(("text", "  "))
+                last = None
+                for x in range(w):
+                    top, bottom = row[min(w0 - 1, x * w0 // w)]
+                    if (top, bottom) != last:
+                        out.append(("raw", "\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm" % (*top, *bottom)))
+                        last = (top, bottom)
+                    out.append(("text", "▀"))
+                out.append(("raw", RESET + "\r\n"))
+        self.col = 0
+        if caption:
+            out += self._block("result", "  ↳ ", caption, 4)
+        return out
+
     TOKEN_COLORS = ("\x1b[38;2;255;210;140m", "\x1b[38;2;90;170;115m")  # bright / dim
 
     def tokens(self, pieces: list) -> list:
@@ -252,7 +279,7 @@ class ChatTape:
         self._quiet = 0.0
 
     STREAMED = ("answer", "thought")
-    ASIDES = ("note", "print", "tokens")
+    ASIDES = ("note", "print", "tokens", "picture")
     ASIDE_WAIT = 1.5  # seconds without new text before a waiting note is shown anyway
 
     def add(self, kind: str, *args) -> None:
