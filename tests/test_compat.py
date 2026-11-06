@@ -93,3 +93,24 @@ def test_the_header_reader_keeps_the_tokenizer_and_type(tmp_path):
     f = gguf_with(tmp_path / "x.gguf", "llama", general_type="model")
     info = gguf_info.read_info(f)
     assert info.tokenizer == "gpt2" and info.general_type == "model"
+
+
+def test_the_licence_is_read_from_the_header_and_explained(tmp_path):
+    from phosphor import learn
+    w = gguf.GGUFWriter(str(tmp_path / "m.gguf"), "llama")
+    w.add_block_count(1)
+    w.add_tokenizer_model("gpt2")
+    w.add_license("apache-2.0")
+    w.add_tensor("blk.0.attn_q.weight", np.zeros((8, 8), dtype=np.float16))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    assert gguf_info.read_info(tmp_path / "m.gguf").license == "apache-2.0"
+    found = models.scan_folders([tmp_path])
+    assert found[0].license == "apache-2.0"
+    assert learn.license_text("apache-2.0")[0] == "open"
+    assert learn.license_text("MIT")[0] == "open"
+    kind, text = learn.license_text("llama3.1")
+    assert kind == "terms" and "publisher's own terms" in text
+    assert learn.license_text("")[0] == "unknown"

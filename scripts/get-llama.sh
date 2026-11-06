@@ -19,7 +19,16 @@
 #              PHOSPHOR_DATA (default ~/.local/share/phosphor),
 #              PHOSPHOR_LLAMA_DRYRUN=1 (only print which build would be fetched),
 #              PHOSPHOR_LLAMA_NOFALLBACK=1 (an update: never fall back to the CPU build)
+#              PHOSPHOR_ENGINES (default ~/Phosphor/engines): your archive, see below
+#              PHOSPHOR_LLAMA_OFFLINE=1 (use only the archive, never the internet)
+#              PHOSPHOR_LLAMA_ARCHIVE_ONLY=1 (only put this release in the archive)
 # The build in use and the one before it are kept, so going back is instant.
+#
+# The archive: every release file this script downloads is kept, exactly as published,
+# in $PHOSPHOR_ENGINES/llama.cpp/<tag>/, with the matching source code and checksums. A
+# release in the archive installs from there, with no internet; the source builds
+# llama-server yourself if the prebuilt files ever stop working (README.txt there says
+# how). Nothing in the archive is ever deleted by Phosphor.
 set -euo pipefail
 
 PINNED="b12017"  # tested with this Phosphor
@@ -46,9 +55,13 @@ latest_tag() {  # the newest release, from where github.com/.../releases/latest 
     echo "$tag"
 }
 
+ARCHIVE="${PHOSPHOR_ENGINES:-$HOME/Phosphor/engines}/llama.cpp"
+OFFLINE="${PHOSPHOR_LLAMA_OFFLINE:-}"
+
 ASKED="${PHOSPHOR_LLAMA_TAG:-}"
 case "$ASKED" in
     latest)
+        [ -n "$OFFLINE" ] && { echo "offline: 'latest' needs the internet; name a release from your archive instead"; exit 3; }
         TAG="$(latest_tag)" || { echo "could not find out which llama.cpp release is the newest (no connection to github.com?)"; exit 3; }
         say "the newest llama.cpp release is $TAG" ;;
     pinned) TAG="$PINNED" ;;
@@ -115,6 +128,82 @@ fetch() {  # url dest
     fi
 }
 
+keep() {  # file name -> copy into the archive (with its checksum), once
+    local src="$1" name="$2" dir="$ARCHIVE/$TAG"
+    [ -s "$dir/$name" ] && return 0
+    mkdir -p "$dir" || return 0
+    cp "$src" "$dir/$name.part" && mv "$dir/$name.part" "$dir/$name" || return 0
+    (cd "$dir" && sha256sum "$name" >> SHA256SUMS) 2>/dev/null || true
+    archive_readme
+}
+
+fetch_kept() {  # release file name, dest -> from the archive if it is there, else download (and keep)
+    local name="$1" dest="$2" kept="$ARCHIVE/$TAG/$1"
+    if [ -s "$kept" ]; then
+        say "from your archive: $name"
+        cp "$kept" "$dest"
+        return 0
+    fi
+    if [ -n "$OFFLINE" ]; then
+        say "not in your archive: $name (and offline)"
+        return 1
+    fi
+    fetch "$BASE/$name" "$dest" || return 1
+    keep "$dest" "$name"
+}
+
+keep_source() {  # the source code of this release, for building it yourself one day
+    local name="llama.cpp-$TAG-source.tar.gz" dir="$ARCHIVE/$TAG"
+    [ -s "$dir/$name" ] && return 0
+    [ -n "$OFFLINE" ] && return 0
+    mkdir -p "$dir" || return 0
+    say "keeping the source code of $TAG in your archive"
+    if fetch "https://github.com/ggml-org/llama.cpp/archive/refs/tags/$TAG.tar.gz" "$dir/$name.part"; then
+        mv "$dir/$name.part" "$dir/$name"
+        (cd "$dir" && sha256sum "$name" >> SHA256SUMS) 2>/dev/null || true
+        archive_readme
+    else
+        rm -f "$dir/$name.part"
+        say "(the source could not be fetched; the prebuilt files are kept anyway)"
+    fi
+}
+
+archive_readme() {
+    local f="$ARCHIVE/README.txt"
+    [ -f "$f" ] && return 0
+    mkdir -p "$ARCHIVE"
+    cat > "$f" <<'TXT'
+PHOSPHOR ENGINE ARCHIVE: llama.cpp
+==================================
+
+Every llama.cpp release Phosphor downloaded is kept here, exactly as published, one
+folder per release (b12017/ ...):
+
+  llama-<tag>-bin-ubuntu-<kind>-x64.tar.gz   the prebuilt llama-server (cuda, vulkan, cpu...)
+  cudart-llama-<tag>-...tar.gz               the CUDA runtime it needs (CUDA builds only)
+  llama.cpp-<tag>-source.tar.gz              the source code of the same release
+  SHA256SUMS                                 checksums: sha256sum -c SHA256SUMS
+
+With this folder and ~/Phosphor/models you can run local AI with no internet at all.
+Copy both to another drive or your NAS now and then.
+
+Going back to a release in here (works offline):   /llama use b12017
+Install from here without the internet:            PHOSPHOR_LLAMA_OFFLINE=1                                                      ~/.local/share/phosphor/get-llama.sh
+
+If the prebuilt files ever stop working on your system, build llama-server from the
+source in here (needs cmake, a C++ compiler; for NVIDIA the CUDA toolkit, for other GPUs
+the Vulkan SDK headers):
+
+  tar xzf llama.cpp-b12017-source.tar.gz && cd llama.cpp-b12017
+  cmake -B build -DGGML_CUDA=ON          # NVIDIA;  or -DGGML_VULKAN=ON;  or nothing for CPU
+  cmake --build build --config Release -j
+  # then in ~/.config/phosphor/config.toml, under [llamacpp]:
+  #   command = "/full/path/to/llama.cpp-b12017/build/bin/llama-server"
+
+llama.cpp is MIT-licensed: this copy is yours to keep, build and share.
+TXT
+}
+
 install_build() {  # backend -> 0 if llama-server runs afterwards
     local backend="$1" dest="$ROOT/$TAG-$1" tmp
     if [ -x "$dest/llama-server" ] && "$dest/llama-server" --version >/dev/null 2>&1; then
@@ -125,11 +214,11 @@ install_build() {  # backend -> 0 if llama-server runs afterwards
     [ "$backend" = rocm ] && [ "$ARCH" != x64 ] && { say "no ROCm build for $ARCH"; return 1; }
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' RETURN
-    say "downloading llama.cpp $TAG, $backend build"
-    fetch "$BASE/$(asset "$backend")" "$tmp/llama.tgz" || { say "download failed"; return 1; }
+    say "getting llama.cpp $TAG, $backend build"
+    fetch_kept "$(asset "$backend")" "$tmp/llama.tgz" || { say "download failed"; return 1; }
     if [[ "$backend" == cuda-* ]]; then
-        say "downloading the CUDA runtime it needs (large, one time)"
-        fetch "$BASE/cudart-llama-$TAG-bin-ubuntu-$backend-$ARCH.tar.gz" "$tmp/cudart.tgz" \
+        say "getting the CUDA runtime it needs (large, one time)"
+        fetch_kept "cudart-llama-$TAG-bin-ubuntu-$backend-$ARCH.tar.gz" "$tmp/cudart.tgz" \
             || { say "CUDA runtime download failed"; return 1; }
     fi
     mkdir -p "$tmp/x"
@@ -158,6 +247,18 @@ if [ -n "${PHOSPHOR_LLAMA_DRYRUN:-}" ]; then  # print the choice and the archive
     echo "$BACKEND $(asset "$BACKEND")"
     exit 0
 fi
+if [ -n "${PHOSPHOR_LLAMA_ARCHIVE_ONLY:-}" ]; then  # keep a copy of this release, install nothing
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    fetch_kept "$(asset "$BACKEND")" "$tmp/a" || { echo "could not keep llama.cpp $TAG ($BACKEND)"; exit 1; }
+    if [[ "$BACKEND" == cuda-* ]]; then
+        fetch_kept "cudart-llama-$TAG-bin-ubuntu-$BACKEND-$ARCH.tar.gz" "$tmp/b" \
+            || { echo "could not keep the CUDA runtime of $TAG"; exit 1; }
+    fi
+    keep_source
+    say "llama.cpp $TAG ($BACKEND) is in your archive: $ARCHIVE/$TAG"
+    exit 0
+fi
 mkdir -p "$ROOT"
 if ! install_build "$BACKEND"; then
     if [ -n "${PHOSPHOR_LLAMA_NOFALLBACK:-}" ]; then
@@ -172,6 +273,7 @@ if ! install_build "$BACKEND"; then
         echo "could not install llama.cpp"; exit 1
     fi
 fi
+keep_source
 # remember an explicit choice, so reinstalling Phosphor keeps it
 case "$ASKED" in
     pinned) rm -f "$CHOSEN" ;;

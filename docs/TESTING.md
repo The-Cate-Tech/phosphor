@@ -55,6 +55,12 @@ say so in the `/testlog` note.
 - [ ] `/llama` shows the build; `/llama update` (needs the internet) then `/llama use
       pinned` back; the folder model restarts on each.
 
+- [ ] `/llama archive`: the build in use lands in ~/Phosphor/engines with its source and
+      SHA256SUMS (`sha256sum -c SHA256SUMS` passes). ⚙ ENGINE lists it.
+- [ ] Unplug the network: `/llama use` an archived release works; `/llama update` says it
+      can't reach GitHub and changes nothing.
+- [ ] MODEL shows a licence for MiniCPM (apache-2.0, open).
+
 ## Benchmarks
 
 - [ ] `/bench` on the starter model and on the main model.

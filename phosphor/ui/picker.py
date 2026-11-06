@@ -205,6 +205,10 @@ class ModelPicker(QDialog):
         self.import_btn = QPushButton("⇄ IMPORT")
         self.import_btn.setToolTip("Bring models from LM Studio or Alpaca into your folder.")
         self.import_btn.clicked.connect(self._import)
+        self.engine_btn = QPushButton("⚙ ENGINE")
+        self.engine_btn.setToolTip("Phosphor's llama.cpp: which build runs your folder, the "
+                                   "archive of every build (with source), update or go back.")
+        self.engine_btn.clicked.connect(self._engine)
         self.save_btn = QPushButton("★ SAVE PROFILE")
         self.save_btn.setToolTip("Keep these settings under this model's name.")
         self.save_btn.clicked.connect(self._save)
@@ -216,7 +220,7 @@ class ModelPicker(QDialog):
         cancel = QPushButton("CANCEL")
         cancel.clicked.connect(self.reject)
         for b in (self.refresh_btn, self.add_folder_btn, self.open_folder_btn, self.import_btn,
-                  self.save_btn, self.drop_btn):
+                  self.engine_btn, self.save_btn, self.drop_btn):
             row.addWidget(b)
         row.addStretch(1)
         row.addWidget(cancel)
@@ -443,6 +447,10 @@ class ModelPicker(QDialog):
             rows += row("file", home_short(p.path))
             if p.note:
                 rows += row("inside", p.note)
+        if p.is_folder:
+            kind, sentence = learn.license_text(p.license)
+            rows += row("licence", sentence, {"open": theme.GREEN, "terms": theme.LABEL,
+                                              "unknown": theme.DIM}[kind])
         if p.size_gb:
             rows += row("size", f"{p.size_gb:.1f} GB")
         if p.max_context:
@@ -532,6 +540,13 @@ class ModelPicker(QDialog):
             pass
         self.status.setText(f"Your models folder is {folder}. Drop .gguf files in: Phosphor "
                             "picks them up by itself once they have finished copying.")
+
+    def _engine(self) -> None:
+        win = self.parent()
+        if win is not None and hasattr(win, "open_engine_settings"):
+            win.open_engine_settings()
+        else:
+            self.status.setText("Type /llama on CH2 for Phosphor's llama.cpp builds.")
 
     def _get_starter(self) -> None:
         hw = self._hw

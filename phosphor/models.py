@@ -142,6 +142,7 @@ class Profile:
     # what the folder scan learned from the header (see compat.py)
     not_chat: str = ""  # why it isn't a chat model ("an image or video model"), or ""
     header_error: str = ""  # the header could not be read
+    license: str = ""  # general.license from the header (see learn.license_text)
 
     @property
     def uncensored_looking(self) -> bool:
@@ -661,7 +662,7 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                         or info.think in ("switch", "always")),
                 reasoning=(info.think == "switch" or _thinks_by_name(rel)
                            or "qwen3" in info.arch.lower()),
-                not_chat=not_chat, header_error=info.error,
+                not_chat=not_chat, header_error=info.error, license=info.license,
             ).with_style("plain")
     return list(out.values())
 

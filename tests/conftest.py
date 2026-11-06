@@ -54,6 +54,18 @@ def _private_stats_images(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(card, "STATE_PATH", downloads.parent / (downloads.name + "-card.json"))
 
 
+@pytest.fixture(autouse=True)
+def _private_engine_archive(monkeypatch, tmp_path_factory):
+    """llama.cpp archives and the update-check state stay inside the test."""
+    monkeypatch.setenv("PHOSPHOR_ENGINES", str(tmp_path_factory.mktemp("engines")))
+    try:
+        from phosphor import llamabuilds
+    except Exception:
+        return
+    d = tmp_path_factory.mktemp("llamacheck")
+    monkeypatch.setattr(llamabuilds, "_check_path", lambda data_dir=None: d / "llama-check.json")
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "no_strata: run as if Strata were not installed")
     config.addinivalue_line("markers", "fresh: a first start, with nothing picked before")

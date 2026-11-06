@@ -225,6 +225,26 @@ phosphor --import-undo                # put the last import back
 
 In the app: `/import` shows the dry run, `/import move` (or `link`, `copy`) does it, `/import undo` reverses it, and **MODEL → ⇄ IMPORT** lets you tick which ones. If the last model you used came from LM Studio and was imported since, Phosphor finds it in your folder at the next start.
 
+## Keeping it yours: self-hosting for the long run
+
+Everything Phosphor needs to run a model lives on your own drives, and keeps working with no internet:
+
+- **Your models** are plain `.gguf` files in `~/Phosphor/models`. Each one is complete in itself: the weights, the tokenizer and the chat template.
+- **Your engine archive** is `~/Phosphor/engines`. Every llama.cpp release Phosphor downloads is kept there exactly as published, with the source code of the same release and checksums (`sha256sum -c SHA256SUMS`). Nothing in it is ever deleted by Phosphor.
+  - `/llama use b12017` switches to an archived release with no internet.
+  - If the prebuilt files ever stop working on your system, `README.txt` in the archive gives the three commands that build `llama-server` from the kept source.
+  - `/llama archive` keeps a copy of the build you have now. Builds installed before 0.10 aren't in the archive until you do this.
+- **Copy both folders** to another drive or your NAS now and then. To keep the archive on the NAS permanently, make `~/Phosphor/engines` a link to a folder there.
+
+**Updates are yours to choose.** Phosphor ships pinned to the llama.cpp release it was tested with and never updates by itself.
+- `/llama check on` (or the box in ⚙ ENGINE) asks github.com once a day whether a newer release is out, and only tells you.
+- `/llama update` installs the newest release. The build you have stays in the archive, so `/llama use pinned` goes back.
+- With the check off, Phosphor never contacts the internet by itself.
+
+**If llama.cpp itself went away.** It is MIT-licensed, so your archived copy, its source included, is yours to keep, build and share. The project has thousands of forks, and distributions such as Fedora package it, so `command = "/path/to/llama-server"` under `[llamacpp]` runs any compatible build, including forks. Beyond llama.cpp, Phosphor talks to any server with the common OpenAI-style API: LM Studio, Ollama, koboldcpp, vLLM, llamafile and others. Add one as a `[[profiles]]` entry in the config and it appears under MODEL's OTHER tab.
+
+**Models with open licences.** MODEL shows each model's licence from its file. **Open** (Apache-2.0, MIT and the like) means yours to use, change and share for any purpose. **The publisher's own terms** (Llama, Gemma and others) are often fine for personal use but come with conditions. The `/get` starters are all Apache-2.0.
+
 ## Benchmarks: `/bench` and `/bench full`
 
 `/bench` is one run: the same prompt every time, temperature 0, thinking off where it can be, 300 tokens. `/bench full` is what a review would do:

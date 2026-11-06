@@ -341,3 +341,32 @@ llama.cpp when a model needs one. So:
   the previous build is kept for an instant way back, and the choice is remembered across
   reinstalls. Phosphor still ships pinned to the release it was tested with; newer is the
   user's choice.
+
+
+## 0.10.0: keeping it self-hosted
+
+Dennis's worry: regulation, or llama.cpp ceasing to exist, taking away the ability to run
+local AI. What protects against that is copies, not a different engine:
+- **An engine archive** (`~/Phosphor/engines/llama.cpp/<tag>/`): get-llama.sh keeps every
+  release file it downloads, exactly as published, plus the release's source tarball and
+  SHA256SUMS, and a README with the commands to build llama-server from that source. A
+  release in the archive installs from there first, so switching back works offline;
+  PHOSPHOR_LLAMA_OFFLINE refuses the network outright. Nothing is ever deleted from it.
+  Kept as the original upstream archives rather than re-packed installed folders, so the
+  checksums can be compared with anyone else's copy. In ~/Phosphor, beside the models, so
+  it is visible and easy to copy to a NAS.
+- **Builds installed before 0.10** aren't archived automatically, because that would be a
+  silent 600 MB download for a CUDA build during an upgrade: `/llama archive` (or KEEP A
+  COPY) does it when asked, and `/llama` says when the build in use isn't archived. The
+  source tarball (tens of MB) is fetched with every install.
+- **⚙ ENGINE**, from MODEL: installed and archived releases in one list, with use, keep,
+  update and check. Everything goes through /llama, so CH2 shows the same lines.
+- **A "newer release" check, off by default.** Phosphor makes no network requests by
+  itself unless asked; when switched on it asks GitHub once a day and only tells.
+- **No second engine integrated now.** The hedge already exists: `[llamacpp] command` runs
+  any llama-server-compatible build (forks, distro packages, your own), and the OTHER
+  engine speaks the OpenAI-style API most servers offer. Wiring in more engines would
+  multiply what has to be tested without adding resilience.
+- **Licences shown** (general.license from the header): open licences (Apache-2.0, MIT,
+  BSD, GPL, CC-BY...) named as such, anything else as the publisher's own terms, missing
+  as not stated. Information, not a filter.

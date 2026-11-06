@@ -183,7 +183,7 @@ def test_first_run_starts_the_guide_then_whats_new_once_then_tips(app, win, tmp_
     win.term.tape.events.clear()
     marker.write_text("0.6.2\n")  # an upgrade from 0.6
     win._greet()
-    assert "## NEW IN PHOSPHOR 0.9" in printed(win)
+    assert "## NEW IN PHOSPHOR 0.10" in printed(win)
     assert marker.read_text().strip() == __version__
     win.term.tape.events.clear()
     win._greet()

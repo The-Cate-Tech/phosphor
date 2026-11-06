@@ -21,6 +21,13 @@ FAKE_SCRIPT = textwrap.dedent('''\
         *) TAG="$PHOSPHOR_LLAMA_TAG" ;;
     esac
     [ "$1" = cuda ] || { echo "asked for '$1', wanted cuda"; exit 9; }
+    if [ -n "$PHOSPHOR_LLAMA_ARCHIVE_ONLY" ]; then
+        k="$PHOSPHOR_ENGINES/llama.cpp/$TAG"; mkdir -p "$k"
+        echo x > "$k/llama-$TAG-bin-ubuntu-cuda-13.4-x64.tar.gz"
+        echo y > "$k/cudart-llama-$TAG-bin-ubuntu-cuda-13.4-x64.tar.gz"
+        echo z > "$k/llama.cpp-$TAG-source.tar.gz"
+        echo "  llama.cpp $TAG (cuda-13.4) is in your archive: $k"; exit 0
+    fi
     dest="$ROOT/$TAG-cuda-13.4"
     if [ ! -d "$dest" ]; then
         [ "$TAG" = b99999 ] && { echo "  download failed"; exit 1; }
@@ -131,3 +138,123 @@ def test_the_real_script_picks_the_release_latest_pinned_or_remembered(tmp_path)
     (data / "llama.cpp" / "chosen-tag").write_text("b12400\n")
     assert run().endswith("llama-b12400-bin-ubuntu-x64.tar.gz")  # the choice is remembered
     assert run("pinned").endswith(f"llama-{pin}-bin-ubuntu-x64.tar.gz")
+
+
+def _fake_github(tmp_path, tags=("b12017", "b12611")):
+    """A stand-in curl serving release files from a folder, and the releases/latest redirect."""
+    import tarfile
+    rel = tmp_path / "releases"
+    rel.mkdir()
+    for tag in tags:
+        build = tmp_path / f"build-{tag}" / "build" / "bin"
+        build.mkdir(parents=True)
+        srv = build / "llama-server"
+        srv.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 'version: %s (cpu)'\n"
+                       "[ \"$1\" = --list-devices ] && echo 'Available devices:'\nexit 0\n" % tag)
+        srv.chmod(0o755)
+        with tarfile.open(rel / f"llama-{tag}-bin-ubuntu-x64.tar.gz", "w:gz") as t:
+            t.add(build.parent, arcname="build")
+        with tarfile.open(rel / f"{tag}.tar.gz", "w:gz") as t:  # the source archive
+            t.add(build.parent, arcname=f"llama.cpp-{tag}")
+    bin_ = tmp_path / "fakebin"
+    bin_.mkdir()
+    (bin_ / "curl").write_text(f"""#!/usr/bin/env bash
+out=""; url=""; w=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; -w) w="$2"; shift ;; --retry|--max-time) shift ;; -*) ;; *) url="$1" ;; esac
+  shift
+done
+[ -f "{tmp_path}/no-network" ] && exit 6
+if [ -n "$w" ]; then echo https://github.com/ggml-org/llama.cpp/releases/tag/{tags[-1]}; exit 0; fi
+f="{rel}/$(basename "$url")"
+[ -f "$f" ] || exit 22
+cp "$f" "$out"
+""")
+    (bin_ / "curl").chmod(0o755)
+    return bin_
+
+
+def _script(tmp_path, bin_, tag=None, **env_extra):
+    import subprocess
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "scripts" / "get-llama.sh"
+    env = dict(os.environ, PHOSPHOR_DATA=str(tmp_path / "data"),
+               PHOSPHOR_ENGINES=str(tmp_path / "engines"), PATH=f"{bin_}:{os.environ['PATH']}")
+    env.pop("PHOSPHOR_LLAMA_TAG", None)
+    if tag:
+        env["PHOSPHOR_LLAMA_TAG"] = tag
+    env.update(env_extra)
+    return subprocess.run(["bash", str(script), "cpu"], env=env, capture_output=True, text=True,
+                          timeout=60)
+
+
+def test_every_download_is_archived_with_its_source_and_installs_offline_later(tmp_path):
+    import shutil
+    bin_ = _fake_github(tmp_path)
+    r = _script(tmp_path, bin_, "b12017")
+    assert r.returncode == 0, r.stdout + r.stderr
+    kept = tmp_path / "engines" / "llama.cpp" / "b12017"
+    assert (kept / "llama-b12017-bin-ubuntu-x64.tar.gz").is_file()
+    assert (kept / "llama.cpp-b12017-source.tar.gz").is_file()
+    sums = (kept / "SHA256SUMS").read_text()
+    assert "llama-b12017-bin-ubuntu-x64.tar.gz" in sums and "source" in sums
+    assert "cmake -B build" in (kept.parent / "README.txt").read_text()
+    # the internet is gone and the installed build with it: the archive brings it back
+    (tmp_path / "no-network").touch()
+    shutil.rmtree(tmp_path / "data" / "llama.cpp")
+    r = _script(tmp_path, bin_, "b12017", PHOSPHOR_LLAMA_OFFLINE="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "from your archive: llama-b12017-bin-ubuntu-x64.tar.gz" in r.stdout
+    assert (tmp_path / "data" / "llama.cpp" / "current" / "llama-server").exists()
+    # a release that was never archived can't come from nowhere, and says so
+    r = _script(tmp_path, bin_, "b12611", PHOSPHOR_LLAMA_OFFLINE="1",
+                PHOSPHOR_LLAMA_NOFALLBACK="1")
+    assert r.returncode != 0 and "not in your archive" in r.stdout
+    assert (tmp_path / "data" / "llama.cpp" / "current").resolve().name == "b12017-cpu"
+
+
+def test_archive_only_keeps_a_release_without_installing_it(tmp_path):
+    bin_ = _fake_github(tmp_path)
+    r = _script(tmp_path, bin_, "b12611", PHOSPHOR_LLAMA_ARCHIVE_ONLY="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    kept = tmp_path / "engines" / "llama.cpp" / "b12611"
+    assert (kept / "llama-b12611-bin-ubuntu-x64.tar.gz").is_file()
+    assert (kept / "llama.cpp-b12611-source.tar.gz").is_file()
+    assert not (tmp_path / "data" / "llama.cpp" / "current").exists()
+
+
+def test_archive_check_and_the_engine_window(app, win, tmp_path, monkeypatch):
+    setup_builds(tmp_path, monkeypatch, win.cfg["llamacpp"]["command"])
+    win.cfg["llamacpp"]["command"] = "auto"
+    win._send_text("/llama")
+    text = printed(win)
+    assert "archive    empty" in text and "isn't in your archive yet" in text
+    assert "checking   off" in text
+    win._send_text("/llama archive")
+    assert pump(app, lambda: "Kept in your archive" in printed(win), 20)
+    kept = llamabuilds.archived()
+    assert [(k.tag, k.backends, k.source) for k in kept] == [("b12017", ["cuda-13.4"], True)]
+    win._send_text("/llama")
+    assert "b12017    cuda-13.4" in printed(win) and "source ✓" in printed(win)
+    # the daily check is off until switched on, and only ever tells
+    assert not llamabuilds.check_due()
+    win._send_text("/llama check on")
+    assert llamabuilds.check_state()["enabled"] and llamabuilds.check_due()
+    monkeypatch.setattr(llamabuilds, "newest_release", lambda timeout=15.0: "b12611")
+    win.check_llama_release(manual=True)
+    assert pump(app, lambda: "llama.cpp b12611 is out (you run b12017)" in win.log.toPlainText(), 5)
+    assert not llamabuilds.check_due()  # checked just now
+    assert [b.tag for b in llamabuilds.installed() if b.current] == ["b12017"]  # nothing installed
+    win._send_text("/llama check off")
+    assert not llamabuilds.check_state()["enabled"]
+    # the window lists installed and archived releases and switches between them
+    win.open_engine_settings()
+    dlg = win._engine_dlg
+    rows = [dlg.list.item(i).text() for i in range(dlg.list.count())]
+    assert any(r.startswith("b12017") and "● IN USE" in r and "source ✓" in r for r in rows)
+    dlg._run("latest")
+    assert pump(app, lambda: "llama.cpp is now b12500" in printed(win), 20)
+    assert pump(app, lambda: any("b12500" in dlg.list.item(i).text() and "● IN USE" in
+                                 dlg.list.item(i).text() for i in range(dlg.list.count())), 5)
+    assert "the newest llama.cpp release is b12500" in dlg.log.toPlainText()
+    dlg.close()

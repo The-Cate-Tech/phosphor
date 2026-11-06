@@ -489,3 +489,27 @@ TIPS = [
 
 def tip_of_the_day(day: int) -> str:
     return TIPS[day % len(TIPS)]
+
+
+# ---------------------------------------------------------------------------- licences
+# Licences that let anyone use, change and share the model for any purpose (OSI-approved
+# or the equivalent for weights). Anything else is the publisher's own terms: often fine
+# for personal use, but with conditions (who may use it, what for, attribution).
+OPEN_LICENSES = {
+    "apache-2.0": "Apache-2.0", "mit": "MIT", "bsd-2-clause": "BSD-2", "bsd-3-clause": "BSD-3",
+    "gpl-2.0": "GPL-2.0", "gpl-3.0": "GPL-3.0", "lgpl-3.0": "LGPL-3.0", "agpl-3.0": "AGPL-3.0",
+    "mpl-2.0": "MPL-2.0", "cc-by-4.0": "CC-BY-4.0", "cc-by-sa-4.0": "CC-BY-SA-4.0",
+    "cc0-1.0": "CC0", "unlicense": "Unlicense", "odc-by": "ODC-BY",
+}
+
+
+def license_text(lic: str) -> tuple[str, str]:
+    """(kind, sentence) for a model's stated licence: kind is open, terms or unknown."""
+    key = (lic or "").strip().lower()
+    if not key:
+        return ("unknown", "not stated in the file: check the model's page before relying on it")
+    if key in OPEN_LICENSES:
+        return ("open", f"{OPEN_LICENSES[key]}: an open licence; yours to use, change and "
+                        "share, for any purpose")
+    return ("terms", f"{lic}: the publisher's own terms (often fine for personal use, with "
+                     "conditions); read them on the model's page")

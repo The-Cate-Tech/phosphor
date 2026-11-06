@@ -105,7 +105,15 @@ def boot_engine_lines(cfg: dict, profile) -> dict:
             "hint2": f"or {B}[MODEL] → ⇄ IMPORT{R} it so Phosphor runs it by itself."}
 
 
-WHATS_NEW = """## NEW IN PHOSPHOR 0.9
+WHATS_NEW = """## NEW IN PHOSPHOR 0.10
+  ARCHIVE       every llama.cpp release Phosphor downloads is kept, with its
+                source code, in ~/Phosphor/engines: switch back or rebuild with
+                no internet. /llama archive keeps the build you have now
+  ⚙ ENGINE      in MODEL: your builds, the archive, update, go back
+  /llama check  on: tells you once a day when a newer llama.cpp is out.
+                Off by default; it never installs anything by itself
+  licence       MODEL shows each model's licence, and whether it is open
+## ALSO IN 0.9
   DROP A MODEL  put any .gguf in ~/Phosphor/models (or drop it on this window):
                 it shows up by itself once copied, and Phosphor says up front
                 whether it can run it (image models and too-new ones are marked)
@@ -247,6 +255,9 @@ class MainWindow(QMainWindow):
         self._server_model = None
         self._poll = QTimer(self, interval=3000, timeout=self._poll_server)
         self._poll.start()
+        from .. import llamabuilds
+        if llamabuilds.check_due():  # only when you switched the daily check on
+            QTimer.singleShot(15000, self.check_llama_release)
         self._poll_server()
         QApplication.instance().installEventFilter(self)
 
@@ -456,6 +467,50 @@ class MainWindow(QMainWindow):
         self._ch1_strata = True
         self.term.run(strata_command(self.cfg, self.hw))
         self.term.setFocus()
+
+    # ---------------------------------------------------------------- llama.cpp builds
+    def open_engine_settings(self) -> None:
+        from .enginedlg import EngineDialog
+        dlg = getattr(self, "_engine_dlg", None)
+        if dlg is None:
+            dlg = self._engine_dlg = EngineDialog(self)
+        dlg.refresh()
+        dlg.show()
+        dlg.raise_()
+
+    def check_llama_release(self, manual: bool = False, listener=None) -> None:
+        """Ask github.com which llama.cpp release is the newest and say if it is newer
+        than the one in use. Only when you asked (manual) or switched the daily check on.
+        Never installs anything."""
+        from .. import llamabuilds
+
+        def say(text, color=theme.DIM):
+            self._note(text, color)
+            if listener is not None:
+                listener(text)
+
+        def run():
+            try:
+                tag = llamabuilds.newest_release()
+            except OSError as exc:
+                if manual:
+                    self.bridge.call.emit(lambda e=exc: say(
+                        f"Could not reach github.com to check llama.cpp releases ({e}).",
+                        theme.AMBER))
+                return
+            llamabuilds.set_check(last=time.time(), seen=tag)
+            cur = next((b for b in llamabuilds.installed() if b.current), None)
+            have = cur.tag if cur else ""
+
+            def tell():
+                if llamabuilds.tag_number(tag) > llamabuilds.tag_number(have):
+                    say(f"llama.cpp {tag} is out (you run {have or 'none'}). /llama update or "
+                        "⚙ ENGINE gets it; the build you have stays in your archive. Nothing "
+                        "changes until you do.", theme.AMBER)
+                elif manual:
+                    say(f"You have the newest llama.cpp: {have}.")
+            self.bridge.call.emit(tell)
+        threading.Thread(target=run, daemon=True).start()
 
     # ---------------------------------------------------------------- stats image
     def save_stats_image(self) -> None:

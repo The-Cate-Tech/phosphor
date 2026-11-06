@@ -32,7 +32,7 @@ HELP = """## PHOSPHOR COMMANDS
   /import [move]     bring models over from LM Studio or Alpaca
   /folder [add|open] your models folders, or add one
   /engines [names]   which engines MODEL shows: phosphor, lmstudio...
-  /llama [update]    Phosphor's llama.cpp: which build, update to the newest, go back
+  /llama [update]    Phosphor's llama.cpp: which build, update, go back, archive, settings
   /persona [name]    plain, assistant, creative, teacher or coach
   /temp [0-2]        how adventurous the answers are
   /think [level]     none, low, medium or high (Strata)
@@ -109,6 +109,11 @@ TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (9.9, "very random: expect nonsense")]
 
 
+def llamacpp_home(path) -> str:
+    home = str(Path.home())
+    return str(path).replace(home, "~", 1) if str(path).startswith(home) else str(path)
+
+
 def wrap(text: str, width: int, indent: str = "") -> str:
     return "\n".join(textwrap.fill(par, width=max(20, width), initial_indent=indent,
                                    subsequent_indent=indent) if par.strip() else ""
@@ -181,7 +186,10 @@ class Commands:
             "/start": ["reset", "off"],
             "/import": ["move", "link", "copy", "undo"],
             "/engines": ["all", "phosphor", "lmstudio", "strata", "other", "reset"],
-            "/llama": ["update", "use pinned"] + [f"use {b.tag}" for b in llamabuilds.installed()],
+            "/llama": (["update", "use pinned", "archive", "check on", "check off", "check now",
+                        "settings"]
+                       + [f"use {t}" for t in sorted({b.tag for b in llamabuilds.installed()}
+                                                      | {k.tag for k in llamabuilds.archived()})]),
             "/compare": [str(i) for i in range(1, len(self.win.known_profiles()) + 1)],
             "/model": [p.name for p in self.win.known_profiles()],
             "/models": [p.name for p in self.win.known_profiles()],
@@ -1093,23 +1101,55 @@ class Commands:
         self.win.run_bg(lambda: importer.find("all"), found)
 
     def cmd_llama(self, arg: str) -> None:
-        """/llama: the llama.cpp build in use; /llama update; /llama use TAG|pinned."""
+        """/llama: the llama.cpp build in use, the archive; update, use, archive, check."""
         words = arg.split()
         verb = words[0].lower() if words else ""
         if verb in ("update", "latest", "newest"):
-            self._llama_switch("latest")
+            self.llama_job("latest")
             return
         if verb in ("use", "switch") and len(words) > 1:
-            self._llama_switch(words[1])
+            self.llama_job(words[1])
+            return
+        if verb in ("archive", "keep", "backup"):
+            cur = next((b for b in llamabuilds.installed() if b.current), None)
+            tag = words[1] if len(words) > 1 else (cur.tag if cur else "")
+            if not tag:
+                self.out("No llama.cpp build to keep yet. /llama archive b12017 names one.",
+                         "error")
+                return
+            self.llama_job(tag, archive_only=True)
+            return
+        if verb == "check":
+            what = words[1].lower() if len(words) > 1 else "now"
+            if what in ("on", "off"):
+                llamabuilds.set_check(what == "on")
+                self.say("Phosphor will " + ("ask github.com once a day whether a newer "
+                                              "llama.cpp is out, and tell you; it never "
+                                              "installs anything by itself."
+                                              if what == "on" else
+                                              "not check for newer llama.cpp releases."))
+            else:
+                self.win.check_llama_release(manual=True)
+            return
+        if verb in ("settings", "window", "builds"):
+            self.win.open_engine_settings()
             return
         if verb:
-            self.out("Use /llama, /llama update, /llama use b12017 or /llama use pinned.",
-                     "error")
+            self.out("Use /llama, /llama update, /llama use b12017, /llama use pinned, "
+                     "/llama archive, /llama check on|off|now or /llama settings.", "error")
             return
+        self.out("## LLAMA.CPP   Phosphor's own engine\n" + "\n".join(self.llama_summary())
+                 + "\nllama.cpp ships a new release almost every day; support for a new "
+                 "model architecture arrives in one of them. Every release Phosphor downloads "
+                 "is kept in your archive with its source code, so you can go back or rebuild "
+                 "with no internet. /llama settings opens all of this in a window.", "help")
+
+    def llama_summary(self) -> list[str]:
         exe = llamacpp.server_binary(self.win.cfg)
         builds = llamabuilds.installed()
         cur = next((b for b in builds if b.current), None)
         pin = llamabuilds.pinned()
+        kept = {k.tag: k for k in llamabuilds.archived()}
         lines = []
         if exe:
             lines.append(f"  in use     {cur.label if cur else llamacpp.build_of(exe) or 'a llama-server'}"
@@ -1118,9 +1158,26 @@ class Commands:
             lines.append("  in use     none: run install.sh (it fetches llama.cpp)")
         if pin:
             lines.append(f"  pinned     {pin}   the release this Phosphor was tested with")
-        others = [b for b in builds if not b.current]
-        for b in others:
-            lines.append(f"  also here  {b.label}   /llama use {b.tag}")
+        for b in builds:
+            if not b.current:
+                lines.append(f"  also here  {b.label}   /llama use {b.tag}")
+        root = llamabuilds.archive_root()
+        if kept:
+            lines.append(f"  archive    {llamacpp_home(root)}")
+            for k in kept.values():
+                lines.append(f"    {k.tag:<9} {', '.join(k.backends) or 'source only':<18} "
+                             f"{'source ✓' if k.source else 'no source'}   {k.size_text}")
+        else:
+            lines.append(f"  archive    empty ({llamacpp_home(root)}): /llama archive keeps "
+                         "a copy of the build in use")
+        if cur and cur.tag not in kept:
+            lines.append(f"  ! {cur.tag}, the build in use, isn't in your archive yet: "
+                         "/llama archive keeps a copy (and its source)")
+        state = llamabuilds.check_state()
+        lines.append("  checking   " + ("once a day for newer releases (/llama check off)"
+                                        if state.get("enabled") else
+                                        "off: Phosphor never asks the internet by itself "
+                                        "(/llama check on)"))
         marks = {}
         for p in self.win.known_profiles():
             v = compat.check_profile(p, exe)
@@ -1128,45 +1185,57 @@ class Commands:
                 marks[v.short] = marks.get(v.short, 0) + 1
         if marks:
             lines.append("  marked     " + ", ".join(f"{n} {k}" for k, n in marks.items()))
-        self.out("## LLAMA.CPP   Phosphor's own engine\n" + "\n".join(lines)
-                 + "\nllama.cpp ships a new release almost every day; support for a new "
-                 "model architecture arrives in one of them. /llama update fetches the newest "
-                 "(same kind of build, the one in use is kept); /llama use pinned goes back "
-                 "to the tested one.", "help")
+        return lines
 
-    def _llama_switch(self, tag: str) -> None:
+    def llama_job(self, tag: str, archive_only: bool = False, listener=None) -> bool:
+        """Run get-llama.sh in the background: switch to `tag` (or only archive it). Its
+        lines go to CH2 and to `listener` (the settings window)."""
         win = self.win
         if getattr(win, "_llama_job", None) is not None:
-            self.say("A llama.cpp download is already running.")
-            return
-        if tag != "latest" and tag != "pinned" and not re.match(r"^[bv][0-9][0-9.]*$", tag):
+            self.say("A llama.cpp job is already running.")
+            return False
+        if tag not in ("latest", "pinned") and not re.match(r"^[bv][0-9][0-9.]*$", tag):
             self.out(f"'{tag}' isn't a llama.cpp release name (like b12017), 'pinned' or "
                      "'latest'.", "error")
-            return
+            return False
         builds = llamabuilds.installed()
         cur = next((b for b in builds if b.current), None)
         backend = llamabuilds.backend_arg(cur)
         before = cur.label if cur else ""
-        self.out(f"$ get-llama.sh {backend}   release: {tag}   (the build in use stays until "
-                 "the new one works; HUSH stops the download)", "help")
+        what = "keeping a copy of" if archive_only else "switching to"
+        self.out(f"$ get-llama.sh {backend}   {what} release {tag}   (the build in use stays "
+                 "until a new one works; HUSH stops it)", "help")
         cancel = threading.Event()
         win._llama_job = cancel
 
         def line(text):
-            self.win.bridge.call.emit(lambda t=text: self.out(t, "note"))
+            def show(t=text):
+                self.out(t, "note")
+                if listener is not None:
+                    listener(t)
+            self.win.bridge.call.emit(show)
 
         def run():
-            rc = llamabuilds.run(tag, backend, line, cancel)
-            self.win.bridge.call.emit(lambda: self._llama_done(rc, before))
+            rc = llamabuilds.run(tag, backend, line, cancel, archive_only=archive_only)
+            self.win.bridge.call.emit(lambda: self._llama_done(rc, before, archive_only,
+                                                               listener))
         threading.Thread(target=run, daemon=True).start()
+        return True
 
-    def _llama_done(self, rc: int, before: str) -> None:
+    def _llama_done(self, rc: int, before: str, archive_only: bool = False,
+                    listener=None) -> None:
         win = self.win
         win._llama_job = None
         cur = next((b for b in llamabuilds.installed() if b.current), None)
         now = cur.label if cur else "?"
+        if listener is not None:
+            listener(None)  # finished: the window refreshes its list
         if rc != 0:
-            self.out(f"llama.cpp was not changed: still {before or now}.", "error")
+            self.out("Nothing was changed." if archive_only else
+                     f"llama.cpp was not changed: still {before or now}.", "error")
+            return
+        if archive_only:
+            self.say("Kept in your archive. /llama shows what is there.")
             return
         if now == before:
             self.say(f"You already have it: llama.cpp {now}.")
@@ -1178,6 +1247,10 @@ class Commands:
             self.say(f"Restarting {prof.name} on the new build...")
             win.switch_model(prof)
         win.scan_models()
+
+    # old name, kept for anything that still calls it
+    def _llama_switch(self, tag: str) -> None:
+        self.llama_job(tag)
 
     def cmd_engines(self, arg: str) -> None:
         words = [w.lower().replace("-", "").replace(" ", "") for w in arg.split()]

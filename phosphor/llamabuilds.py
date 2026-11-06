@@ -84,16 +84,118 @@ def backend_arg(build: Build | None) -> str:
     return "cuda" if b.startswith("cuda") else b if b in ("vulkan", "rocm", "cpu") else "auto"
 
 
+def archive_root() -> Path:
+    """Where every downloaded llama.cpp release is kept (~/Phosphor/engines/llama.cpp).
+    To keep it on a NAS or another drive, make ~/Phosphor/engines a link to it."""
+    return Path(os.path.expanduser(os.environ.get("PHOSPHOR_ENGINES")
+                                   or "~/Phosphor/engines")) / "llama.cpp"
+
+
+@dataclass
+class Kept:
+    tag: str
+    backends: list  # cuda-13.4, vulkan, cpu ... (the prebuilt files kept)
+    source: bool  # the source code is kept too
+    bytes: int
+    path: Path
+
+    @property
+    def size_text(self) -> str:
+        return f"{self.bytes / 1e9:.1f} GB" if self.bytes >= 1e8 else f"{self.bytes / 1e6:.0f} MB"
+
+
+def archived(root: Path | None = None) -> list[Kept]:
+    root = root or archive_root()
+    out = []
+    for d in sorted(root.glob("*/")) if root.is_dir() else []:
+        if not re.match(r"^[bv][0-9][0-9.]*$", d.name):
+            continue
+        backends, size, source = [], 0, False
+        for f in d.iterdir():
+            if not f.is_file():
+                continue
+            size += f.stat().st_size
+            m = re.match(rf"^llama-{re.escape(d.name)}-bin-ubuntu-(.+)-(?:x64|arm64)\.tar\.gz$",
+                         f.name)
+            if m:
+                backends.append(m.group(1))
+            elif re.match(rf"^llama-{re.escape(d.name)}-bin-ubuntu-(?:x64|arm64)\.tar\.gz$",
+                          f.name):
+                backends.append("cpu")
+            elif f.name.endswith("-source.tar.gz"):
+                source = True
+        if backends or source:
+            out.append(Kept(d.name, sorted(backends), source, size, d))
+    return out
+
+
+def tag_number(tag: str) -> int:
+    m = re.match(r"^b(\d+)$", tag or "")
+    return int(m.group(1)) if m else -1
+
+
+def newest_release(timeout: float = 15.0) -> str:
+    """The newest llama.cpp release tag, from where GitHub's releases/latest page sends a
+    browser. Raises OSError when github.com can't be reached."""
+    import urllib.request
+    req = urllib.request.Request("https://github.com/ggml-org/llama.cpp/releases/latest",
+                                 method="HEAD", headers={"User-Agent": "Phosphor"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        final = r.geturl()
+    tag = final.rstrip("/").rsplit("/", 1)[-1]
+    if not re.match(r"^[bv][0-9][0-9.]*$", tag):
+        raise OSError(f"unexpected answer from GitHub: {final}")
+    return tag
+
+
+# ---- the optional "a newer llama.cpp is out" check: off unless you switch it on
+def _check_path(data_dir: Path | None = None) -> Path:
+    return (data_dir or DATA_DIR) / "llama-check.json"
+
+
+def check_state(data_dir: Path | None = None) -> dict:
+    import json
+    try:
+        data = json.loads(_check_path(data_dir).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def set_check(enabled: bool | None = None, data_dir: Path | None = None, **fields) -> dict:
+    import json
+    state = check_state(data_dir)
+    if enabled is not None:
+        state["enabled"] = bool(enabled)
+    state.update(fields)
+    try:
+        _check_path(data_dir).parent.mkdir(parents=True, exist_ok=True)
+        _check_path(data_dir).write_text(json.dumps(state))
+    except OSError:
+        pass
+    return state
+
+
+def check_due(data_dir: Path | None = None, hours: float = 20.0) -> bool:
+    import time
+    state = check_state(data_dir)
+    return bool(state.get("enabled")) and time.time() - float(state.get("last", 0)) > hours * 3600
+
+
 def run(tag: str, backend: str, on_line: Callable[[str], None],
-        cancel: threading.Event | None = None, data_dir: Path | None = None) -> int:
+        cancel: threading.Event | None = None, data_dir: Path | None = None,
+        archive_only: bool = False) -> int:
     """Run get-llama.sh for `tag` ("latest", "pinned" or bNNNNN). Output goes to on_line a
-    line at a time (download progress is thinned out). Returns its exit code."""
+    line at a time (download progress is thinned out). Returns its exit code.
+    archive_only: keep that release (and its source) in the archive, install nothing."""
     script = script_path(data_dir)
     if script is None:
         on_line("get-llama.sh is missing: run Phosphor's install.sh again.")
         return 2
     env = dict(os.environ, PHOSPHOR_LLAMA_TAG=tag, PHOSPHOR_DATA=str(data_dir or DATA_DIR),
-               PHOSPHOR_LLAMA_NOFALLBACK="1")
+               PHOSPHOR_LLAMA_NOFALLBACK="1", PHOSPHOR_ENGINES=str(archive_root().parent))
+    if archive_only:
+        env["PHOSPHOR_LLAMA_ARCHIVE_ONLY"] = "1"
     try:
         proc = subprocess.Popen(["bash", str(script), backend], stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,

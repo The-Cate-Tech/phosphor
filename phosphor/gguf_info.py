@@ -51,6 +51,7 @@ class ModelInfo:
     think: str = ""  # from the chat template: "switch" (can be turned off), "always", or ""
     tokenizer: str = ""  # tokenizer.ggml.model: every text model has one; image models don't
     general_type: str = ""  # general.type: "model", or "mmproj" for a vision projector
+    license: str = ""  # general.license, as the file states it (apache-2.0, mit, llama3.1...)
     error: str = ""
 
     @property
@@ -241,6 +242,7 @@ def read_info(path: str | Path) -> ModelInfo:
             info.name = str(_scalar(r, "general.name", "") or "")
             info.tokenizer = str(_scalar(r, "tokenizer.ggml.model", "") or "")
             info.general_type = str(_scalar(r, "general.type", "") or "")
+            info.license = str(_scalar(r, "general.license", "") or "")
             info.n_layer = int(_scalar(r, f"{arch}.block_count", 0) or 0)
             info.n_expert = int(_scalar(r, f"{arch}.expert_count", 0) or 0)
             info.n_expert_used = int(_scalar(r, f"{arch}.expert_used_count", 0) or 0)
