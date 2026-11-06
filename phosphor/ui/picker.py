@@ -65,7 +65,8 @@ A model is one file ending in <b>.gguf</b>. Three ways to get one:</p>
 <td style='color:{theme.LABEL}'>bring over the models LM Studio or Alpaca already have</td></tr>
 <tr><td style='color:{a}'><b>3</b></td><td style='color:{g}'><b>▤ OPEN FOLDER</b></td>
 <td style='color:{theme.LABEL}'>drop any .gguf you downloaded into<br>
-<span style='color:{g}'>{html.escape(home_short(folder))}</span><br>then press ⟳ RESCAN</td></tr>
+<span style='color:{g}'>{html.escape(home_short(folder))}</span> (or onto Phosphor's
+window): it shows up here by itself</td></tr>
 </table>
 <p style='color:{d}'>Where to find more: huggingface.co, search for a model's name plus
 "GGUF". Which file? Pick {size}; the name decoder on the right and /fit say whether it
@@ -281,8 +282,8 @@ class ModelPicker(QDialog):
         folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
         if tab == "phosphor":
             self.hint.setText(f"Phosphor's own engine runs these. Your models folder: "
-                              f"{home_short(folder)}. Drop .gguf files in and RESCAN, or "
-                              "IMPORT from LM Studio or Alpaca.")
+                              f"{home_short(folder)}. Drop .gguf files in (or onto the window): "
+                              "they show up by themselves. Or IMPORT from LM Studio or Alpaca.")
         elif tab == "lmstudio":
             self.hint.setText("LM Studio runs these (its server must be on). IMPORT moves "
                               "them into your Phosphor folder so Phosphor runs them itself.")
@@ -355,7 +356,7 @@ class ModelPicker(QDialog):
         else:
             self.status.setText(
                 f"Your folder {home_short(folder)} has no models yet: GET STARTER, IMPORT, "
-                "or drop a .gguf in and RESCAN.")
+                "or drop a .gguf in: it shows up by itself.")
         keep = self.current().name if self.current() else None
         self._rebuild()
         if keep:
@@ -529,8 +530,8 @@ class ModelPicker(QDialog):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
-        self.status.setText(f"Your models folder is {folder}. Drop .gguf files in, then "
-                            "RESCAN.")
+        self.status.setText(f"Your models folder is {folder}. Drop .gguf files in: Phosphor "
+                            "picks them up by itself once they have finished copying.")
 
     def _get_starter(self) -> None:
         hw = self._hw

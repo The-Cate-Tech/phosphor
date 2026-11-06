@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -226,6 +227,11 @@ class MainWindow(QMainWindow):
                 llamacpp.ensure_default_folder()  # the folder and its README, always there
         except Exception:
             pass
+        # a .gguf dropped into a models folder registers by itself, once it has arrived
+        from .folderwatch import FolderWatch
+        self.folder_watch = FolderWatch(lambda: models.model_folders(self.cfg), self)
+        self.folder_watch.added.connect(self._on_models_added)
+        self.folder_watch.removed.connect(self._on_models_removed)
         self._restore_model()
 
         for err in registry.errors:
@@ -962,12 +968,127 @@ class MainWindow(QMainWindow):
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
-        for url in event.mimeData().urls():
-            if isinstance(url, QUrl) and url.isLocalFile():
-                if self.cfg["ui"].get("crt_follow", True):
-                    self.term.show_channel("chat")
-                self.term.chat_print(f"> /read {url.toLocalFile()}", "command")
-                self.commands.read_file(url.toLocalFile())
+        """A .gguf dropped on the window goes into your models folder; any other file is
+        read for the model (/read)."""
+        files = [u.toLocalFile() for u in event.mimeData().urls()
+                 if isinstance(u, QUrl) and u.isLocalFile()]
+        models_in = [f for f in files if f.lower().endswith(".gguf")]
+        if models_in:
+            self.add_models_to_folder(models_in)
+        for path in files:
+            if path in models_in:
+                continue
+            if self.cfg["ui"].get("crt_follow", True):
+                self.term.show_channel("chat")
+            self.term.chat_print(f"> /read {path}", "command")
+            self.commands.read_file(path)
+
+    # ---------------------------------------------------------------- the models folder
+    def models_folder(self) -> Path:
+        folders = models.model_folders(self.cfg)
+        return Path(os.path.expanduser(str(folders[0]))) if folders else llamacpp.DEFAULT_FOLDER
+
+    def add_models_to_folder(self, paths: list[str]) -> None:
+        """Put dropped .gguf files into the models folder. A hard link when it is on the
+        same drive (instant, no extra space, and deleting the original later is fine),
+        else a copy. The folder watch announces them when they have arrived."""
+        dest_dir = self.models_folder()
+        roots = [Path(os.path.expanduser(str(f))).resolve() for f in models.model_folders(self.cfg)]
+        from . import picker
+        todo = []
+        for p in paths:
+            src = Path(p)
+            if any(src.resolve().is_relative_to(r) for r in roots):
+                self._note(f"{src.name} is already in your models folder.", theme.DIM)
+                continue
+            dest = dest_dir / src.name
+            if dest.exists() and dest.stat().st_size == src.stat().st_size:
+                self._note(f"{src.name} is already in your models folder.", theme.DIM)
+                continue
+            todo.append((src, dest))
+        if not todo:
+            return
+        self.term.show_channel("chat")
+        self.term.chat_print("Adding to your models folder: "
+                             + ", ".join(s.name for s, _ in todo)
+                             + f"  → {picker.home_short(dest_dir)}", "note")
+
+        def run():
+            for src, dest in todo:
+                try:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        os.link(src, dest)
+                        how = "linked (same drive: no extra space used)"
+                    except OSError:
+                        part = dest.with_name("." + dest.name + ".part")
+                        total = max(1, src.stat().st_size)
+                        done, last = 0, 0.0
+                        with open(src, "rb") as fi, open(part, "wb") as fo:
+                            while True:
+                                chunk = fi.read(8 << 20)
+                                if not chunk:
+                                    break
+                                fo.write(chunk)
+                                done += len(chunk)
+                                if time.monotonic() - last > 1.0:
+                                    last = time.monotonic()
+                                    pct = 100 * done // total
+                                    self.bridge.call.emit(lambda n=src.name, pct=pct:
+                                                          self.statusBar().showMessage(
+                                                              f"Copying {n}: {pct}%", 3000))
+                        os.replace(part, dest)
+                        how = "copied"
+                    self.bridge.call.emit(lambda n=src.name, how=how: self.statusBar()
+                                          .showMessage(f"{n} {how} into your models folder.",
+                                                       6000))
+                except OSError as exc:
+                    self.bridge.call.emit(lambda n=src.name, e=exc: self._note(
+                        f"Could not add {n}: {e}", theme.RED))
+            self.bridge.call.emit(lambda: self.folder_watch.refresh())
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_models_added(self, paths: list) -> None:
+        import re as _re
+        paths = [p for p in paths if "mmproj" not in Path(p).name.lower()
+                 and not (_re.search(r"-(\d{5})-of-\d{5}\.gguf$", p)
+                          and not _re.search(r"-00001-of-\d{5}\.gguf$", p))]
+        if not paths:
+            return
+
+        def announce():
+            from .. import compat
+            profs = self.known_profiles()
+            exe = llamacpp.server_binary(self.cfg)
+            lines, ready = [], None
+            for path in paths:
+                prof = next((p for p in profs if p.path == path), None)
+                if prof is None:
+                    continue
+                verdict = compat.check_profile(prof, exe)
+                size = f"{prof.size_gb:.1f} GB" if prof.size_gb else ""
+                head = "  ".join(x for x in (prof.name, size, prof.arch) if x)
+                if verdict:
+                    lines.append(f"  ✗ {head}\n      {verdict.short}: {verdict.why}")
+                else:
+                    lines.append(f"  ✓ {head}\n      ready: /model {profs.index(prof) + 1} "
+                                 "or MODEL loads it")
+                    ready = ready or prof
+            if not lines:
+                return
+            self.term.chat_print("## NEW IN YOUR MODELS FOLDER\n" + "\n".join(lines), "help")
+            self.statusBar().showMessage(f"{len(lines)} new model(s) in your folder.", 6000)
+            if ready is not None and self.no_model:
+                self.term.chat_print(f"No model was loaded, so Phosphor loads {ready.name} now.",
+                                     "note")
+                self.switch_model(ready)
+        self.scan_models(then=announce)
+
+    def _on_models_removed(self, paths: list) -> None:
+        names = [Path(p).name for p in paths if "mmproj" not in Path(p).name.lower()]
+        if names:
+            self._note("Gone from your models folder: " + ", ".join(names), theme.DIM)
+        self.scan_models()
 
     STATUS = {"loading": "loading…", "listening": "listening", "hearing": "hearing you",
               "transcribing": "transcribing…", "thinking": "thinking…",

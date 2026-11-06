@@ -225,6 +225,40 @@ HOW TO ADD A MODEL
   2. Already have models in LM Studio or Alpaca?  /import  shows them, and
      /import move  brings them here (/import undo puts them back). Or press
      MODEL, then IMPORT, and tick the ones you want.
+  3. Downloaded one yourself? Drop the .gguf file here (or onto Phosphor's window).
+     Phosphor notices it as soon as it has finished copying, says whether it can
+     run it, and lists it under MODEL. Nothing to press.
+
+WHERE TO FIND MORE
+  huggingface.co: search for a model's name plus "GGUF". A model comes in several
+  sizes ("quantizations"): Q4_K_M is the usual balance, Q8_0 is close to the
+  original, Q3/Q2 are small and rough. Pick a file a little smaller than your
+  graphics card's memory. In Phosphor, /decode NAME explains a file name and /fit
+  says whether your models fit.
+
+GOOD TO KNOW
+  - A model split into parts (-00001-of-00003.gguf) needs every part, together.
+  - An mmproj-*.gguf file next to a model is its "eyes" (vision); leave it there.
+  - Subfolders are fine: LM Studio's publisher/model/ layout is kept on import.
+  - Not every .gguf is a chat model: image models (Flux, Qwen-Image...) are GGUF
+    files too, and Phosphor marks them. A model newer than Phosphor's llama.cpp is
+    marked as well: /llama update fetches the newest llama.cpp.
+  - Models are files you run: take them from publishers you trust.
+  - Another folder (Downloads, a big drive): /folder add PATH.
+"""
+
+_README_0_7 = """PHOSPHOR MODELS FOLDER
+======================
+
+Phosphor runs every .gguf file in this folder (and in folders below it) with its own
+engine, llama.cpp. Nothing else needs to be installed.
+
+HOW TO ADD A MODEL
+  1. The easy way: in Phosphor's chat (CH2) type  /get  for a small free model
+     picked for your machine.
+  2. Already have models in LM Studio or Alpaca?  /import  shows them, and
+     /import move  brings them here (/import undo puts them back). Or press
+     MODEL, then IMPORT, and tick the ones you want.
   3. Downloaded one yourself? Put the .gguf file here, then press RESCAN in the
      MODEL window (or type /folder scan).
 
@@ -254,7 +288,7 @@ def ensure_default_folder() -> Path:
         old = readme.read_text() if readme.exists() else ""
     except OSError:
         old = None
-    if old is not None and (not old or old.startswith(_OLD_READMES)):
+    if old is not None and (not old or old.startswith(_OLD_READMES) or old == _README_0_7):
         try:
             readme.write_text(FOLDER_README)
         except OSError:

@@ -824,6 +824,7 @@ class Commands:
             added = models.add_folder(p)
             self.say(f"{'Added' if added else 'Already listed:'} {p}. Scanning...")
             self.win._lm_models = None
+            self.win.folder_watch.refresh()
             self.win.scan_models(then=lambda: self.cmd_folder(""))
             return
         if verb == "remove":
@@ -851,10 +852,12 @@ class Commands:
         if verb == "scan":
             self.win._lm_models = None
             self.out("Scanning...", "note")
+            self.win.folder_watch.refresh()
             self.win.scan_models(then=lambda: self.cmd_folder(""))
             return
         if not self.win.models_scanned():
             self.out("Scanning your folders and LM Studio's library...", "note")
+            self.win.folder_watch.refresh()
             self.win.scan_models(then=lambda: self.cmd_folder(""))
             return
         found = [p for p in self.win.known_profiles() if p.is_folder]
