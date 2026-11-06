@@ -32,8 +32,8 @@ from ..models import Profile
 from . import theme
 
 SOURCE_TAG = {"builtin": "STRATA", "config": "CONFIG", "saved": "SAVED", "lmstudio": "LM STUDIO",
-              "folder": "FOLDER"}
-TABS = ("phosphor", "lmstudio", "strata", "other", "all")
+              "folder": "FOLDER", "remote": "REMOTE"}
+TABS = ("phosphor", "lmstudio", "strata", "remote", "other", "all")
 
 
 def strata_installed() -> bool:
@@ -251,6 +251,8 @@ class ModelPicker(QDialog):
             keys.append("lmstudio")
         if "strata" in want and strata_installed():
             keys.append("strata")
+        if count["remote"]:
+            keys.append("remote")
         if count["other"]:
             keys.append("other")
         if len(keys) > 1:

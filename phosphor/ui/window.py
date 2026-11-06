@@ -194,6 +194,7 @@ class MainWindow(QMainWindow):
         self._model_hooks: list = []  # called once after the next model load (bench all)
         self._bench_hooks: list = []  # called once after the next bench result
         self.bench_all = None  # a /bench all under way
+        self.link_server = None  # Phosphor Link, when on
         self.commands = Commands(self)
         self.session: list[tuple[str, str]] = []  # for /save
         self._answer_open = False
@@ -465,7 +466,11 @@ class MainWindow(QMainWindow):
         self.ctx_label = QLabel("", objectName="status")
         self.ctx_label.setToolTip("How full the model's context window is (an estimate). "
                                   "/explain context")
+        self.link_label = QLabel("", objectName="status")
+        self.link_label.setToolTip("Phosphor Link: your phone or another computer can use "
+                                   "this Phosphor over Tailscale. /link")
         self.statusBar().addWidget(self.server_label, 1)
+        self.statusBar().addPermanentWidget(self.link_label)
         self.statusBar().addPermanentWidget(self.ctx_label)
         self.statusBar().addPermanentWidget(self.stats_label)
         self._update_buttons()
@@ -577,6 +582,9 @@ class MainWindow(QMainWindow):
             # the look again: what switching looks used to fix by hand
             self._settled = True
             QTimer.singleShot(400, self._settle)
+            from .. import link
+            if link.load_state().get("enabled"):  # it was on when Phosphor last closed
+                QTimer.singleShot(1500, lambda: self.start_link(say=False))
 
     def _settle(self) -> None:
         self.term.remeasure()
@@ -863,7 +871,8 @@ class MainWindow(QMainWindow):
                         say("Strata isn't running yet: press LAUNCH STRATA.")
                 else:
                     cmd = strata.get("stop_command")
-                    if (free_memory and cmd and profile.url.rstrip("/") != strata["url"].rstrip("/")
+                    if (free_memory and cmd and profile.kind != "link"
+                            and profile.url.rstrip("/") != strata["url"].rstrip("/")
                             and models.server_ids(strata["url"]) is not None):
                         say("Stopping Strata to free GPU memory...")
                         subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=30,
@@ -1385,6 +1394,48 @@ class MainWindow(QMainWindow):
                        + (f", thinking {t['effort']}" if thinks else "") + "). The "
                        "conversation is kept; /system shows the instructions.", theme.DIM)
 
+    def start_link(self, say: bool = True) -> bool:
+        """Phosphor Link on: listen on this computer's Tailscale address only."""
+        from .. import link
+        from .linkhost import WindowHost
+        if self.link_server is not None:
+            return True
+        lc = self.cfg.get("link", {})
+        try:
+            self.link_server = link.start(WindowHost(self), port=int(lc.get("port") or 0))
+        except link.LinkError as exc:
+            if say:
+                self._note(f"Phosphor Link: {exc}", theme.AMBER)
+            self._show_link()
+            return False
+        except OSError as exc:
+            if say:
+                self._note(f"Phosphor Link couldn't listen: {exc}", theme.AMBER)
+            self._show_link()
+            return False
+        state = link.load_state()
+        state["enabled"] = True
+        link.save_state(state)
+        self._show_link()
+        if say:
+            self._note(f"Phosphor Link is on at {self.link_server.url} (Tailscale only). "
+                       "/link pair shows the code for your phone.", theme.GREEN)
+        return True
+
+    def stop_link(self) -> None:
+        from .. import link
+        if self.link_server is not None:
+            self.link_server.stop()
+            self.link_server = None
+        state = link.load_state()
+        state["enabled"] = False
+        link.save_state(state)
+        self._show_link()
+
+    def _show_link(self) -> None:
+        srv = self.link_server
+        self.link_label.setText(f"LINK: {srv.bind}:{srv.port}" if srv else "")
+
     def open_pick(self, task: str | None = None) -> None:
         """PICK FOR ME: open models that suit this computer, for the job at hand."""
         from .pickdlg import PickDialog
@@ -1620,6 +1671,9 @@ class MainWindow(QMainWindow):
         # Stopping Strata and llama-server can take many seconds. Do it out of sight, on
         # another thread, so the window never freezes: hide it now, leave when it's done.
         self._closing = True
+        if self.link_server is not None:
+            self.link_server.stop()
+            self.link_server = None
         for job in (self._load_cancel, getattr(self, "_llama_job", None)):
             if job is not None:  # a model loading, a download: stop them, nothing half-done
                 job.set()
