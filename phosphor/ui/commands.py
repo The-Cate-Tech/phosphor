@@ -27,6 +27,7 @@ from . import theme
 HELP = """## PHOSPHOR COMMANDS
   /help              this list
   /start             the guided first run: seven small steps
+  /setup             fetch what's missing: the engine (llama.cpp) and the voice
   /tour              what all of this is, in two minutes
   /model [n|name]    list your models, or switch to one
   /pick [task]       models that suit this computer for chat, write, code, study, story
@@ -112,7 +113,8 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
-            "/manifest", "/verify", "/link", "/remote"]
+            "/manifest", "/verify", "/link", "/remote",
+            "/setup"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -1136,6 +1138,89 @@ class Commands:
                 self.say("Nothing changed." + (f" {news} new file{'s' if news != 1 else ''}: "
                                                "/manifest adds them." if news else ""))
         self._sums_job("verify", work, report)
+
+    def setup_needs(self) -> list[tuple[str, str]]:
+        """What a first start still has to fetch: [(step, what it is)]."""
+        cfg = self.win.cfg
+        needs = []
+        if not llamacpp.server_binary(cfg):
+            needs.append(("engine", "the engine: llama.cpp's llama-server, about 40 MB from "
+                                    "github.com/ggml-org/llama.cpp (kept with its source)"))
+        t = cfg["tts"]
+        if t["backend"] == "piper" and not Path(t["piper_voice"]).expanduser().exists():
+            needs.append(("voice", f"the voice: Piper's {Path(t['piper_voice']).stem}, about "
+                                   "60 MB from Hugging Face (rhasspy/piper-voices)"))
+        return needs
+
+    def cmd_setup(self, arg: str) -> None:
+        import subprocess
+        import sys
+
+        from PySide6.QtCore import QTimer
+        needs = self.setup_needs()
+        if not needs:
+            self.say("Nothing to fetch: the engine and the voice are here. Whisper downloads "
+                     "its model the first time you talk (about 75 to 500 MB, once). Next: "
+                     "MODEL > PICK FOR ME.")
+            return
+        if getattr(self.win, "_setting_up", False):
+            self.say("Setting up already...")
+            return
+        self.out("## SETUP\n" + "\n".join(f"  {i}. {what}" for i, (_, what) in
+                                            enumerate(needs, 1)))
+        self.say("Only these downloads leave this computer, and only now. HUSH stops them.")
+        self.win._setting_up = True
+        steps = [k for k, _ in needs]
+
+        def next_step():
+            if not steps:
+                self.win._setting_up = False
+                self.win.engine.load_models(need_stt=False)
+                self.say("Set up. Now a model: MODEL > PICK FOR ME suggests one for this "
+                         "computer, or /pick.")
+                self.win.scan_models()
+                return
+            step = steps.pop(0)
+            if step == "engine":
+                if not self.llama_job("pinned"):
+                    self.win._setting_up = False
+                    return
+                wait_for_llama()
+            elif step == "voice":
+                voice = Path(self.win.cfg["tts"]["piper_voice"]).expanduser()
+                voice.parent.mkdir(parents=True, exist_ok=True)
+
+                def run():
+                    out = subprocess.run([sys.executable, "-m", "piper.download_voices",
+                                          voice.stem, "--download-dir", str(voice.parent)],
+                                         capture_output=True, text=True, timeout=900)
+                    if out.returncode != 0 or not voice.exists():
+                        raise OSError((out.stderr or out.stdout).strip()[-300:] or
+                                      "the download failed")
+                    return voice
+
+                def done(result):
+                    if isinstance(result, Exception):
+                        self.out(f"The voice didn't download: {result}. /setup tries again.",
+                                 "error")
+                        self.win._setting_up = False
+                        return
+                    self.say(f"Voice saved: {llamacpp_home(result)}.")
+                    next_step()
+                self.say("Fetching the voice...")
+                self.win.run_bg(run, done)
+
+        def wait_for_llama():
+            if getattr(self.win, "_llama_job", None) is not None:
+                QTimer.singleShot(500, wait_for_llama)
+                return
+            if not llamacpp.server_binary(self.win.cfg):
+                self.out("The engine didn't install (CH2 above says why). /setup tries "
+                         "again; nothing else was changed.", "error")
+                self.win._setting_up = False
+                return
+            next_step()
+        next_step()
 
     def cmd_link(self, arg: str) -> None:
         from .. import link

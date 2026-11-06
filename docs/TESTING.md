@@ -27,6 +27,29 @@ say so in the `/testlog` note.
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
 
+## New in 0.11
+
+- [ ] **Task buttons**: CODE gives code blocks and THINK shows MEDIUM; STORY tells a story;
+      pressing it again returns to the model's settings. Switch models: the task stays.
+- [ ] **TOOLS**: the menu shows each tool AUTO and why; unplug the network: the web tools
+      show "offline". `/tools` lists the same.
+- [ ] **Pictures** (with ComfyUI or Forge --api running): "draw a lighthouse at dusk"
+      draws, the preview appears on CH2, the file is in ~/Pictures/Phosphor, `/image`
+      opens it, HUSH during a picture stops it (and ComfyUI's queue).
+- [ ] **PICK FOR ME**: each task suggests models that make sense for this machine; one
+      downloads, says its SHA-256 matched, and loads.
+- [ ] `/manifest`, then `cd ~/Phosphor/models && sha256sum -c SHA256SUMS`: all OK.
+      `/verify`: ✓ everywhere; `/verify online`: ✓✓ for downloaded models.
+- [ ] `/bench all`: every runnable model benched, the old model back, CSV and JSON in
+      Downloads. `phosphor --bench-all` over SSH does the same.
+- [ ] **Link** (Tailscale up): `/link on`, `/link pair`, scan with the app or run
+      `curl -H "Authorization: Bearer TOKEN" http://100.x.y.z:8765/v1/link` from another
+      tailnet device. From a LAN address it must fail (connection refused).
+- [ ] **Remote**: on the workstation `/link on`; on the laptop `/remote add CODE`; a REMOTE tab
+      lists the workstation's models; one loads and answers.
+- [ ] **AppImage** on a user without Phosphor: it opens, asks to SET UP, fetches the
+      engine and voice, then PICK FOR ME works.
+
 ## Models
 
 - [ ] Strata answers a typed question and a spoken one (F9 and VOICE).

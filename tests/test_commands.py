@@ -183,7 +183,7 @@ def test_first_run_starts_the_guide_then_whats_new_once_then_tips(app, win, tmp_
     win.term.tape.events.clear()
     marker.write_text("0.6.2\n")  # an upgrade from 0.6
     win._greet()
-    assert "## NEW IN PHOSPHOR 0.10" in printed(win)
+    assert "## NEW IN PHOSPHOR 0.11" in printed(win)
     assert marker.read_text().strip() == __version__
     win.term.tape.events.clear()
     win._greet()
@@ -256,3 +256,42 @@ def test_task_buttons_set_the_job_and_come_back(app, win):
     assert eng.reasoning_effort == "low"
     win._send_text("/task off")
     assert eng.settings["temperature"] == 1.1 and "witty" in eng.settings["system_prompt"]
+
+
+def test_setup_fetches_what_is_missing(app, win, monkeypatch, tmp_path):
+    from test_pages import pump
+    from phosphor import llamacpp
+    win.cfg["tts"]["backend"] = "piper"
+    win.cfg["tts"]["piper_voice"] = str(tmp_path / "voices" / "en_US-lessac-medium.onnx")
+    have = {"engine": False}
+    monkeypatch.setattr(llamacpp, "server_binary", lambda cfg: "/x/llama-server"
+                        if have["engine"] else None)
+    needs = [k for k, _ in win.commands.setup_needs()]
+    assert needs == ["engine", "voice"]
+    jobs = []
+
+    def fake_job(tag, archive_only=False, listener=None):
+        jobs.append(tag)
+        have["engine"] = True
+        return True
+    monkeypatch.setattr(win.commands, "llama_job", fake_job)
+    import subprocess
+
+    def fake_run(cmd, **kw):
+        (tmp_path / "voices" / "en_US-lessac-medium.onnx").write_bytes(b"onnx")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    win._send_text("/setup")
+    assert pump(app, lambda: "Set up. Now a model" in printed(win), 10)
+    assert jobs == ["pinned"] and win.commands.setup_needs() == []
+    win._send_text("/setup")
+    assert "Nothing to fetch" in printed(win)
+
+
+def test_appimage_finds_its_own_get_llama(monkeypatch, tmp_path):
+    from phosphor import llamabuilds
+    share = tmp_path / "share"
+    share.mkdir()
+    (share / "get-llama.sh").write_text('PINNED="b12017"\n')
+    monkeypatch.setenv("PHOSPHOR_SHARE", str(share))
+    assert llamabuilds.script_path(tmp_path / "empty-data") == share / "get-llama.sh"

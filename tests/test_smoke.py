@@ -17,9 +17,13 @@ ODD = {
     "/engines": ["nonsense"], "/llama": ["use", "use x y", "check maybe"],
     "/theme": ["", "m"], "/compare": ["1", "1 1", "a b"], "/card": ["/proc/nope/x"],
     "/decode": ["1"], "/read": ["/nonexistent/file.txt"], "/web": ["maybe"],
+    "/tools": ["web maybe", "zzz on", "find", "off", "auto"], "/task": ["zzz", "code", "off"],
+    "/pick": ["zzz", "story"], "/remote": ["add nonsense", "add http://127.0.0.1:9 x",
+                                         "remove nobody"],
+    "/link": ["pair", "zzz"], "/verify": ["online"],
 }
 SKIP = {"/get", "/forget", "/clear", "/import", "/save", "/system", "/bench", "/compare",
-        "/start"}  # downloads, long runs, or wiping state: covered by their own tests
+        "/start", "/setup", "/image"}  # downloads, long runs, or wiping state: covered by their own tests
 
 
 @pytest.fixture

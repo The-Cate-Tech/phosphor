@@ -30,13 +30,18 @@ say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 say "Phosphor $VERSION: a relocatable Python $PY"
 python3 -m venv "$WORK/tools"
 "$WORK/tools/bin/pip" install --quiet uv
-UV_PYTHON_INSTALL_DIR="$WORK/pythons" "$WORK/tools/bin/uv" python install "$PY" >/dev/null
+# everything uv writes stays in the work folder (no python3.12 in your ~/.local/bin)
+UV_PYTHON_INSTALL_DIR="$WORK/pythons" UV_PYTHON_BIN_DIR="$WORK/bin" UV_CACHE_DIR="$WORK/cache" \
+    "$WORK/tools/bin/uv" python install "$PY" >/dev/null
 PYSRC="$(ls -d "$WORK"/pythons/cpython-"$PY".*-linux-"$ARCH"-gnu | head -1)"
 mkdir -p "$APPDIR/usr"
 cp -a "$PYSRC" "$APPDIR/usr/python"
 PYBIN="$APPDIR/usr/python/bin/python3"
+# this Python belongs to the AppImage alone, so pip may install into it
+rm -f "$APPDIR/usr/python/lib/python$PY/EXTERNALLY-MANAGED"
 
 say "Phosphor and what it needs"
+export PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1
 "$PYBIN" -m pip install --quiet --no-cache-dir --upgrade pip
 "$PYBIN" -m pip install --quiet --no-cache-dir "PySide6-Essentials>=6.7" "pyte>=0.8.2" \
     "numpy>=1.26" "faster-whisper>=1.1" "piper-tts>=1.3" "gguf>=0.17" "segno>=1.6"

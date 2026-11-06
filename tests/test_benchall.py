@@ -4,7 +4,7 @@ bench, next, put the old model back, export), and phosphor --bench-all without a
 import csv
 import json
 
-from phosphor import bench, benchall, compat, getmodel, llamacpp, loadfail, models
+from phosphor import bench, benchall, llamacpp, loadfail, models
 
 from make_gguf import write_tiny
 from mock_strata import serve
@@ -71,7 +71,7 @@ def test_headless_bench_all_exports_csv_and_json(tmp_path, monkeypatch):
 
 
 def test_bench_all_in_the_window_loads_benches_and_puts_back(app, win, tmp_path, monkeypatch):
-    from phosphor.ui import benchrun, card
+    from phosphor.ui import card
     exe = fake_build(tmp_path)
     folder, crashy = folder_with_models(tmp_path)
     loadfail.record(str(crashy), "b12017", "killed by signal 11", crashed=True)

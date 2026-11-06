@@ -18,6 +18,24 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 ## Install
 
+Three ways, the same Phosphor:
+
+**The AppImage** (nothing to install): download `Phosphor-0.11.0-x86_64.AppImage`, then
+
+```bash
+chmod +x Phosphor-0.11.0-x86_64.AppImage && ./Phosphor-0.11.0-x86_64.AppImage
+```
+
+It carries its own Python and Qt. On its first start it asks once to fetch the engine (llama.cpp, about 40 MB) and the voice (about 60 MB); Whisper fetches its model the first time you talk. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, and Phosphor in your app menu, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
+
+**One line** (once the release is on GitHub; it checks the download against the release's `SHA256SUMS`, then runs `install.sh`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cate-tech/phosphor/main/scripts/get-phosphor.sh | bash
+```
+
+**From the archive:**
+
 ```bash
 tar xzf phosphor.tar.gz && cd phosphor && ./install.sh
 ```
@@ -160,7 +178,8 @@ Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), an
 | **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
 | **⟲ FORGET** | Clears conversation memory |
 | **⌬ MODEL** | Switch models. Your Phosphor folder comes first; LM Studio and Strata get their own tabs when installed. GET STARTER and IMPORT are here too (below). |
-| SPEAK / WEB / BARGE-IN | Voice output, web lookups, interrupting by talking |
+| SPEAK / ⚒ TOOLS / BARGE-IN | Voice output, what the model may use (AUTO, ON or OFF per tool), interrupting by talking |
+| CHAT · WRITE · CODE · STUDY · STORY | The job at hand: instructions, temperature, length and thinking in one press |
 
 The lamps follow each turn: LISTEN → HEAR → STT → THINK → WEB → SPEAK. **MIC** is your microphone and **VOICE** is the model's voice as it speaks.
 
@@ -168,7 +187,7 @@ Only the **answer** is spoken. The model's reasoning shows in grey in the transc
 
 Thinking gets its own token budget on top of the answer's (`max_tokens`). Qwen can still think until the budget runs out, and before 0.2.2 that meant no answer at all. Now Phosphor notices, says so in the transcript, and asks again with thinking off, so you always get an answer.
 
-Requests with instructions (any personality but *plain*, or when WEB is on) include today's date as a plain fact. Without it, Strata's model assumed it was still 2024 and insisted Pope Leo XIV didn't exist. Phosphor also keeps the findings from your most recent lookup, so "read me what you found" works on the next turn.
+Requests with instructions (any personality but *plain*, or when tools are offered) include today's date as a plain fact. Without it, Strata's model assumed it was still 2024 and insisted Pope Leo XIV didn't exist. Phosphor also keeps the findings from your most recent lookup, so "read me what you found" works on the next turn.
 
 ## Your models folder (start here)
 
@@ -202,6 +221,22 @@ A model that fails to load, or crashes llama-server outright (some files are mad
 - **Crashed or failed on this build:** remembered from an earlier try, as above.
 
 **`/llama`** shows the llama.cpp build in use and the release this Phosphor was tested with. **`/llama update`** fetches the newest llama.cpp release, of the same kind (CUDA stays CUDA, Vulkan stays Vulkan). The build in use stays until the new one starts, and the old one is kept, so **`/llama use pinned`** (or `/llama use b12017`) goes back instantly. Your choice survives reinstalling Phosphor. Support for new model types lands in llama.cpp first, often within days of a model's release.
+
+### PICK FOR ME
+
+**MODEL > ✦ PICK FOR ME** (or `/pick code`) asks what you want to do and suggests three models that suit this computer: the best it runs well, the fastest good one, and a small one. Every one is Apache-2.0 (no "publisher's own terms"), a single `.gguf` from its publisher or a well-known packager on Hugging Face. One click downloads it into your folder and loads it.
+
+How it matches the machine: a model that fits in graphics memory with room to talk is **fast**; a mixture-of-experts model (Qwen3.6 35B-A3B, Qwen3 Coder 30B-A3B, gpt-oss 20B) whose experts fit in system RAM while the card does the rest is **quick**, because only about 3B of its weights are read per token; a dense model bigger than the card runs **slowly**, part on the processor. On an 8 GB laptop with 32 GB of RAM that makes Qwen3.6 35B-A3B the pick for most jobs and Qwen3.5 9B the fast one; on a 16 GB card with 128 GB of RAM, Mistral Small 3.2 24B leads for writing and Mistral Nemo 12B for stories.
+
+### Checksums: `/manifest` and `/verify`
+
+Every download through Phosphor (`/get`, PICK FOR ME, `phosphor --get-model`) is checked against Hugging Face's SHA-256 as it arrives; a file that doesn't match is deleted, not kept. It is then added to `SHA256SUMS` in your models folder, in the format `sha256sum` reads, so you can check them without Phosphor:
+
+```bash
+cd ~/Phosphor/models && sha256sum -c SHA256SUMS
+```
+
+`/manifest` (or `phosphor --manifest`) adds every other `.gguf` in the folder. `/verify` (or `phosphor --verify`, which exits 1 if anything changed) reads every file again and compares: ✓ unchanged, + new, ✗ changed or damaged, − missing. `/verify online` also asks Hugging Face for the checksum of files whose source Phosphor knows, and nothing else. Hashes are remembered by size and date, so `/manifest` only reads new or changed files; `/verify` always reads everything, which is its point.
 
 ### Importing from LM Studio and Alpaca
 
@@ -255,6 +290,12 @@ Everything Phosphor needs to run a model lives on your own drives, and keeps wor
 
 Token counts come from the server when it reports them (Phosphor's own engine does, exactly); otherwise they are estimated from the streamed pieces, and the result says which. Every run is a row in `bench.csv` with the machine, distribution, engine, device and context. CH3 shows the best run per model on this machine.
 
+### Every model at once: `/bench all`
+
+`/bench all` loads each model in your folders in turn (smallest first), benches it, and puts back the model you had. Models Phosphor knows won't run on this llama.cpp (image models, architectures newer than the build, ones that crashed on it) are skipped with the reason. The table is printed on CH2 and saved to Downloads as `phosphor-bench-all-DATE.csv` and `.json`, with no user name, home folder or computer name in either. `/bench all full` does full benches. HUSH stops after the model being benched.
+
+Without a window (over SSH, from cron): `phosphor --bench-all` (`--full` for full benches).
+
 ## `/doctor`: why is it this fast?
 
 Generating text is mostly limited by how fast the model's bytes can be read, so the doctor starts there and puts a rough number on each fix:
@@ -301,6 +342,18 @@ A mixture-of-experts model reads only a few of its experts for each token. Where
 - **a layer map**: which device holds each layer, and which layers keep their experts in RAM
 
 The per-token figures are estimates for understanding; the engine's numbers and `/bench` are the measurements. Strata and LM Studio decide their own placement, so for them CH4 shows the file's layout and says so. `/experts off` (or `ui.experts_screen = false`) stops reading headers and following the engine's log, should it ever get in the way under load.
+
+## Phosphor Link: your phone, Workstation, over Tailscale
+
+`/link on` lets your phone (the Phosphor app for Android and GrapheneOS) or another computer use this Phosphor: chat with its models, switch between them, talk through its Whisper and hear its voice, run a benchmark and get the stats image. `/link pair` shows a QR code to scan.
+
+It listens on this computer's **Tailscale** address only (`100.x.y.z`): not on your home network, not on localhost, not on the internet. Requests from anywhere but a Tailscale address are refused, every request needs the link's token, and ten wrong tokens lock an address out for five minutes. Traffic goes over your tailnet, encrypted by WireGuard. The token lives in `~/.local/share/phosphor/link.json`, readable by you only; `/link new-token` unpairs every device. `/link off` stops it; it's off until you switch it on, and remembered.
+
+The API is the OpenAI one for chat plus a few Phosphor endpoints: `docs/LINK-API.md` has everything an app needs.
+
+### Using another Phosphor's models: `/remote`
+
+On the workstation: `/link on`, then `/link pair`. On the laptop: `/remote add` and the code Workstation showed (`phosphor+link://...`). the workstation's models appear on MODEL's **REMOTE** tab; pick one and Workstation loads it and answers, while speech to text and the voice stay on the laptop. A laptop with an 8 GB card can talk to a 35B model on a 16 GB desktop this way, from anywhere on your tailnet.
 
 ## Other models (LM Studio and friends)
 
@@ -363,31 +416,60 @@ Measured offscreen on the build machine, as share of one CPU core (the measuring
 | the voice wave while speaking | 63.5% | 12.0% |
 | the mic scope (VOICE on) | more than a full core | about 5% |
 
-## Web lookups
+## Tools: web lookups and pictures
 
-The model decides when it needs to look something up, using Strata's tool calling:
+The **⚒ TOOLS** button (beside SPEAK) sets what the model may use. Each tool is **AUTO**, **ON** or **OFF**, and every one starts on AUTO:
 
-| Tool | Source | Used for |
-|---|---|---|
-| `web_search` | DuckDuckGo | current events, anything that may have changed |
-| `wikipedia` | English Wikipedia | background facts |
-| `vatican_documents` | vatican.va, English pages only | encyclicals, the Catechism, council documents. Returns the best matches and the most relevant passages. |
-| `read_page` | any public link | opening a result |
+| Tool | Source | AUTO offers it when | Used for |
+|---|---|---|---|
+| `web_search` | DuckDuckGo | this computer is online | current events, anything that may have changed |
+| `wikipedia` | English Wikipedia | online | background facts |
+| `vatican_documents` | vatican.va, English pages only | online | encyclicals, the Catechism, council documents |
+| `read_page` | any public link | online | opening a result |
+| `generate_image` | your own image server | an image server answers | drawing a picture when you ask for one |
 
-While a lookup runs, the WEB lamp lights and it says "Searching the web.", "Checking Wikipedia." and so on.
+"Online" is read from the kernel's routing table, so nothing is sent to find out. The top of the menu, **Use tools with this model**, switches them all off for the model in use (some small models get confused by tools): then nothing leaves the machine. `/tools` lists them with what each is doing right now; `/tools image on`, `/tools web off`, `/tools off` and `/tools auto` change them. Your choices are remembered.
 
-**What leaves your machine:** only those queries, to DuckDuckGo, Wikipedia and vatican.va. Every query is printed in the transcript (`WEB › …`). Untick **WEB**, or set `tools.enabled = false`, and nothing leaves the machine.
+While a lookup runs, the WEB lamp lights and it says "Searching the web.", "Checking Wikipedia." and so on. **What leaves your machine:** only those queries, to DuckDuckGo, Wikipedia and vatican.va, and every one is printed in the transcript (`WEB › …`).
 
-Safety limits:
+Safety limits for the web tools:
 
 - read-only GET requests
 - 12-second timeouts and a size cap
-- it refuses your own machine and home network, including through redirects (127.x, 192.168.x, 10.x and so on)
-- results are trimmed hard, because Strata re-reads the whole prompt every turn
+- they refuse your own machine and home network, including through redirects (127.x, 192.168.x, 10.x and so on)
+- results are trimmed hard, because the model re-reads the whole prompt every turn
 
-Web pages can contain text aimed at manipulating AI. Since these tools can only read, the worst case is a misleading answer, so treat web answers like any web source.
+Web pages can contain text aimed at manipulating AI. Since these tools can only read, the worst case is a misleading answer, so treat web answers like any web source. DuckDuckGo has no official API: Phosphor reads its plain HTML page, so DuckDuckGo may sometimes refuse automated requests. The Vatican search runs through DuckDuckGo with `site:vatican.va`.
 
-DuckDuckGo has no official API. Phosphor reads its plain HTML page, so DuckDuckGo may sometimes refuse automated requests. When that happens the transcript says so, and the model answers without it. The Vatican search runs through DuckDuckGo with `site:vatican.va`.
+### Pictures
+
+Phosphor doesn't draw pictures itself: it uses an image generator already running on your computer. It looks for **ComfyUI** (port 8188) and **Automatic1111 / Forge / SD.Next** started with `--api` (port 7860), and for any server with the OpenAI images API you list yourself (stable-diffusion.cpp's `sd-server`, LocalAI):
+
+```toml
+[images]
+servers = ["comfyui http://127.0.0.1:8188", "a1111 http://127.0.0.1:7860",
+           "openai http://127.0.0.1:7861"]
+```
+
+When one answers, the model can draw ("draw me a lighthouse at dusk"), and `/image a lighthouse at dusk, oil painting` draws one directly. The picture appears on CH2 in half-block characters, is saved to `~/Pictures/Phosphor` with the prompt inside the PNG, and `/image` alone opens the last one. The prompt goes only to the server you listed, never through a proxy. HUSH stops a picture and tells the server to stop too.
+
+ComfyUI needs a workflow. Without one of yours, Phosphor builds the standard text-to-image graph around the first checkpoint in ComfyUI's `models/checkpoints` (SD 1.5, SDXL, Pony, Illustrious...), sizing it for the model (1024 for SDXL-class, 512 for SD 1.5, fewer steps for turbo and lightning models). Flux, Qwen-Image and other GGUF image models need loaders that graph doesn't have: build the workflow in ComfyUI, save it with **Workflow > Export (API)**, and set `comfy_workflow` under `[images]`. Phosphor puts the prompt into the text node wired to the sampler (or wherever you typed `{{prompt}}`) and a fresh seed into every sampler.
+
+On a laptop with one 8 GB card, a chat model and an image model compete for the same memory: ComfyUI may run slowly or fail with "out of memory" while a big chat model is loaded. A small chat model (or the workstation's, through `/remote`) leaves room.
+
+## Task buttons
+
+The row under the input, **CHAT · WRITE · CODE · STUDY · STORY**, sets the job instead of the dials: each sets the instructions, the temperature, how long the answer may be, and how long a thinking model thinks.
+
+| Task | For | Temperature | Thinking |
+|---|---|---|---|
+| CHAT | talking: short answers that sound right read out loud | 0.7 | none |
+| WRITE | emails, posts, letters, documents: the finished text first | 0.7 | low |
+| CODE | programs, scripts and commands, in code blocks, with how to run them | 0.2 | medium |
+| STUDY | one idea at a time, then a question that checks you got it | 0.5 | low |
+| STORY | fiction, role-play, games, told out loud | 1.0 | none |
+
+The task carries over when you switch models; press it again (or `/task off`) for the model's own personality and settings. `/persona` and `/temp` are still there for fine control.
 
 ## How "done speaking" works
 
