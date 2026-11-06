@@ -22,6 +22,7 @@
 #              PHOSPHOR_ENGINES (default ~/Phosphor/engines): your archive, see below
 #              PHOSPHOR_LLAMA_OFFLINE=1 (use only the archive, never the internet)
 #              PHOSPHOR_LLAMA_ARCHIVE_ONLY=1 (only put this release in the archive)
+#              PHOSPHOR_LLAMA_NOARCHIVE=1 (keep nothing: for a small disk)
 # The build in use and the one before it are kept, so going back is instant.
 #
 # The archive: every release file this script downloads is kept, exactly as published,
@@ -130,6 +131,7 @@ fetch() {  # url dest
 
 keep() {  # file name -> copy into the archive (with its checksum), once
     local src="$1" name="$2" dir="$ARCHIVE/$TAG"
+    [ -n "${PHOSPHOR_LLAMA_NOARCHIVE:-}" ] && return 0
     [ -s "$dir/$name" ] && return 0
     mkdir -p "$dir" || return 0
     cp "$src" "$dir/$name.part" && mv "$dir/$name.part" "$dir/$name" || return 0
@@ -154,6 +156,7 @@ fetch_kept() {  # release file name, dest -> from the archive if it is there, el
 
 keep_source() {  # the source code of this release, for building it yourself one day
     local name="llama.cpp-$TAG-source.tar.gz" dir="$ARCHIVE/$TAG"
+    [ -n "${PHOSPHOR_LLAMA_NOARCHIVE:-}" ] && return 0
     [ -s "$dir/$name" ] && return 0
     [ -n "$OFFLINE" ] && return 0
     mkdir -p "$dir" || return 0
@@ -274,6 +277,9 @@ if ! install_build "$BACKEND"; then
     fi
 fi
 keep_source
+if [ -d "$ARCHIVE/$TAG" ] && [ -z "${PHOSPHOR_LLAMA_NOARCHIVE:-}" ]; then
+    say "kept in your archive: $ARCHIVE/$TAG ($(du -sh "$ARCHIVE/$TAG" 2>/dev/null | cut -f1)); delete it there if you need the space"
+fi
 # remember an explicit choice, so reinstalling Phosphor keeps it
 case "$ASKED" in
     pinned) rm -f "$CHOSEN" ;;

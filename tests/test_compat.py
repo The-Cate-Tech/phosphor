@@ -114,3 +114,20 @@ def test_the_licence_is_read_from_the_header_and_explained(tmp_path):
     kind, text = learn.license_text("llama3.1")
     assert kind == "terms" and "publisher's own terms" in text
     assert learn.license_text("")[0] == "unknown"
+
+
+def test_copies_for_sharing_leave_out_home_user_and_computer_name(monkeypatch):
+    import getpass
+    import socket
+    from pathlib import Path
+
+    from phosphor.privacy import scrub
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: Path("/home/thelaptop")))
+    monkeypatch.setattr(getpass, "getuser", lambda: "thelaptop")
+    monkeypatch.setattr(socket, "gethostname", lambda: "syn-2603-6081-0500-0268-0000-0000-0000-168b")
+    raw = ("thelaptop@syn-2603-6081-0500-0268-0000-0000-0000-168b:~/Downloads$ phosphor\n"
+           "loading model '/home/thelaptop/Phosphor/models/Abiray/m.gguf'")
+    out = scrub(raw)
+    assert "thelaptop" not in out and "2603-6081" not in out
+    assert out.startswith("you@this-computer:~/Downloads$") and "'~/Phosphor/models/Abiray" in out
+    assert scrub("") == ""

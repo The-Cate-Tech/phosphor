@@ -672,8 +672,12 @@ class Commands:
         if not text:
             self.out("Nothing to copy yet.", "note")
             return
-        self.win.term.copy_text(text)
-        self.out(f"Copied {label}: {len(text):,} characters.", "note")
+        from ..privacy import scrub
+        clean = scrub(text)
+        self.win.term.copy_text(clean)
+        self.out(f"Copied {label}: {len(clean):,} characters."
+                 + (" Your home folder and computer name are left out, so it is safe to "
+                    "share." if clean != text else ""), "note")
 
     def cmd_raw(self, arg: str) -> None:
         t = self._trace(arg)

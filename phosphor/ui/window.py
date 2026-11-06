@@ -241,6 +241,9 @@ class MainWindow(QMainWindow):
                 llamacpp.ensure_default_folder()  # the folder and its README, always there
         except Exception:
             pass
+        reaped = llamacpp.reap_leftover()  # a server a crashed Phosphor left holding VRAM
+        if reaped:
+            QTimer.singleShot(1500, lambda: self._note(reaped, theme.AMBER))
         # a .gguf dropped into a models folder registers by itself, once it has arrived
         from .folderwatch import FolderWatch
         self.folder_watch = FolderWatch(lambda: models.model_folders(self.cfg), self)
@@ -768,8 +771,12 @@ class MainWindow(QMainWindow):
         if then is not None:
             self._scan_waiters.append(then)
         if self._scanning:
+            # the scan under way may have started before what prompted this one (a file
+            # that just arrived): run another when it ends, and answer from that
+            self._scan_again = True
             return
         self._scanning = True
+        self._scan_again = False
 
         def run():
             self.bridge.models_found.emit(models.discover_all(self.cfg))
@@ -778,6 +785,9 @@ class MainWindow(QMainWindow):
     def _on_models_found(self, found) -> None:
         self._lm_models = list(found)
         self._scanning = False
+        if getattr(self, "_scan_again", False):
+            self.scan_models()  # the waiters get the fresher answer
+            return
         if any(p.is_folder for p in self._lm_models):
             self.commands.guide_event("model_found")
         waiters, self._scan_waiters = self._scan_waiters, []
@@ -1061,13 +1071,22 @@ class MainWindow(QMainWindow):
         todo = []
         for p in paths:
             src = Path(p)
+            try:
+                size = src.stat().st_size
+            except OSError as exc:
+                self._note(f"Can't add {src.name}: {exc.strerror or exc}.", theme.RED)
+                continue
             if any(src.resolve().is_relative_to(r) for r in roots):
                 self._note(f"{src.name} is already in your models folder.", theme.DIM)
                 continue
             dest = dest_dir / src.name
-            if dest.exists() and dest.stat().st_size == src.stat().st_size:
+            if dest.exists() and dest.stat().st_size == size:
                 self._note(f"{src.name} is already in your models folder.", theme.DIM)
                 continue
+            n = 2
+            while dest.exists():  # a different file with the same name: never overwrite it
+                dest = dest_dir / f"{src.stem}-{n}{src.suffix}"
+                n += 1
             todo.append((src, dest))
         if not todo:
             return
@@ -1467,6 +1486,9 @@ class MainWindow(QMainWindow):
         # Stopping Strata and llama-server can take many seconds. Do it out of sight, on
         # another thread, so the window never freezes: hide it now, leave when it's done.
         self._closing = True
+        for job in (self._load_cancel, getattr(self, "_llama_job", None)):
+            if job is not None:  # a model loading, a download: stop them, nothing half-done
+                job.set()
         event.ignore()
         self.hide()
         app = QApplication.instance()
@@ -1482,6 +1504,7 @@ class MainWindow(QMainWindow):
                     except (OSError, subprocess.SubprocessError):
                         pass
                 self.engine.shutdown()
+                time.sleep(0.3)  # a load that was just cancelled stops its own server first
                 llamacpp.stop_current()
             finally:
                 QMetaObject.invokeMethod(app, "quit", Qt.QueuedConnection)

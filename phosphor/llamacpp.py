@@ -477,6 +477,7 @@ class Server:
                                      stdin=subprocess.DEVNULL, text=True, errors="replace",
                                      env=env, start_new_session=True, bufsize=1)
         self.started = time.monotonic()
+        _write_pidfile(self.proc.pid, self.port, self.cmd[0])
         threading.Thread(target=self._pump, daemon=True).start()
 
     def _pump(self) -> None:
@@ -576,6 +577,92 @@ class Server:
                 except ProcessLookupError:
                     pass
         self.exit_code = self.proc.poll()
+        _clear_pidfile(self.proc.pid)
+
+
+# ---- a llama-server outliving Phosphor
+# llama-server runs in its own session (so Ctrl+C in a terminal doesn't take it down
+# mid-answer). The flip side: if Phosphor is killed or crashes, the server keeps running
+# and keeps the model in graphics memory. So Phosphor notes which server it started, and
+# the next Phosphor stops one left behind by a Phosphor that is gone.
+def _pidfile() -> Path:
+    return DATA_DIR / "llama-server.pid"
+
+
+def _write_pidfile(pid: int, port: int, exe: str) -> None:
+    import json
+    try:
+        _pidfile().parent.mkdir(parents=True, exist_ok=True)
+        _pidfile().write_text(json.dumps({"pid": pid, "owner": os.getpid(), "port": port,
+                                          "exe": str(exe)}))
+    except OSError:
+        pass
+
+
+def _clear_pidfile(pid: int) -> None:
+    import json
+    try:
+        if json.loads(_pidfile().read_text()).get("pid") == pid:
+            _pidfile().unlink()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def reap_leftover() -> str:
+    """Stop a llama-server that an earlier Phosphor started and left behind. Returns what
+    was done ('' when nothing). Never touches a server whose Phosphor is still running,
+    or a process that isn't llama-server (the pid may have been reused)."""
+    import json
+    try:
+        info = json.loads(_pidfile().read_text())
+        pid, owner = int(info["pid"]), int(info.get("owner", 0))
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if owner and _alive(owner):
+        return ""  # a Phosphor that is running (this one, or another) owns it
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        cmdline = []
+    names = [Path(c.decode(errors="replace")).name for c in cmdline[:2] if c]
+    if not any("llama-server" in n for n in names):
+        try:
+            _pidfile().unlink()
+        except OSError:
+            pass
+        return ""
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            return ""
+    for _ in range(50):
+        if not _alive(pid):
+            break
+        time.sleep(0.1)
+    else:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        _pidfile().unlink()
+    except OSError:
+        pass
+    return (f"Stopped a llama-server (port {info.get('port', '?')}) that an earlier Phosphor "
+            "left running: it was still holding its model in graphics memory.")
 
 
 current: Server | None = None

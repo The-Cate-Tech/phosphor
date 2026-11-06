@@ -10,6 +10,8 @@
 #                                auto (default), cuda, vulkan, rocm, cpu or none
 #   ./install.sh --starter       also download a small starter model that suits
 #                                this machine into ~/Phosphor/models
+#   ./install.sh --no-archive    don't keep a copy of the llama.cpp download (and its
+#                                source) in ~/Phosphor/engines: for a small disk
 #   PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh   skip the voice, Whisper and llama.cpp downloads
 #
 # Tested on Rocky Linux 10; written for Fedora, Bazzite, CachyOS and Linux Mint too
@@ -34,7 +36,8 @@ for arg in "$@"; do
         --gpu-whisper) GPU_WHISPER=1 ;;
         --llama=*) LLAMA="${arg#--llama=}" ;;
         --starter) STARTER=1 ;;
-        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+        --no-archive) export PHOSPHOR_LLAMA_NOARCHIVE=1 ;;
+        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg"; exit 2 ;;
     esac
 done

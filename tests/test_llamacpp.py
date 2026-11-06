@@ -346,3 +346,60 @@ def test_a_server_that_falls_over_silently_is_explained_and_its_log_kept(tmp_pat
     assert "killed by signal 11" in msg and "/copy log" in msg
     assert llamacpp.last_failed is not None
     assert "getting device memory" in llamacpp.last_failed.log_text()
+
+
+def test_a_server_left_behind_by_a_dead_phosphor_is_stopped_but_a_live_ones_is_not(
+        tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import sys
+    import time
+    monkeypatch.setattr(llamacpp, "DATA_DIR", tmp_path)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake = bindir / "llama-server"
+    fake.write_text(f"#!{sys.executable}\nimport time\nwhile True: time.sleep(1)\n")
+    fake.chmod(0o755)
+    srv = subprocess.Popen([str(fake), "--port", "1"], start_new_session=True)
+    try:
+        time.sleep(0.3)
+        # its Phosphor is still running (us): leave it alone
+        llamacpp._write_pidfile(srv.pid, 18999, str(fake))
+        assert llamacpp.reap_leftover() == "" and srv.poll() is None  # owner: this process
+        info = json.loads((tmp_path / "llama-server.pid").read_text())
+        info["owner"] = 999999  # a Phosphor that is gone
+        (tmp_path / "llama-server.pid").write_text(json.dumps(info))
+        msg = llamacpp.reap_leftover()
+        assert "left running" in msg and "port 18999" in msg
+        srv.wait(timeout=10)
+        assert not (tmp_path / "llama-server.pid").exists()
+        # a pid that now belongs to something else is never touched
+        other = subprocess.Popen(["sleep", "30"])
+        llamacpp._write_pidfile(other.pid, 1, "x")
+        info = json.loads((tmp_path / "llama-server.pid").read_text())
+        info["owner"] = 999999
+        (tmp_path / "llama-server.pid").write_text(json.dumps(info))
+        assert llamacpp.reap_leftover() == "" and other.poll() is None
+        other.kill()
+    finally:
+        if srv.poll() is None:
+            srv.kill()
+
+
+def test_a_running_phosphors_server_is_not_reaped(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    monkeypatch.setattr(llamacpp, "DATA_DIR", tmp_path)
+    fake = tmp_path / "llama-server"
+    fake.write_text(f"#!{sys.executable}\nimport time\nwhile True: time.sleep(1)\n")
+    fake.chmod(0o755)
+    owner = subprocess.Popen(["sleep", "30"])  # another Phosphor, alive
+    srv = subprocess.Popen([str(fake)], start_new_session=True)
+    try:
+        import json
+        (tmp_path / "llama-server.pid").write_text(json.dumps(
+            {"pid": srv.pid, "owner": owner.pid, "port": 8083, "exe": str(fake)}))
+        assert llamacpp.reap_leftover() == "" and srv.poll() is None
+    finally:
+        srv.kill()
+        owner.kill()
