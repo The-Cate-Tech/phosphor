@@ -400,3 +400,63 @@ would otherwise swallow; a probe confirmed it catches one. What the pass fixed:
 - A LoRA adapter was described as an image model; `--no-archive` added for small disks;
   `--check` shows whether the llama.cpp in use is in the archive; install.sh --help
   printed a line too many.
+
+
+## 0.11: tools, tasks, picks, checksums, bench-all, Link, AppImage
+
+- **Tools are AUTO/ON/OFF, each.** One WEB switch couldn't express "pictures when ComfyUI
+  is up, but no web search". AUTO is the default because it is what a newcomer expects:
+  web lookups are offered while the computer is online (read from /proc/net/route, so
+  finding out sends nothing) and pictures while an image server answers (one local GET,
+  remembered 15 s). The system prompt names only the tools on offer, so a model is never
+  told about a tool it can't call. The per-model on/off from 0.4 stays as the master
+  switch at the top of the menu.
+- **Pictures come from the user's own image server**, not a bundled diffusion engine:
+  ComfyUI and Forge already exist, manage graphics memory better than Phosphor could, and
+  a second model runtime would double the install. ComfyUI gets a standard SD/SDXL graph
+  by default and the user's exported workflow otherwise; the prompt is placed by
+  following the sampler's "positive" input, so most exported workflows need no edits.
+  The preview on CH2 is drawn in half blocks (two pixels per cell), which fits the CRT and
+  needed one fix: block-graphics fills now use the row's own band, so no seam shows
+  between rows.
+- **Task buttons replace dials for newcomers.** Five jobs cover what people actually ask
+  for; each is a prompt, a temperature, a length and a thinking level. They carry across
+  model switches because the job is the user's, not the model's; pressing again restores
+  the model's own settings. Personas stay for people who want them.
+- **PICK FOR ME only lists Apache-2.0 models.** "Open" was the brief, and a licence the
+  user has to read before using a model isn't a newcomer's job. Fit is judged by memory,
+  not benchmarks: dense models must fit the card to be fast; mixture-of-experts models are
+  judged on graphics plus system RAM, since only their active weights are read per token
+  (the reason Qwen3.6 35B-A3B is the pick on an 8 GB laptop with 32 GB RAM). File names and
+  sizes were checked against Hugging Face's listings in November 2026. MTP variants are
+  excluded: they crashed llama.cpp b12017 (exit 139 at load) on the laptop.
+- **Checksums come from Hugging Face at download time**, not from a list in Phosphor: a
+  hash typed into the catalog could be wrong and would then condemn a good file. The
+  X-Linked-Etag of the download link is the LFS object's SHA-256; the API's paths-info is
+  the fallback. A mismatch deletes the part rather than resuming from it. SHA256SUMS uses
+  sha256sum's own format so the check never depends on Phosphor.
+- **/bench all shares one bench routine** (bench.measure) with /bench, the headless
+  --bench-all and the Link API, so numbers from all four are comparable. Models known not
+  to run are skipped rather than tried; smallest first, so a crash late in the run costs
+  the least.
+- **Phosphor Link is Tailscale-only by construction**: it binds to the 100.x address, so
+  it is unreachable from the LAN even with a firewall open, and it also rejects any peer
+  outside 100.64.0.0/10 and fd7a:115c:a1e0::/48 in case Tailscale is in an odd state.
+  Plain HTTP inside WireGuard rather than TLS on top: the tunnel already authenticates
+  both ends, and self-signed certificates would push app authors toward disabling
+  verification. Chat is a pass-through of the OpenAI API to whichever server runs the
+  model, so the phone app can use any OpenAI client library; Phosphor adds only what an
+  OpenAI server can't do (switch models, Whisper, Piper, benchmarks, the card). The token
+  is a 256-bit random string compared in constant time; ten misses lock an address out.
+- **Remote engines are Link clients**: no second protocol. A remote's models are profiles
+  of kind "link"; loading one asks the remote to load it, then chat goes through the
+  remote's proxy. Speech stays local, so a laptop's mic and speakers work with a
+  desktop's model.
+- **The AppImage bundles Python and Qt but not the engine or voices.** With
+  PySide6-Essentials instead of the full PySide6 (Core, GUI and Widgets are all Phosphor
+  uses) it is about 250 MB. llama.cpp is fetched on first start for the same reasons as
+  0.10's archive: it updates far more often than Phosphor, and get-llama.sh already keeps
+  every release with its source. Whisper runs on the CPU in the AppImage; the CUDA
+  libraries would add 1.5 GB for a minority of machines. The one-line installer
+  (get-phosphor.sh) fetches a release, checks it against the release's SHA256SUMS when
+  one is published, and runs install.sh: nothing it does can't be done by hand.

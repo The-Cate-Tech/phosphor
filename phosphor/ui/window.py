@@ -106,7 +106,23 @@ def boot_engine_lines(cfg: dict, profile) -> dict:
             "hint2": f"or {B}[MODEL] → ⇄ IMPORT{R} it so Phosphor runs it by itself."}
 
 
-WHATS_NEW = """## NEW IN PHOSPHOR 0.10
+WHATS_NEW = """## NEW IN PHOSPHOR 0.11
+  CHAT WRITE CODE STUDY STORY
+                buttons under the input: pick the job, Phosphor sets the
+                instructions, temperature, length and thinking. /task
+  ⚒ TOOLS       each tool AUTO, ON or OFF. AUTO offers web lookups while you're
+                online and pictures while an image server (ComfyUI, Forge)
+                answers. /image draws one directly, /tools lists them
+  PICK FOR ME   in MODEL: say what you want to do, get three open models that
+                suit this computer, download one with a click (checked against
+                Hugging Face's SHA-256). /pick from here
+  /bench all    every model in your folders, one after another, saved as CSV
+                and JSON in Downloads (phosphor --bench-all without a window)
+  /manifest     SHA256SUMS for your models; /verify checks nothing changed
+  /link         Phosphor Link: your phone (or Workstation) uses this Phosphor over
+                Tailscale only. /remote uses another Phosphor's models
+  /setup        fetches the engine and voice (the AppImage asks on first start)
+## ALSO IN 0.10
   ARCHIVE       every llama.cpp release Phosphor downloads is kept, with its
                 source code, in ~/Phosphor/engines: switch back or rebuild with
                 no internet. /llama archive keeps the build you have now
@@ -120,15 +136,6 @@ WHATS_NEW = """## NEW IN PHOSPHOR 0.10
                 whether it can run it (image models and too-new ones are marked)
   /llama        the llama.cpp build in use; /llama update fetches the newest,
                 /llama use goes back. New model types arrive there first
-## ALSO IN 0.8
-  LOOK          four looks: CRT (yours), MODERN, GLASS (see-through) and
-                SYNTHWAVE. The button beside BARGE-IN steps through them
-  /theme        lists them and picks one; your choice is remembered
-  ⤓ STATS IMAGE save your benchmark as a picture: you pick the folder
-                (Downloads first); /card does it without asking
-  MODEL         a model that crashed llama.cpp is marked ✗ with the reason,
-                until a newer llama.cpp or a new file gets it a fresh try
-  CANCEL LOAD   the MODEL button stops a load that is taking too long
 New installs start in MODERN; you keep CRT."""
 
 
@@ -1096,6 +1103,29 @@ class MainWindow(QMainWindow):
                 marker.write_text(f"{__version__}\n")
             except OSError:
                 pass
+        needs = self.commands.setup_needs()
+        if needs and os.environ.get("PHOSPHOR_APPIMAGE"):
+            QTimer.singleShot(600, lambda: self.offer_setup(needs))
+        elif needs and any(k == "engine" for k, _ in needs):
+            self.term.chat_print("The engine (llama.cpp) isn't here yet: /setup fetches it.",
+                                 "note")
+
+    def offer_setup(self, needs: list) -> None:
+        """The AppImage's first start: one question, then everything is fetched."""
+        lines = "\n".join(f"• {what}" for _, what in needs)
+        box = QMessageBox(self)
+        box.setWindowTitle("Set up Phosphor")
+        box.setText("Phosphor needs a few things once before it can talk:")
+        box.setInformativeText(f"{lines}\n\nNothing else is sent, now or later. Whisper "
+                               "fetches its own model the first time you speak.")
+        go = box.addButton("SET UP", QMessageBox.AcceptRole)
+        box.addButton("LATER", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is go:
+            self.term.show_channel("chat")
+            self.commands.cmd_setup("")
+        else:
+            self.term.chat_print("Later, then: /setup fetches them whenever you like.", "note")
 
     # ---------------------------------------------------------------- drag and drop
     def dragEnterEvent(self, event) -> None:
@@ -1722,7 +1752,7 @@ def picture_cells(img, width: int = 64) -> list:
     return rows
 
 
-def tools_menu(win) -> "QMenu":
+def tools_menu(win):
     """The TOOLS menu: the master switch, AUTO/ON/OFF for each tool, image servers."""
     from PySide6.QtGui import QActionGroup, QDesktopServices
     from PySide6.QtCore import QUrl

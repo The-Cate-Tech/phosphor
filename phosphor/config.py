@@ -72,6 +72,7 @@ DEFAULTS: dict = {
         "wikipedia": True,
         "vatican": True,
         "read_page": True,
+        "images": True,  # pictures from your own image server (AUTO: when one answers)
         "announce": True,  # say "Searching the web." while a tool runs
         "max_rounds": 3,
         "max_result_chars": 2500,

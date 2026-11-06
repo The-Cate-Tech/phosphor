@@ -58,18 +58,45 @@ espeak_speed = 165
 threads = 2                # CPU threads for the voice, so it doesn't slow Strata
 
 [tools]
-# Read-only web lookups the model can choose to make. Queries go to DuckDuckGo,
-# Wikipedia and vatican.va and are shown in the transcript. enabled = false (or
-# the WEB switch) keeps everything offline.
-enabled = true
+# What the model may use. Each tool is AUTO, ON or OFF in the TOOLS menu (/tools), which
+# remembers your choice; these lines only set the first state: true = AUTO, false = OFF.
+# AUTO offers the web tools while this computer is online (read from the routing table,
+# nothing is sent) and pictures while an image server answers. Web queries go to
+# DuckDuckGo, Wikipedia and vatican.va and are shown in the transcript.
+enabled = true             # false: no tools for models without their own setting
 web_search = true          # DuckDuckGo
 wikipedia = true
 vatican = true             # English documents on vatican.va
 read_page = true           # open a link from the results
+images = true              # pictures from your own image server ([images] below)
 announce = true            # say "Searching the web." while it looks
 max_rounds = 3             # lookups per question
-max_result_chars = 2500    # keep results short: Strata re-reads the whole prompt every time
+max_result_chars = 2500    # keep results short: the model re-reads the whole prompt every time
 timeout_s = 12
+
+[images]
+# Image servers Phosphor looks for, first that answers wins: "kind url".
+#   comfyui   ComfyUI
+#   a1111     Automatic1111, Forge or SD.Next, started with --api
+#   openai    any server with the OpenAI images API (stable-diffusion.cpp's sd-server, LocalAI)
+# Prompts go only to these, never through a proxy.
+servers = ["comfyui http://127.0.0.1:8188", "a1111 http://127.0.0.1:7860"]
+folder = ""                # where pictures are saved; "" = ~/Pictures/Phosphor
+checkpoint = ""            # "" = the one loaded (Forge) or ComfyUI's first checkpoint
+comfy_workflow = ""        # your own ComfyUI workflow (Workflow > Export (API)): needed
+                           # for Flux, Qwen-Image and other GGUF image models
+width = 0                  # 0 = 1024 for SDXL/Flux-class models, 512 for SD 1.5
+height = 0
+steps = 0                  # 0 = 6 for turbo/lightning models, else 25
+cfg_scale = 0              # 0 = 1.5 for turbo/lightning, else 6.5
+negative = "blurry, low quality, deformed, watermark, signature, text"
+timeout_s = 300
+
+[link]
+# Phosphor Link (/link on): your phone or another computer uses this Phosphor over
+# Tailscale only, with a token. docs/LINK-API.md.
+name = "Phosphor"          # what paired devices call this computer, e.g. "Workstation"
+port = 8765
 
 [ui]
 theme = ""                 # the first look: crt, modern, glass or synthwave. Empty = modern

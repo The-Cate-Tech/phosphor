@@ -35,7 +35,9 @@ class Build:
 
 def script_path(data_dir: Path | None = None) -> Path | None:
     """The installer's copy of get-llama.sh, else the one in a source checkout."""
+    share = os.environ.get("PHOSPHOR_SHARE")  # the AppImage's own copy
     for p in ((data_dir or DATA_DIR) / "get-llama.sh",
+              *([Path(share) / "get-llama.sh"] if share else []),
               Path(__file__).resolve().parents[1] / "scripts" / "get-llama.sh"):
         if p.is_file():
             return p
