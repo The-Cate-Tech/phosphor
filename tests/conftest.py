@@ -71,3 +71,25 @@ def _private_engine_archive(monkeypatch, tmp_path_factory):
 def pytest_configure(config):
     config.addinivalue_line("markers", "no_strata: run as if Strata were not installed")
     config.addinivalue_line("markers", "fresh: a first start, with nothing picked before")
+    config.addinivalue_line("markers", "images: talks to a fake image server for real")
+
+
+@pytest.fixture(autouse=True)
+def _private_tools(monkeypatch, tmp_path_factory, request):
+    """Tool modes stay in the test; the computer counts as online and no image server
+    answers (an image server on the machine running the tests must not change them).
+    Tests of the image servers start a fake one and say so with the 'images' marker."""
+    from phosphor import images, tools
+    d = tmp_path_factory.mktemp("tools")
+    monkeypatch.setattr(tools, "_state_path", lambda: d / "tools.json")
+    monkeypatch.setattr(tools, "online", lambda: True)
+    images.forget()
+    if "images" not in request.keywords:
+        monkeypatch.setattr(images, "find", lambda cfg, fresh=False: None)
+    try:
+        from phosphor.ui import window
+        monkeypatch.setattr(window, "_task_path", lambda: d / "task.json")
+    except Exception:
+        pass
+    pics = tmp_path_factory.mktemp("Pictures")
+    monkeypatch.setattr(images, "folder", lambda cfg: pics)

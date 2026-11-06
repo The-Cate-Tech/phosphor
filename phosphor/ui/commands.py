@@ -33,10 +33,13 @@ HELP = """## PHOSPHOR COMMANDS
   /folder [add|open] your models folders, or add one
   /engines [names]   which engines MODEL shows: phosphor, lmstudio...
   /llama [update]    Phosphor's llama.cpp: which build, update, go back, archive, settings
+  /task [name|off]   chat, write, code, study or story (the buttons under the input)
   /persona [name]    plain, assistant, creative, teacher or coach
   /temp [0-2]        how adventurous the answers are
   /think [level]     none, low, medium or high (Strata)
-  /web [on|off]      allow web lookups
+  /tools [name mode] what the model may use: auto, on or off, each or all
+  /image [prompt]    draw a picture on your image server; alone: open the last one
+  /web [on|off]      tools on or off for this model (same as the TOOLS menu's top)
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory
   /bench [full|list] measure speed; full adds reading speed and hardware
@@ -68,7 +71,7 @@ or Shift+PgUp/PgDn scrolls back."""
 TOUR = """## WELCOME TO PHOSPHOR
 Everything here runs on this computer. What you type or say, and
 everything the model answers, stays on it. The one exception is a
-web lookup, and only while WEB is switched on.
+web lookup, and only while TOOLS isn't OFF.
 
 Three parts work together:
   ears    Whisper turns your speech into text       /explain whisper
@@ -101,7 +104,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
-            "/doctor", "/compare", "/card", "/about", "/theme", "/look"]
+            "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -170,8 +173,12 @@ class Commands:
         choices = {
             "/explain": learn.terms(),
             "/persona": list(models.STYLES),
+            "/task": list(models.TASKS) + ["off"],
             "/think": ["none", "low", "medium", "high"],
             "/web": ["on", "off"],
+            "/tools": (["auto", "off", "on", "find"]
+                       + [f"{a} {m}" for a in ("web", "wiki", "vatican", "page", "image")
+                          for m in ("auto", "on", "off")]),
             "/bench": ["full", "list"],
             "/copy": ["all", "screen", "raw", "log", "stats", "bench"],
             "/theme": list(theme.ORDER),
@@ -364,6 +371,26 @@ class Commands:
         self.say(f"Personality: {key} (temperature {style['temperature']:g}). The "
                  "conversation is kept. /system shows the new instructions.")
 
+    def cmd_task(self, arg: str) -> None:
+        key = arg.lower().split()[0] if arg.strip() else ""
+        if not key:
+            cur = self.win.task
+            lines = [f"  {'*' if k == cur else ' '} {k:<7}{t['tip']}"
+                     for k, t in models.TASKS.items()]
+            self.out("## TASKS: /task NAME, or the buttons under the input\n" + "\n".join(lines)
+                     + "\n" + ("  /task off goes back to the model's own settings." if cur else
+                               "  * none: the model's own personality and settings."))
+            return
+        if key in ("off", "none", "clear"):
+            self.win.set_task(None)
+            return
+        if key not in models.TASKS:
+            close = difflib.get_close_matches(key, list(models.TASKS), n=1)
+            self.out(f"No task '{key}'" + (f". Did you mean {close[0]}?" if close else
+                                            ". Try chat, write, code, study or story."), "error")
+            return
+        self.win.set_task(key)
+
     def cmd_think(self, arg: str) -> None:
         prof = self.win.engine.profile
         if prof is not None and not prof.reasoning:
@@ -383,11 +410,116 @@ class Commands:
 
     def cmd_web(self, arg: str) -> None:
         if arg.lower() in ("on", "off"):
-            self.win.web_chk.setChecked(arg.lower() == "on")
-        state = "on" if self.win.engine.tools_enabled else "off"
-        self.say(f"Web lookups are {state}. "
+            self.win.set_tools_enabled(arg.lower() == "on")
+        on = self.win.engine.tools_enabled
+        self.say(f"Tools are {'on' if on else 'off'} for this model. "
                  + ("Searches go to DuckDuckGo, Wikipedia and vatican.va, and every query "
-                    "is shown." if state == "on" else "Nothing leaves this machine."))
+                    "is shown. /tools sets each one." if on else "Nothing leaves this machine."))
+
+    def set_tool(self, name: str, mode: str) -> None:
+        box = self.win.engine.toolbox
+        try:
+            name = box.set_mode(name, mode)
+        except KeyError:
+            self.out(f"No tool called '{name}'. /tools lists them.", "error")
+            return
+        except ValueError:
+            self.out(f"'{mode}' isn't a mode: auto, on or off.", "error")
+            return
+        if mode != "off" and not self.win.engine.tools_enabled:
+            self.win.set_tools_enabled(True)
+        self.win._show_tools()
+        tool = box.all[name]
+        ok, why = box.ready(name)
+        now = "offered now" if name in box.tools else "not offered now"
+        self.say(f"{tool.label or name}: {mode.upper()} ({now}"
+                 + (f": {why}" if why else "") + ").")
+
+    def cmd_tools(self, arg: str) -> None:
+        from .. import images
+        box = self.win.engine.toolbox
+        words = arg.lower().split()
+        if words == ["find"]:
+            images.forget()
+            server = images.find(self.win.cfg, fresh=True)
+            listed = ", ".join(f"{s.label} {s.url}" for s in images.servers(self.win.cfg))
+            self.say(f"Image server: {server.label} at {server.url}." if server else
+                     f"No image server answered (looked for {listed or 'none listed'}). "
+                     "Start ComfyUI, or Forge/Automatic1111 with --api, or list yours in "
+                     "[images] servers.")
+            self.win._show_tools()
+            return
+        if words in (["auto"], ["on"]):
+            box.set_all("auto") if words == ["auto"] else None
+            self.win.set_tools_enabled(True)
+            self.say("Tools: every one on AUTO, offered whenever it can work."
+                     if words == ["auto"] else "Tools are on for this model.")
+            return
+        if words == ["off"]:
+            self.win.set_tools_enabled(False)
+            self.say("Tools are off for this model: nothing leaves this machine. "
+                     "/tools auto turns them back on.")
+            return
+        if len(words) == 2:
+            self.set_tool(words[0], words[1])
+            return
+        if words:
+            self.out("Usage: /tools, /tools auto|off, /tools NAME auto|on|off, /tools find",
+                     "error")
+            return
+        on = self.win.engine.tools_enabled
+        lines = [f"## TOOLS: {box.summary() if on else 'OFF'}"
+                 + ("" if on else "   (off for this model: /tools auto)")]
+        for name, tool in box.all.items():
+            ok, why = box.ready(name)
+            mode = box.modes.get(name, "auto")
+            mark = "*" if name in box.tools and on else " "
+            lines.append(f"  {mark} {tool.label or name:<19}{mode.upper():<6}{why}")
+        lines += ["", "* = offered to the model now. AUTO offers a tool when it can work: the "
+                  "web ones", "while this computer is online, pictures while an image server "
+                  "answers.", "  $ /tools image on        always offer pictures",
+                  "  $ /tools web off         no web search", "  $ /tools off             "
+                  "no tools at all for this model",
+                  f"Pictures go to {llamacpp_home(images.folder(self.win.cfg))}"]
+        self.out("\n".join(lines))
+
+    def cmd_image(self, arg: str) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        from .. import images
+        if not arg:
+            pic = self.win.last_picture
+            if pic is None or not pic.path.exists():
+                self.say("No picture yet. /image and a description draws one, for example: "
+                         "/image a lighthouse at dusk, oil painting. Pictures go to "
+                         f"{llamacpp_home(images.folder(self.win.cfg))}.")
+                return
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(pic.path)))
+            self.say(f"Opened {llamacpp_home(pic.path)}.")
+            return
+        if getattr(self.win, "_drawing", None):
+            self.say("Still drawing the last one. HUSH (Ctrl+C) stops it.")
+            return
+        cfg = self.win.cfg
+        cancel = threading.Event()
+        self.win._drawing = cancel
+        self.say("Drawing... (Ctrl+C stops it)")
+
+        def run():
+            try:
+                pic = images.generate(cfg, arg, cancel=cancel)
+                self.win.bridge.picture.emit(pic)
+            except images.ImageError as exc:
+                msg = str(exc)
+                self.win.bridge.call.emit(lambda: self.out(f"/image: {msg}", "error"))
+            except Exception as exc:  # never leave "drawing" stuck
+                msg = f"{type(exc).__name__}: {exc}"
+                self.win.bridge.call.emit(lambda: self.out(f"/image failed: {msg}", "error"))
+            finally:
+                self.win._drawing = None
+
+        threading.Thread(target=run, daemon=True).start()
 
     def cmd_read(self, arg: str) -> None:
         if not arg:

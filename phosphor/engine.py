@@ -37,15 +37,33 @@ IDLE, LOADING, LISTENING, HEARING, TRANSCRIBING, THINKING, SEARCHING, SPEAKING =
     "speaking")
 BUSY = (TRANSCRIBING, THINKING, SEARCHING, SPEAKING)
 
-TOOL_PROMPT = (
-    "You can look things up with tools. Use web_search for current events or anything "
-    "that may have changed, wikipedia for background facts, vatican_documents for official "
-    "Catholic Church teaching such as encyclicals, the Catechism and council documents, and "
-    "read_page to read a link from earlier results. When a question involves recent events, "
-    "people in office, or documents from the last few years, or anything you are not sure "
-    "about, search before answering instead of saying it does not exist. Say which source "
-    "you used."
-)
+TOOL_HINTS = {
+    "web_search": "web_search for current events or anything that may have changed",
+    "wikipedia": "wikipedia for background facts",
+    "vatican_documents": "vatican_documents for official Catholic Church teaching such as "
+                         "encyclicals, the Catechism and council documents",
+    "read_page": "read_page to read a link from earlier results",
+    "generate_image": "generate_image to draw a picture when the user asks for one",
+}
+LOOKUPS = ("web_search", "wikipedia", "vatican_documents", "read_page")
+
+
+def tool_prompt(names) -> str:
+    """What the model is told about the tools it is offered right now."""
+    names = list(names)
+    hints = [TOOL_HINTS[n] for n in names if n in TOOL_HINTS]
+    others = [n for n in names if n not in TOOL_HINTS]
+    if not hints and not others:
+        return ""
+    text = "You have tools. Use " + "; ".join(hints + others) + "."
+    if any(n in LOOKUPS for n in names):
+        text += (" When a question involves recent events, people in office, or documents "
+                 "from the last few years, or anything you are not sure about, search before "
+                 "answering instead of saying it does not exist. Say which source you used.")
+    return text
+
+
+TOOL_PROMPT = tool_prompt(LOOKUPS)  # the lookups, as older code and tests know them
 # extra room for reasoning on top of the answer budget (strata.max_tokens)
 THINK_BUDGET = {"none": 0, "low": 1500, "medium": 3000, "high": 4500}
 
@@ -374,7 +392,7 @@ class VoiceEngine:
         if base or with_tools:
             parts.append(date_prompt())
         if with_tools:
-            parts.append(TOOL_PROMPT)
+            parts.append(tool_prompt(self.toolbox.tools))
         return " ".join(parts)
 
     def run_bench(self, mode: str = "quick") -> None:
@@ -620,7 +638,7 @@ class VoiceEngine:
                 if speak and self.announce_tools and self.toolbox.cue(call["name"]):
                     self._speech.put((turn, self.toolbox.cue(call["name"]), False))
                 self._set_state(SEARCHING)
-                result = self.toolbox.call(call["name"], args)
+                result = self.toolbox.call(call["name"], args, cancel=cancel)
                 self.cb.tool_result(call["name"], result)
                 tool_msg = {"role": "tool", "tool_call_id": call["id"],
                             "name": call["name"], "content": result}

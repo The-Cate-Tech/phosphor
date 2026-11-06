@@ -182,7 +182,7 @@ class FakeToolbox:
     def cue(self, name):
         return "Searching the web."
 
-    def call(self, name, args):
+    def call(self, name, args, cancel=None):
         self.calls.append((name, args))
         return "[1] The answer is 42\n    https://example.org"
 

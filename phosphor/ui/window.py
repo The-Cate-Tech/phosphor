@@ -56,6 +56,7 @@ class Bridge(QObject):
     bench_done = Signal(object)
     strata_stopped = Signal()
     engine_line = Signal(str)  # a line of llama-server's log, for CH1
+    picture = Signal(object)  # images.Picture from the image tool or /image
     call = Signal(object)  # run this callable on the GUI thread
 
 
@@ -186,6 +187,10 @@ class MainWindow(QMainWindow):
         )
         self.client = StrataClient(cfg["strata"]["url"], cfg["strata"].get("model", ""))
         self.engine = VoiceEngine(cfg, registry, cb, client=self.client)
+        self.engine.toolbox.on_picture = b.picture.emit
+        self.task = saved_task()  # CHAT, WRITE... or None: the model's own settings
+        self.last_picture = None
+        self._drawing = None  # set while /image draws: HUSH stops it
         self.commands = Commands(self)
         self.session: list[tuple[str, str]] = []  # for /save
         self._answer_open = False
@@ -215,6 +220,8 @@ class MainWindow(QMainWindow):
         self.engine.monitor_factory = lambda: hardware.BenchMonitor(self.hw)
 
         self._build()
+        if self.task:
+            self.set_task(self.task, say=False)
         b.state.connect(self._on_state)
         b.level.connect(self.scope.set_level)
         b.frame.connect(self.scope.push)
@@ -227,6 +234,7 @@ class MainWindow(QMainWindow):
         b.server.connect(self._on_server)
         b.tool_call.connect(self._on_tool_call)
         b.tool_result.connect(self._on_tool_result)
+        b.picture.connect(self._on_picture)
         b.speech_frame.connect(self.voice_wave.push)
         b.model_ready.connect(self._on_model_ready)
         b.models_found.connect(self._on_models_found)
@@ -361,6 +369,16 @@ class MainWindow(QMainWindow):
         self.input = QLineEdit(placeholderText="> type to the model, or /help for commands")
         self.input.returnPressed.connect(self._send_typed)
         col.addWidget(self.input)
+        tasks = QHBoxLayout()
+        tasks.setSpacing(4)
+        self.task_btns: dict[str, QPushButton] = {}
+        for key, t in models.TASKS.items():
+            b = QPushButton(t["label"], checkable=True, objectName="taskButton")
+            b.setToolTip(t["tip"] + ". Press again for the model's own settings. /task")
+            b.clicked.connect(lambda on, k=key: self.set_task(k if on else None))
+            self.task_btns[key] = b
+            tasks.addWidget(b)
+        col.addLayout(tasks)
 
         grid = QGridLayout()
         grid.setSpacing(6)
@@ -419,15 +437,18 @@ class MainWindow(QMainWindow):
         v = self.cfg["voice"]
         self.speak_chk = QCheckBox("SPEAK", checked=bool(v["speak_replies"]))
         self.speak_chk.toggled.connect(self._toggle_speak)
-        self.web_chk = QCheckBox("WEB", checked=bool(self.cfg["tools"]["enabled"]))
-        self.web_chk.setToolTip("Let the model search DuckDuckGo, Wikipedia and vatican.va. "
-                                "Off = nothing leaves this machine.")
-        self.web_chk.toggled.connect(lambda on: setattr(self.engine, "tools_enabled", on))
+        self.tools_btn = QPushButton(objectName="toolsButton")
+        self.tools_btn.setToolTip(
+            "What the model may use: web search, Wikipedia, vatican.va, reading pages, and "
+            "pictures from an image server on this computer (ComfyUI, Forge). AUTO offers "
+            "each one when it can work. Off = nothing leaves this machine.")
+        self.tools_btn.clicked.connect(self.show_tools_menu)
+        self._show_tools()
         self.barge_chk = QCheckBox("BARGE-IN", checked=bool(v["barge_in"]))
         self.barge_chk.setToolTip("Talk over the AI to interrupt it. Use headphones, "
                                   "or the speakers will interrupt it too.")
         self.barge_chk.toggled.connect(lambda on: setattr(self.engine, "barge_in", on))
-        for c in (self.speak_chk, self.web_chk, self.barge_chk):
+        for c in (self.speak_chk, self.tools_btn, self.barge_chk):
             checks.addWidget(c)
         col.addLayout(checks)
 
@@ -882,7 +903,7 @@ class MainWindow(QMainWindow):
         if profile.is_folder:
             QTimer.singleShot(0, lambda: self.commands.guide_event("folder_model_ready"))
         self._refresh_pages()
-        web = "web search on" if profile.tools else "web search off"
+        web = "tools on" if profile.tools else "tools off"
         self._note(f"Now talking to {profile.name} (personality {profile.resolved_persona()}, "
                    f"{web}, temperature {profile.temperature:g}). Conversation memory was "
                    "cleared.", theme.GREEN)
@@ -891,10 +912,10 @@ class MainWindow(QMainWindow):
     def _apply_profile(self, profile, model_id) -> None:
         self.no_model = False
         self.engine.apply_profile(profile, model_id)
+        if self.task:  # the job you picked carries over to the new model
+            self.set_task(self.task, say=False)
         self.client = self.engine.client
-        self.web_chk.blockSignals(True)
-        self.web_chk.setChecked(bool(profile.tools))
-        self.web_chk.blockSignals(False)
+        self._show_tools()
         self._stats["ctx_tokens"] = 0
         self._show_ctx()
         self._show_model()
@@ -908,6 +929,8 @@ class MainWindow(QMainWindow):
             self._llama_job.set()
         if self._comparing and self._compare_cancel is not None:
             self._compare_cancel.set()
+        if getattr(self, "_drawing", None) is not None:
+            self._drawing.set()
 
     def _forget(self) -> None:
         self.engine.clear_history()
@@ -1292,6 +1315,74 @@ class MainWindow(QMainWindow):
             self.term.chat_event("tool_result", summary[:160], False)
         self._section = None
 
+    def _on_picture(self, pic) -> None:
+        """A picture arrived (the model's generate_image, or /image): a preview on CH2,
+        where it was saved in the log."""
+        from PySide6.QtGui import QImage
+        self.last_picture = pic
+        where = str(pic.path).replace(str(Path.home()), "~", 1)
+        self._append("IMG › ", theme.LOG_WEB, bold=True)
+        self._append(f"{where}\n", theme.LOG_WEB_DETAIL)
+        self.session.append(("tool", f"picture: {where}"))
+        img = QImage(str(pic.path))
+        caption = (f"{pic.server.label}" + (f" · {pic.model}" if pic.model else "")
+                   + f" · {pic.seconds:.0f} s · {where}   (/image opens it)")
+        if img.isNull():
+            self.term.chat_event("tool_result", caption, False)
+            return
+        self.term.chat_event("picture", picture_cells(img, 48), caption)
+
+    def set_task(self, name: str | None, say: bool = True) -> None:
+        """A task button: instructions, temperature, length and thinking for that job.
+        None goes back to the model's own settings."""
+        if name is not None and name not in models.TASKS:
+            return
+        self.task = name
+        save_task(name)
+        for key, b in self.task_btns.items():
+            b.setChecked(key == name)
+        prof = self.engine.profile
+        if name is None:
+            base = self.cfg["strata"]
+            if prof is not None:
+                self.engine.update_settings(system_prompt=models.persona_prompt(prof, self.cfg),
+                                            temperature=prof.temperature,
+                                            max_tokens=prof.max_tokens)
+            else:
+                self.engine.update_settings(system_prompt=base["system_prompt"],
+                                            temperature=base["temperature"],
+                                            max_tokens=base["max_tokens"])
+            if prof is None or prof.reasoning:
+                self.engine.reasoning_effort = base.get("reasoning_effort") or None
+                self._show_effort()
+            if say:
+                self._note("Task cleared: the model's own personality and settings again.",
+                           theme.DIM)
+            return
+        t = models.TASKS[name]
+        self.engine.update_settings(**models.task_settings(name, self.cfg))
+        thinks = prof is None or prof.reasoning
+        if thinks:
+            self.engine.reasoning_effort = t["effort"]
+            self._show_effort()
+        if say:
+            self._note(f"Task: {t['label']}. {t['tip']} (temperature {t['temperature']:g}"
+                       + (f", thinking {t['effort']}" if thinks else "") + "). The "
+                       "conversation is kept; /system shows the instructions.", theme.DIM)
+
+    def show_tools_menu(self) -> None:
+        menu = tools_menu(self)
+        menu.exec(self.tools_btn.mapToGlobal(self.tools_btn.rect().bottomLeft()))
+
+    def set_tools_enabled(self, on: bool) -> None:
+        self.engine.tools_enabled = bool(on)
+        self._show_tools()
+
+    def _show_tools(self) -> None:
+        box = self.engine.toolbox
+        state = box.summary() if self.engine.tools_enabled else "OFF"
+        self.tools_btn.setText(f"⚒ TOOLS: {state}")
+
     def _on_turn_done(self, stats: dict) -> None:
         self._section = None
         self._answer_open = False
@@ -1526,3 +1617,98 @@ class MainWindow(QMainWindow):
         threading.Thread(target=cleanup, daemon=True).start()
         # a stuck cleanup must never leave an invisible Phosphor running
         QTimer.singleShot(45000, lambda: os._exit(0))
+
+
+def picture_cells(img, width: int = 64) -> list:
+    """A picture as rows of (top, bottom) colours, two pixels per character cell, for the
+    CH2 preview (drawn with ▀). Characters are about twice as tall as wide, so this keeps
+    the picture's shape."""
+    from PySide6.QtCore import Qt as _Qt
+    w = max(8, min(width, img.width()))
+    h = max(2, round(w * img.height() / max(1, img.width())))
+    h += h % 2
+    small = img.convertToFormat(img.Format.Format_RGB32).scaled(
+        w, h, _Qt.IgnoreAspectRatio, _Qt.SmoothTransformation)
+    rows = []
+    for y in range(0, h, 2):
+        row = []
+        for x in range(w):
+            top, bottom = small.pixelColor(x, y), small.pixelColor(x, min(h - 1, y + 1))
+            row.append(((top.red(), top.green(), top.blue()),
+                        (bottom.red(), bottom.green(), bottom.blue())))
+        rows.append(row)
+    return rows
+
+
+def tools_menu(win) -> "QMenu":
+    """The TOOLS menu: the master switch, AUTO/ON/OFF for each tool, image servers."""
+    from PySide6.QtGui import QActionGroup, QDesktopServices
+    from PySide6.QtCore import QUrl
+    from PySide6.QtWidgets import QMenu
+
+    from .. import images
+    box = win.engine.toolbox
+    menu = QMenu(win)
+    menu.setObjectName("toolsMenu")
+    master = menu.addAction("Use tools with this model")
+    master.setCheckable(True)
+    master.setChecked(bool(win.engine.tools_enabled))
+    master.setToolTip("Off: the model answers from what it knows, nothing leaves this machine.")
+    master.toggled.connect(win.set_tools_enabled)
+    menu.addSeparator()
+    for name, tool in box.all.items():
+        mode = box.modes.get(name, "auto")
+        ok, why = box.ready(name)
+        offered = name in box.tools
+        state = "offered" if offered and win.engine.tools_enabled else "not offered"
+        title = f"{tool.label or name}: {mode.upper()}"
+        if why:
+            title += f"  ({why})"
+        sub = menu.addMenu(title)
+        sub.setObjectName(f"tool:{name}")
+        sub.setToolTipsVisible(True)
+        group = QActionGroup(sub)
+        explain = {"auto": ("offered when it can work: " + ("an image server answers"
+                                                            if name == "generate_image" else
+                                                            "this computer is online")),
+                   "on": "always offered", "off": "never offered"}
+        for m in ("auto", "on", "off"):
+            act = sub.addAction(f"{m.upper()} — {explain[m]}")
+            act.setCheckable(True)
+            act.setChecked(m == mode)
+            act.setData(m)
+            group.addAction(act)
+            act.triggered.connect(lambda _=False, n=name, m=m: win.commands.set_tool(n, m))
+        sub.menuAction().setToolTip(f"{tool.label}: {state} right now")
+    menu.addSeparator()
+    reset = menu.addAction("Everything on AUTO")
+    reset.triggered.connect(lambda: win.commands.cmd_tools("auto"))
+    again = menu.addAction("Look for an image server again")
+    again.triggered.connect(lambda: win.commands.cmd_tools("find"))
+    folder = images.folder(win.cfg)
+    pics = menu.addAction("Open the pictures folder")
+    pics.setEnabled(folder.is_dir())
+    pics.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+    return menu
+
+
+def _task_path() -> Path:
+    return DATA_DIR / "task.json"
+
+
+def saved_task() -> str | None:
+    import json
+    try:
+        name = json.loads(_task_path().read_text()).get("task")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return name if name in models.TASKS else None
+
+
+def save_task(name: str | None) -> None:
+    import json
+    try:
+        _task_path().parent.mkdir(parents=True, exist_ok=True)
+        _task_path().write_text(json.dumps({"task": name}))
+    except OSError:
+        pass
