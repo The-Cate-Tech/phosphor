@@ -20,7 +20,7 @@ import termios
 import time
 
 import pyte
-from PySide6.QtCore import QObject, QPointF, QRectF, QSocketNotifier, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSocketNotifier, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush, QClipboard, QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QKeySequence,
     QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion,
@@ -318,13 +318,8 @@ class CRTTerminal(QWidget):
         self.font_.setPointSize(int(ui_cfg.get("font_size", 12)))
         self.bold_font = QFont(self.font_)
         self.bold_font.setBold(True)
-        fm = QFontMetricsF(self.font_)
-        self.cw = fm.horizontalAdvance("M")
-        self.ch = fm.height()
-        self.ascent = fm.ascent()
-        # where an underscore goes: some fonts draw it below the cell, where the row's
-        # clipping would hide it, so it is drawn as a line inside the cell instead
-        self.underline_y = min(self.ascent + max(1.0, fm.underlinePos()), self.ch - 1.5)
+        self._grid_fonts: dict = {}
+        self._measure()
 
         self.cols, self.rows = 80, 24
         self.proc = PtyProcess(self)
@@ -570,6 +565,57 @@ class CRTTerminal(QWidget):
     def _prompt_rect(self) -> QRectF:
         return self._row_rect(self.rows - 1)
 
+    # ---------------------------------------------------------------- the letter grid
+    def _measure(self) -> bool:
+        """Cell size from the font as this widget's screen draws it. Returns whether it
+        changed. Measured against the widget itself (its screen, its DPI), not a default
+        screen, so the grid matches what is drawn."""
+        fm = QFontMetricsF(self.font_, self)
+        cw, ch, asc = fm.horizontalAdvance("M"), fm.height(), fm.ascent()
+        changed = (cw, ch, asc) != (getattr(self, "cw", None), getattr(self, "ch", None),
+                                    getattr(self, "ascent", None))
+        self.cw, self.ch, self.ascent = cw, ch, asc
+        # where an underscore goes: some fonts draw it below the cell, where the row's
+        # clipping would hide it, so it is drawn as a line inside the cell instead
+        self.underline_y = min(self.ascent + max(1.0, fm.underlinePos()), self.ch - 1.5)
+        self._grid_fonts = {}
+        return changed
+
+    def _grid_font(self, bold: bool, device) -> QFont:
+        """The font to draw with on `device`, nudged so every letter advances exactly one
+        cell. A font can render a fraction of a pixel wider or narrower than it measured
+        (hinting, fractional scaling, a font swapped in by the desktop after start); over a
+        line that adds up to letters running into each other. This keeps them on the grid."""
+        key = (bold, round(device.devicePixelRatioF(), 3), device.logicalDpiX())
+        f = self._grid_fonts.get(key)
+        if f is None:
+            f = QFont(self.bold_font if bold else self.font_)
+            adv = QFontMetricsF(f, device).horizontalAdvance("M")
+            if adv > 0 and abs(adv - self.cw) > 0.001:
+                f.setLetterSpacing(QFont.AbsoluteSpacing, self.cw - adv)
+            self._grid_fonts[key] = f
+        return f
+
+    def remeasure(self) -> None:
+        """The font, the screen or its scaling changed: new grid, everything redrawn."""
+        if self._measure():
+            self.resizeEvent(None)
+        self._grid_fonts = {}
+        self._static_key = None
+        self._frame = None
+        self._full = True
+        self.update()
+
+    def event(self, ev) -> bool:
+        kinds = {QEvent.FontChange, QEvent.ApplicationFontChange, QEvent.StyleChange,
+                 QEvent.ScreenChangeInternal}
+        dpr_change = getattr(QEvent, "DevicePixelRatioChange", None)
+        if dpr_change is not None:
+            kinds.add(dpr_change)
+        if ev.type() in kinds:
+            QTimer.singleShot(0, self.remeasure)
+        return super().event(ev)
+
     def resizeEvent(self, event) -> None:
         r = self._inner_rect()
         cols = max(20, int(r.width() // self.cw))
@@ -590,7 +636,8 @@ class CRTTerminal(QWidget):
             self._relayout_timer.start()
         self._frame = None
         self._full = True
-        super().resizeEvent(event)
+        if event is not None:
+            super().resizeEvent(event)
 
     def _relayout_chat(self) -> None:
         chunks = self.tape.relayout(self.cols)
@@ -1073,6 +1120,9 @@ class CRTTerminal(QWidget):
                 or (self._frame.width(), self._frame.height()) != want):
             self._frame = QImage(want[0], want[1], QImage.Format_ARGB32_Premultiplied)
             self._frame.setDevicePixelRatio(dpr)
+            # the same DPI as the widget, so a 12 pt letter is the same size in both
+            self._frame.setDotsPerMeterX(round(self.logicalDpiX() / 0.0254))
+            self._frame.setDotsPerMeterY(round(self.logicalDpiY() / 0.0254))
             self._frame.fill(Qt.transparent)
             p = QPainter(self._frame)
             p.setRenderHint(QPainter.TextAntialiasing)
@@ -1166,7 +1216,7 @@ class CRTTerminal(QWidget):
                 shade.setAlphaF(_SHADES[char])
                 p.fillRect(QRectF(left, top, cw, ch), shade)
             elif run.strip():
-                p.setFont(self.bold_font if cell.bold else self.font_)
+                p.setFont(self._grid_font(cell.bold, p.device()))
                 p.setPen(fg)
                 if run.isascii():
                     p.drawText(QPointF(left, top + asc), run)
@@ -1207,7 +1257,7 @@ class CRTTerminal(QWidget):
             w = len(text) * self.cw
             rect = QRectF(inner.right() - w, inner.top(), w, self.ch)
         p.fillRect(rect, QColor(0, 0, 0, 200))
-        p.setFont(self.font_)
+        p.setFont(self._grid_font(False, p.device()))
         p.setPen(self._qcolor("brightbrown", theme.DEFAULT_FG))
         p.drawText(QPointF(rect.left(), rect.top() + self.ascent), text)
 
@@ -1238,10 +1288,10 @@ class CRTTerminal(QWidget):
         status = self.chat_status.upper()
         room = self.cols - 3 - (len(status) + 2 if status else 0)
         shown = self.chat_buffer[-room:] if room > 0 else ""
-        p.setFont(self.bold_font)
+        p.setFont(self._grid_font(True, p.device()))
         p.setPen(self._qcolor("brightbrown", theme.DEFAULT_FG))
         p.drawText(QPointF(0, y + asc), ">")
-        p.setFont(self.font_)
+        p.setFont(self._grid_font(False, p.device()))
         command = shown.startswith("/")
         p.setPen(self._qcolor((theme.LOG_WEB if command else theme.LOG_YOU).lstrip("#")[-6:],
                               theme.DEFAULT_FG))

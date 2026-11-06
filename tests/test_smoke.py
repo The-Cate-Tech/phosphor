@@ -77,3 +77,24 @@ def test_switching_looks_while_a_model_loads_then_cancelling(app, win, errors, m
     assert pump(app, lambda: "Load cancelled" in win.log.toPlainText(), 20)
     assert not errors
     win.set_look("crt", say=False)
+
+
+def test_letters_stay_on_the_grid_when_the_font_renders_wider_or_narrower(app, win):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QFont, QFontMetricsF
+    t = win.term
+    t._measure()
+    f = t._grid_font(False, t)
+    assert f.letterSpacing() == 0  # measured on the same device: no nudge needed
+    t.cw += 1.5  # as if the font had changed under it since it was measured
+    t._grid_fonts = {}
+    f = t._grid_font(False, t)
+    assert f.letterSpacingType() == QFont.AbsoluteSpacing and abs(f.letterSpacing() - 1.5) < 0.05
+    assert abs(QFontMetricsF(f, t).horizontalAdvance("MMMM") - 4 * t.cw) < 0.5
+    # a real font change re-measures the grid and lays the screen out again
+    cols = t.cols
+    t.font_.setPointSize(t.font_.pointSize() + 4)
+    t.bold_font.setPointSize(t.font_.pointSize())
+    app.sendEvent(t, QEvent(QEvent.FontChange))
+    assert pump(app, lambda: t.cols < cols, 3)
+    assert abs(t.cw - QFontMetricsF(t.font_, t).horizontalAdvance("M")) < 0.001

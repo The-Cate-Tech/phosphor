@@ -545,6 +545,19 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Saved the stats image to {path} (and copied it).",
                                          8000)
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not getattr(self, "_settled", False):
+            # once the desktop has placed the window (its real screen, scaling and fonts,
+            # which some desktops only hand over after the first show), measure and draw
+            # the look again: what switching looks used to fix by hand
+            self._settled = True
+            QTimer.singleShot(400, self._settle)
+
+    def _settle(self) -> None:
+        self.term.remeasure()
+        self.set_look(theme.CURRENT, say=False)
+
     # ---------------------------------------------------------------- the look
     def _show_look(self) -> None:
         self.look_btn.setText(f"◑ LOOK: {theme.label()}")
