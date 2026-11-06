@@ -101,6 +101,8 @@ def what_it_is(info) -> str:
     """For a file that isn't a chat model: what it is instead."""
     if info.general_type.lower() == "mmproj" or info.arch == "clip":
         return "a vision projector (it goes with a chat model, not on its own)"
+    if info.general_type.lower() == "adapter":
+        return "a LoRA adapter (it changes a model it is loaded with, not on its own)"
     return f"an image or video model ({info.arch or 'no architecture named'})"
 
 

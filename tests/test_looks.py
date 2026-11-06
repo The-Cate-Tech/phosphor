@@ -139,3 +139,16 @@ def test_a_glass_window_is_see_through_and_the_others_are_not(app, tmp_path, mon
     assert see and panel < 255 and screen < 255
     see, panel, screen = alpha_of("modern")
     assert not see and panel == 255 and screen == 255
+
+
+def test_glass_before_the_restart_is_drawn_solid_not_black(app, win):
+    assert not win._see_through
+    win.set_look("glass", say=False)
+    assert "rgba(" not in theme.STYLESHEET  # flattened over the solid panel
+    pump(app, lambda: False, 0.2)
+    img = win.term.grab().toImage()
+    for x, y in ((6, img.height() // 2), (img.width() // 2, img.height() // 2)):
+        c = img.pixelColor(x, y)
+        assert c.alpha() == 255 and (c.red() + c.green() + c.blue()) > 20, (x, y, c.name())
+    win.set_look("crt", say=False)
+    assert theme.FLATTEN is True and "#33ff8a" in theme.STYLESHEET

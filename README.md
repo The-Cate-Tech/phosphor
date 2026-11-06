@@ -176,7 +176,7 @@ A model is one `.gguf` file. Phosphor runs every `.gguf` in `~/Phosphor/models` 
 
 1. **⇩ GET STARTER** (or `/get`): a small free model picked for this machine, downloaded from the publisher's Hugging Face page.
 2. **⇄ IMPORT** (or `/import`): the models you already have in LM Studio or Alpaca (below).
-3. **▤ OPEN FOLDER**: drop any `.gguf` you downloaded in, then **⟳ RESCAN**. On Hugging Face, search for a model's name plus "GGUF"; pick a file a little smaller than your graphics memory. `~/Phosphor/models/README.txt` says the same, for whoever opens the folder first.
+3. **▤ OPEN FOLDER**: drop any `.gguf` you downloaded in (or onto Phosphor's window). It shows up by itself once it has finished copying. On Hugging Face, search for a model's name plus "GGUF"; pick a file a little smaller than your graphics memory. `~/Phosphor/models/README.txt` says the same, for whoever opens the folder first.
 
 **The MODEL window** opens on the **PHOSPHOR** tab: your folder's models, run by Phosphor itself. **LM STUDIO** and **STRATA** tabs appear only when you have them; **ALL** shows everything. `/engines phosphor` (or `[models] sources` in config.toml) hides the others entirely. Phosphor remembers the last model; a folder model loads by itself when Phosphor opens (`[llamacpp] autostart`), while LM Studio and Strata wait for you, since they are other programs. A fresh install with no model shows the guide on the boot screen and in `/start`.
 

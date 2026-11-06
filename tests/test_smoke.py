@@ -1,0 +1,79 @@
+"""Every slash command, with no arguments and with a few odd ones, runs without a Python
+error, before and after a model is loaded. Catches the crash nobody thought to test."""
+
+import sys
+
+import pytest
+
+from phosphor.ui.commands import COMMANDS
+
+from test_pages import HW, app, page, printed, pump, win  # noqa: F401  (fixtures)
+
+ODD = {
+    "/model": ["999", "zzz-no-such-model", "-1"], "/temp": ["abc", "9"], "/think": ["max"],
+    "/context": ["0", "-5", "lots"], "/moe": ["x", "-2"], "/gpu": ["99", "cpu"],
+    "/copy": ["nothing"], "/raw": ["x", "999"], "/tokens": ["999"], "/explain": ["zzz"],
+    "/persona": ["zzz"], "/folder": ["remove /nope"], "/testlog": ["maybe"],
+    "/engines": ["nonsense"], "/llama": ["use", "use x y", "check maybe"],
+    "/theme": ["", "m"], "/compare": ["1", "1 1", "a b"], "/card": ["/proc/nope/x"],
+    "/decode": ["1"], "/read": ["/nonexistent/file.txt"], "/web": ["maybe"],
+}
+SKIP = {"/get", "/forget", "/clear", "/import", "/save", "/system", "/bench", "/compare",
+        "/start"}  # downloads, long runs, or wiping state: covered by their own tests
+
+
+@pytest.fixture
+def errors(monkeypatch):
+    seen = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: seen.append(a))
+    return seen
+
+
+def run_all(app, win, errors):
+    import re
+    for cmd in COMMANDS:
+        if cmd in SKIP:
+            continue
+        for arg in [""] + ODD.get(cmd, []):
+            before = printed(win)
+            win._send_text(f"{cmd} {arg}".strip())
+            pump(app, lambda: False, 0.05)
+            assert not errors, f"{cmd} {arg!r}: {errors[0][1]!r}"
+            new = printed(win)[len(before):] if printed(win).startswith(before) else printed(win)
+            # the command handler catches crashes and prints "<cmd> failed: SomeError: ..."
+            crash = re.search(r"/\w+ failed: \w+(Error|Exception)\b.*", new)
+            assert not crash, f"{cmd} {arg!r}: {crash.group(0)}"
+
+
+def test_every_command_on_strata(app, win, errors):
+    run_all(app, win, errors)
+
+
+def test_every_command_on_a_folder_model(app, win, errors):
+    if not win.models_scanned():
+        win.scan_models()
+        assert pump(app, lambda: win.models_scanned(), 10)
+    prof = next(p for p in win.known_profiles() if p.is_folder)
+    win.switch_model(prof)
+    assert pump(app, lambda: win.engine.profile is prof and win.server_online(), 20)
+    run_all(app, win, errors)
+
+
+def test_switching_looks_while_a_model_loads_then_cancelling(app, win, errors, monkeypatch):
+    from phosphor.ui import theme
+    monkeypatch.setenv("FAKE_LLAMA_SLOW", "30")
+    if not win.models_scanned():
+        win.scan_models()
+        assert pump(app, lambda: win.models_scanned(), 10)
+    prof = next(p for p in win.known_profiles() if p.is_folder)
+    prof.want_context = 384  # a new command line, so it really (slowly) starts
+    win.switch_model(prof)
+    assert pump(app, lambda: win.model_btn.text() == "✕ CANCEL LOAD", 5)
+    for name in theme.ORDER * 2:
+        win.set_look(name, say=False)
+        pump(app, lambda: False, 0.05)
+    assert win.model_btn.text() == "✕ CANCEL LOAD"  # a new look doesn't lose the load
+    win.cancel_all()
+    assert pump(app, lambda: "Load cancelled" in win.log.toPlainText(), 20)
+    assert not errors
+    win.set_look("crt", say=False)
