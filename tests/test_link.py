@@ -248,3 +248,24 @@ def test_link_in_the_window(app, win, monkeypatch, tmp_path):
         win._send_text("/link off")
     assert win.link_server is None and win.link_label.text() == ""
     assert link.load_state()["enabled"] is False
+
+
+def test_a_remote_model_restored_after_a_restart_gets_its_token_back(server, tmp_path,
+                                                                     monkeypatch):
+    ls, host = server
+    monkeypatch.setattr(remote, "_path", lambda: tmp_path / "remotes.json")
+    remote.add(link.pairing_uri("127.0.0.1", ls.port, ls.token, "Workstation"))
+    p = remote.profiles()[0]
+    saved = models.Profile(**{**p.to_dict(), "api_key": ""})  # what models.json keeps
+    assert models.prepare(saved, lambda m: None) == "Tiny-A" and saved.api_key == ls.token
+
+
+def test_a_bad_content_length_is_refused(server):
+    ls, _ = server
+    import http.client
+    c = http.client.HTTPConnection("127.0.0.1", ls.port, timeout=5)
+    c.putrequest("POST", "/v1/audio/speech")
+    c.putheader("Authorization", "Bearer " + "t" * 43)
+    c.putheader("Content-Length", "-5")
+    c.endheaders()
+    assert c.getresponse().status == 400
