@@ -329,19 +329,19 @@ def _buttons() -> str:
 QPushButton {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {css(BTN_TOP)}, stop:1 {css(BTN_BOT)});
     color: {css(LABEL)}; border: 1px solid {css(BTN_EDGE)}; border-bottom: 3px solid {css(BTN_EDGE)};
-    border-radius: 4px; padding: 7px 10px; font-weight: bold; letter-spacing: 1px;
+    border-radius: 4px; padding: 5px 8px; font-weight: bold; letter-spacing: 1px;
 }}
 QPushButton:hover {{ color: {css(HOVER_FG)}; }}
 QPushButton:pressed, QPushButton:checked {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {css(BTN_DOWN_TOP)}, stop:1 {css(BTN_DOWN_BOT)});
-    border-bottom: 1px solid {css(BTN_EDGE)}; padding-top: 9px; color: {css(ACCENT)};
+    border-bottom: 1px solid {css(BTN_EDGE)}; padding-top: 7px; color: {css(ACCENT)};
 }}"""
     if BUTTONS == "neon":
         return f"""
 QPushButton {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {css(BTN_TOP)}, stop:1 {css(BTN_BOT)});
     color: {css(LABEL)}; border: 1px solid {css(PANEL_EDGE)}; border-bottom: 2px solid {css(BTN_EDGE)};
-    border-radius: 6px; padding: 7px 10px; font-weight: bold; letter-spacing: 1px;
+    border-radius: 6px; padding: 5px 8px; font-weight: bold; letter-spacing: 1px;
 }}
 QPushButton:hover {{ color: {css(HOVER_FG)}; border-color: {css(BTN_EDGE)}; }}
 QPushButton:pressed, QPushButton:checked {{
@@ -350,7 +350,7 @@ QPushButton:pressed, QPushButton:checked {{
     return f"""
 QPushButton {{
     background: {css(BTN_TOP)}; color: {css(LABEL)}; border: 1px solid {css(BTN_EDGE)};
-    border-radius: 8px; padding: 8px 12px; font-weight: 600;
+    border-radius: 8px; padding: 6px 10px; font-weight: 600;
 }}
 QPushButton:hover {{ color: {css(HOVER_FG)}; border-color: {css(ACCENT)}; }}
 QPushButton:pressed, QPushButton:checked {{
@@ -372,6 +372,8 @@ QLabel#plate {{
 }}
 QLabel#status {{ color: {css(DIM)}; font-size: 11px; }}{_buttons()}
 QPushButton#danger:checked, QPushButton#danger:pressed {{ color: {css(RED)}; }}
+QPushButton#taskButton {{ padding-left: 2px; padding-right: 2px; }}
+QScrollArea#panelScroll, QWidget#panel {{ background: transparent; border: none; }}
 QPushButton:disabled {{ color: {css(DISABLED)}; }}
 QCheckBox {{ color: {css(LABEL)}; spacing: 8px; font-size: 11px; }}
 QCheckBox::indicator {{
