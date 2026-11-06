@@ -17,6 +17,13 @@ def _strata_installed(monkeypatch, request):
     monkeypatch.setattr(picker, "strata_installed", lambda: want)
 
 
+@pytest.fixture(autouse=True)
+def _private_load_failures(monkeypatch, tmp_path):
+    """Load failures a test records stay in that test."""
+    from phosphor import loadfail
+    monkeypatch.setattr(loadfail, "PATH", tmp_path / "load-failures.json")
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "no_strata: run as if Strata were not installed")
     config.addinivalue_line("markers", "fresh: a first start, with nothing picked before")

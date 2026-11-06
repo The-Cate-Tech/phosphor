@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import __version__, brand, compare, doctor, firstrun, getmodel, hardware, importer, learn, \
-    llamacpp, models, testlog
+    llamacpp, loadfail, models, testlog
 from .. import bench as benchmark
 from ..config import DATA_DIR
 from ..reader import ReadError, read_document
@@ -416,10 +416,13 @@ class Commands:
             star = "★" if p.source == "lmstudio" and p.uncensored_looking else " "
             name = p.name if len(p.name) <= name_w else p.name[: name_w - 1] + "…"
             size = f"{p.size_gb:5.1f} GB" if p.size_gb else "        "
-            fit = self._fit_badge(p)
+            failed = models.load_failure(p, self.win.cfg)
+            fit = f"✗ {loadfail.label(failed)}" if failed else self._fit_badge(p)
             lines.append(f"{i:>3} {mark}{star}{name:<{name_w}} {size}  {fit}")
         self.out("## YOUR MODELS   * in use   ★ uncensored-looking name\n" + "\n".join(lines)
-                 + "\nSwitch with /model 2 or /model dolph. /fit explains the badges.")
+                 + "\nSwitch with /model 2 or /model dolph. /fit explains the badges."
+                 + ("\n✗ means it failed to load on the llama.cpp build you have; a newer "
+                    "build gets it a fresh try." if "✗ " in "\n".join(lines) else ""))
 
     def _fit_badge(self, p) -> str:
         if p.source == "builtin":

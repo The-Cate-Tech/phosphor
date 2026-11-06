@@ -20,13 +20,14 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
     QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QSplitter,
     QStackedWidget, QTabBar, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from .. import getmodel, learn, llamacpp, models
+from .. import getmodel, learn, llamacpp, loadfail, models
 from ..models import Profile
 from . import theme
 
@@ -296,14 +297,20 @@ class ModelPicker(QDialog):
         self.list.blockSignals(True)
         self.list.clear()
         pick = 0
+        exe = llamacpp.server_binary(self.cfg)
         for i, p in enumerate(self._profiles):
+            failed = models.load_failure(p, self.cfg, exe or "")
             size = f"  {p.size_gb:.1f} GB" if p.size_gb else ""
             star = "★ " if p.source in ("lmstudio", "folder") and p.uncensored_looking else "  "
             here = "● " if self._active and p.name == self._active.name else "  "
             tag = f"[{SOURCE_TAG.get(p.source, p.source)}] " if tab in ("all", "other") \
                 or p.source == "saved" else ""
-            item = QListWidgetItem(f"{here}{star}{tag}{p.name}{size}")
-            if p.note:
+            mark = f"   ✗ {loadfail.label(failed)}" if failed else ""
+            item = QListWidgetItem(f"{here}{star}{tag}{p.name}{size}{mark}")
+            if failed:
+                item.setForeground(QColor(theme.DIM))
+                item.setToolTip(f"Last try ({failed.get('when', '')}): {failed.get('why', '')}")
+            elif p.note:
                 item.setToolTip(p.note)
             self.list.addItem(item)
             if self._active and p.name == self._active.name:
@@ -417,8 +424,21 @@ class ModelPicker(QDialog):
         persona = p.resolved_persona()
         rows += row("persona", persona + (" (no hidden instructions, as in LM Studio)"
                                           if persona == "plain" else ""))
+        failed_html = ""
         if p.is_folder:
             exe = llamacpp.server_binary(self.cfg)
+            failed = models.load_failure(p, self.cfg, exe or "")
+            if failed:
+                what = ("crashed llama-server" if failed.get("crashed")
+                        else "did not load")
+                failed_html = (
+                    f"<p style='color:{theme.RED}'>✗ Last time ({html.escape(failed.get('when', ''))}) "
+                    f"this {what} on llama.cpp {html.escape(failed.get('build', '?'))}.</p>"
+                    f"<p style='color:{theme.DIM}'>{html.escape(failed.get('why', '')[:220])}</p>"
+                    f"<p style='color:{theme.DIM}'>This build probably can't run this file "
+                    "(a newer architecture, or one made for another engine such as Strata). "
+                    "A newer llama.cpp gets it a fresh try; so does replacing the file. "
+                    "You can still double-click to try again.</p>")
             rows += row("engine", f"Phosphor's llama-server ({llamacpp.backend_of(exe)} build)"
                         if exe else "llama-server is not installed: run install.sh again",
                         theme.LABEL if exe else theme.RED)
@@ -447,7 +467,7 @@ class ModelPicker(QDialog):
                     "removed (/explain abliterated). It will follow instructions more "
                     "literally; it is not more accurate.</p>")
         return (f"<p style='color:{theme.GREEN}'><b>{html.escape(p.name)}</b></p>"
-                f"<table>{rows}</table>{fit_html}{warn}")
+                f"{failed_html}<table>{rows}</table>{fit_html}{warn}")
 
     def _on_style(self, idx: int) -> None:
         key = self.style_box.itemData(idx)

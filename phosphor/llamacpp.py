@@ -462,6 +462,13 @@ class Server:
         self.exit_code = self.proc.wait()
 
     @property
+    def crashed(self) -> bool:
+        """It was killed by a signal it didn't ask for (a segfault, an abort), not stopped
+        by Phosphor and not exited with an error of its own."""
+        code = self.proc.poll() if self.proc is not None else self.exit_code
+        return code is not None and code < 0 and -code not in (signal.SIGTERM, signal.SIGKILL)
+
+    @property
     def running(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
@@ -557,7 +564,8 @@ def start(cmd: list[str], port: int, say=None, timeout: float = 900.0,
           on_line=None, cancel=None) -> Server | None:
     """Stop any server Phosphor runs, start this one, wait until it answers.
     Returns the Server, or None (with the reason said) when it could not start."""
-    global current
+    global current, last_failed
+    last_failed = None  # only ever this attempt's server, never an older one
     stop_current()
     srv = Server(cmd, port)
     srv.on_line = on_line
@@ -572,7 +580,6 @@ def start(cmd: list[str], port: int, say=None, timeout: float = 900.0,
     if not srv.wait_ready(timeout, say=say, cancel=cancel):
         cancelled = cancel is not None and cancel.is_set()
         why = srv.last_error()
-        global last_failed
         last_failed = srv  # so /copy log still works after the server is gone
         srv.stop()
         with _current_lock:

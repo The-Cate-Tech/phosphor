@@ -1005,8 +1005,15 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
         + "... (the first load reads the whole file; that can take a minute)")
     srv = llamacpp.start(cmd, port, say=say, timeout=load_timeout, on_line=on_line,
                          cancel=cancel)
+    from . import loadfail
     if srv is None:
+        failed = llamacpp.last_failed
+        if not (cancel is not None and cancel.is_set()) and failed is not None:
+            # remember it, so the picker can say so before you try again
+            loadfail.record(profile.path, llamacpp.build_of(exe), failed.last_error(),
+                            crashed=failed.crashed)
         return None
+    loadfail.clear(profile.path)
     rep = srv.report
     profile.context = rep.n_ctx
     if not profile.context:
@@ -1024,6 +1031,15 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
         + (": " + ", ".join(where) if where else "")
         + (f"; context {profile.context:,} tokens" if profile.context else "") + ".")
     return alias
+
+
+def load_failure(profile: Profile, cfg: dict | None = None, exe: str | None = None) -> dict | None:
+    """Did this folder model fail to load on the llama.cpp build installed now?"""
+    if not profile.is_folder or not profile.path:
+        return None
+    from . import llamacpp, loadfail
+    exe = exe if exe is not None else llamacpp.server_binary(cfg or {})
+    return loadfail.get(profile.path, llamacpp.build_of(exe) if exe else "") if exe else None
 
 
 def all_profiles(cfg: dict, discovered: list[Profile] | None = None,
