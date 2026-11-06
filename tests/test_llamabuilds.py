@@ -1,0 +1,133 @@
+"""/llama: which llama.cpp build Phosphor runs, updating to the newest, going back.
+get-llama.sh itself downloads from GitHub; here a stand-in does what it does on disk."""
+
+import os
+import textwrap
+
+import gguf
+import numpy as np
+
+from phosphor import compat, llamabuilds, llamacpp
+
+from test_pages import HW, app, page, printed, pump, win  # noqa: F401  (fixtures)
+
+FAKE_SCRIPT = textwrap.dedent('''\
+    #!/usr/bin/env bash
+    set -e
+    ROOT="$PHOSPHOR_DATA/llama.cpp"
+    case "$PHOSPHOR_LLAMA_TAG" in
+        latest) TAG=b12500; echo "  the newest llama.cpp release is $TAG" ;;
+        pinned) TAG=b12017 ;;
+        *) TAG="$PHOSPHOR_LLAMA_TAG" ;;
+    esac
+    [ "$1" = cuda ] || { echo "asked for '$1', wanted cuda"; exit 9; }
+    dest="$ROOT/$TAG-cuda-13.4"
+    if [ ! -d "$dest" ]; then
+        [ "$TAG" = b99999 ] && { echo "  download failed"; exit 1; }
+        mkdir -p "$dest"
+        cp "$ROOT/b12017-cuda-13.4/llama-server" "$dest/"
+        printf 'x\\0llama\\0qwen2\\0gemma\\0qwen4next\\0' > "$dest/libllama.so"
+        printf '####          20.0%%\\r########      55.0%%\\r############## 100.0%%\\n'
+    else
+        echo "  llama.cpp $TAG (cuda-13.4) is already here"
+    fi
+    ln -sfn "$dest" "$ROOT/current"
+    echo "  installed: $dest/llama-server"
+''')
+
+
+def setup_builds(tmp_path, monkeypatch, server_exe):
+    data = tmp_path / "data"
+    first = data / "llama.cpp" / "b12017-cuda-13.4"
+    first.mkdir(parents=True)
+    (first / "llama-server").write_text(open(server_exe).read())
+    (first / "llama-server").chmod(0o755)
+    (first / "libllama.so").write_bytes(b"x\0llama\0qwen2\0gemma\0qwen3moe\0")
+    os.symlink(first, data / "llama.cpp" / "current")
+    (data / "get-llama.sh").write_text(FAKE_SCRIPT.replace("set -e\n", 'set -e\nPINNED="b12017"\n'))
+    monkeypatch.setattr(llamabuilds, "DATA_DIR", data)
+    monkeypatch.setattr(llamacpp, "DATA_DIR", data)
+    return data
+
+
+def test_the_build_list_pinned_and_backend(tmp_path, monkeypatch):
+    exe = tmp_path / "srv"
+    exe.write_text("#!/bin/sh\n")
+    data = setup_builds(tmp_path, monkeypatch, exe)
+    builds = llamabuilds.installed()
+    assert [b.label for b in builds] == ["b12017 (cuda-13.4)"] and builds[0].current
+    assert llamabuilds.pinned() == "b12017"
+    assert llamabuilds.backend_arg(builds[0]) == "cuda"
+    lines = []
+    rc = llamabuilds.run("latest", "cuda", lines.append)
+    assert rc == 0 and "the newest llama.cpp release is b12500" in lines
+    assert any(ln.startswith("downloading... ") for ln in lines)
+    assert sum("downloading" in ln for ln in lines) <= 3  # the progress bar is thinned out
+    assert [b.label for b in llamabuilds.installed() if b.current] == ["b12500 (cuda-13.4)"]
+    assert llamabuilds.run("b99999", "cuda", lines.append) == 1  # a failed download
+    assert [b.tag for b in llamabuilds.installed() if b.current] == ["b12500"]
+    assert (data / "llama.cpp").is_dir()
+
+
+def test_llama_update_lifts_the_newer_architecture_mark_and_use_goes_back(app, win, tmp_path,
+                                                                         monkeypatch):
+    setup_builds(tmp_path, monkeypatch, win.cfg["llamacpp"]["command"])
+    win.cfg["llamacpp"]["command"] = "auto"
+    w = gguf.GGUFWriter(str(win.folder / "Qwen4-Next-Q4_K_M.gguf"), "qwen4next")
+    w.add_block_count(1)
+    w.add_tokenizer_model("gpt2")
+    w.add_tensor("blk.0.attn_q.weight", np.zeros((8, 8), dtype=np.float16))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    win.scan_models()
+    assert pump(app, lambda: any(p.arch == "qwen4next" for p in win.known_profiles()), 15)
+    newer = next(p for p in win.known_profiles() if p.arch == "qwen4next")
+    assert compat.check_profile(newer, llamacpp.server_binary(win.cfg)).kind == "newer"
+    win._send_text("/llama")
+    text = printed(win)
+    assert "## LLAMA.CPP" in text and "in use     b12017 (cuda-13.4)" in text
+    assert "pinned     b12017" in text and "1 needs a newer llama.cpp" in text
+    win._send_text("/llama update")
+    assert pump(app, lambda: "llama.cpp is now b12500 (cuda-13.4)" in printed(win), 20)
+    assert compat.check_profile(newer, llamacpp.server_binary(win.cfg)) is None
+    win._send_text("/llama update")  # already the newest
+    assert pump(app, lambda: "You already have it: llama.cpp b12500" in printed(win), 20)
+    win._send_text("/llama use b12017")
+    assert pump(app, lambda: "llama.cpp is now b12017 (cuda-13.4)" in printed(win), 20)
+    win._send_text("/llama use nonsense!")
+    assert "isn't a llama.cpp release name" in printed(win)
+
+
+def test_the_real_script_picks_the_release_latest_pinned_or_remembered(tmp_path):
+    """get-llama.sh itself, with PHOSPHOR_LLAMA_DRYRUN (prints the archive it would fetch)
+    and a stand-in curl that answers where releases/latest redirects."""
+    import subprocess
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "scripts" / "get-llama.sh"
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "curl").write_text("#!/bin/sh\n"
+                               "echo https://github.com/ggml-org/llama.cpp/releases/tag/b12611\n")
+    (bin_ / "curl").chmod(0o755)
+    data = tmp_path / "data"
+
+    def run(tag=None):
+        env = dict(os.environ, PHOSPHOR_DATA=str(data), PHOSPHOR_LLAMA_DRYRUN="1",
+                   PATH=f"{bin_}:{os.environ['PATH']}")
+        env.pop("PHOSPHOR_LLAMA_TAG", None)
+        if tag:
+            env["PHOSPHOR_LLAMA_TAG"] = tag
+        out = subprocess.run(["bash", str(script), "cpu"], env=env, capture_output=True,
+                             text=True, timeout=30)
+        return out.stdout.strip().splitlines()[-1]
+
+    pin = llamabuilds.pinned(data_dir=Path("/nonexistent"))  # from the checkout's script
+    assert run().endswith(f"llama-{pin}-bin-ubuntu-x64.tar.gz")
+    assert run("latest").endswith("llama-b12611-bin-ubuntu-x64.tar.gz")
+    assert run("b12345").endswith("llama-b12345-bin-ubuntu-x64.tar.gz")
+    (data / "llama.cpp").mkdir(parents=True)
+    (data / "llama.cpp" / "chosen-tag").write_text("b12400\n")
+    assert run().endswith("llama-b12400-bin-ubuntu-x64.tar.gz")  # the choice is remembered
+    assert run("pinned").endswith(f"llama-{pin}-bin-ubuntu-x64.tar.gz")

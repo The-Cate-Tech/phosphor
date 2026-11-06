@@ -147,6 +147,8 @@ mkdir -p "$HOME/Phosphor/models"
 "$VENV/bin/python" -c "from phosphor import llamacpp; llamacpp.ensure_default_folder()" \
     || echo "  (could not write the folder's README; Phosphor writes it on first use)"
 echo "models folder: $HOME/Phosphor/models"
+# a copy Phosphor itself runs for /llama update and /llama use
+mkdir -p "$DATA" && cp "$SRC/scripts/get-llama.sh" "$DATA/get-llama.sh" && chmod +x "$DATA/get-llama.sh"
 if [ "$LLAMA" = none ]; then
     echo "skipped (--llama=none): folder models need llama-server on your PATH"
 elif [ "${PHOSPHOR_SKIP_DOWNLOADS:-0}" = 1 ]; then

@@ -303,3 +303,41 @@ benchmark yet, the button offers to run a quick one and opens the dialog when it
 instead of a dead end. `/card` keeps the no-questions path for the command line and saves
 to the same folder; the old ~/Pictures/Phosphor default is gone. The button sits on its
 own row with LOOK because the checkbox row clipped "LOOK: SYNTHWAVE" at the default width.
+
+
+## 0.9.0: any .gguf, dropped in, and keeping llama.cpp current
+
+**The question: a drop-in folder, or our own backend instead of llama.cpp?** A drop-in
+folder, on llama.cpp. Writing our own inference engine was rejected, and the reasons are
+worth keeping:
+- GGUF *is* llama.cpp's format. Its loaders, tokenizers, chat templates and the GPU kernels
+  (CUDA, Vulkan, ROCm, SYCL, Metal, CPU with AVX2/AVX-512) are the work of hundreds of
+  people over years; new architectures land within days of a model's release. A new
+  engine would start years behind and stay behind.
+- The files that failed on Dennis's laptop would not have run on a new engine either: the
+  `mtp-` Qwen3.8 files segfault llama.cpp b12017, which was the newest release on
+  30 October, and Qwen-Image is an image model, which no chat engine runs.
+- "Becoming the backend" in the cheap sense (linking llama.cpp as a library instead of
+  running llama-server) is still llama.cpp, gives the same answer for every file, and
+  loses the separate process that keeps a crash from taking Phosphor down with it.
+
+What was actually missing: a dropped file only registered on RESCAN or restart; nothing
+said before loading whether a file could run; and there was no way to move to a newer
+llama.cpp when a model needs one. So:
+- **A folder watch** (QFileSystemWatcher on every model folder and sub-folder). Qt says when
+  a folder changes, not when a big copy has finished, so a new file is announced only once
+  its size and modification time hold still for two checks. Files dropped on the window
+  are hard-linked (same drive) or copied through a hidden `.part` file into the folder.
+  On an empty install the first runnable model loads by itself.
+- **A check before loading** (`compat.py`). A file with no text tokenizer is not a chat model
+  (image models, projectors) and is not loaded. An architecture the installed build
+  doesn't know is flagged by looking for its name among the strings in `libllama.so`: if
+  the name isn't there, that build cannot load it. The check can be wrong only in the
+  harmless direction, and says nothing when the library can't be found or doesn't look
+  like llama.cpp's.
+- **`/llama update` and `/llama use`**, through the installer's own `get-llama.sh`: the newest
+  release is found from where GitHub's releases/latest redirects, the same backend is
+  kept, the build in use stays until the new one starts (no CPU fallback on an update),
+  the previous build is kept for an instant way back, and the choice is remembered across
+  reinstalls. Phosphor still ships pinned to the release it was tested with; newer is the
+  user's choice.

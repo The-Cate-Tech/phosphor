@@ -194,6 +194,15 @@ For a folder model the MODEL window has three more settings, also on CH2:
 
 A model that fails to load, or crashes llama-server outright (some files are made for another engine, or use an architecture this llama.cpp doesn't know), is marked **✗ crashed on b12017** (or *failed*) in the MODEL window and in `/model`, with the reason when you select it. The mark lasts only while the same llama.cpp build and the same file are in place: a newer llama.cpp, or a replaced file, gets a fresh try, and a load that works clears it. You can still double-click a marked model to try again.
 
+**Just drop it in.** Copy or drag any `.gguf` into `~/Phosphor/models` (sub-folders are fine), or drop it straight onto Phosphor's window. Phosphor notices it as soon as it has finished copying, with no RESCAN and no restart, and lists it under MODEL. It also says on CH2 whether it can run it. Dropped on the window, a file on the same drive is hard-linked (instant, no extra space), else copied. If no model was loaded yet, the first one that can run loads by itself.
+
+**What can and can't run.** GGUF is llama.cpp's own format, and Phosphor checks each file against the llama.cpp you have before loading it:
+- **Not a chat model:** image and video models packed as GGUF (Flux, Qwen-Image, Wan…) and vision projectors have no text tokenizer, so they're marked and not loaded.
+- **Needs a newer llama.cpp:** the header names an architecture your llama.cpp build has never heard of. Phosphor reads that from the build's own library, and only says so when it's sure.
+- **Crashed or failed on this build:** remembered from an earlier try, as above.
+
+**`/llama`** shows the llama.cpp build in use and the release this Phosphor was tested with. **`/llama update`** fetches the newest llama.cpp release, of the same kind (CUDA stays CUDA, Vulkan stays Vulkan). The build in use stays until the new one starts, and the old one is kept, so **`/llama use pinned`** (or `/llama use b12017`) goes back instantly. Your choice survives reinstalling Phosphor. Support for new model types lands in llama.cpp first, often within days of a model's release.
+
 ### Importing from LM Studio and Alpaca
 
 LM Studio keeps plain `.gguf` files in `~/.lmstudio/models` (or its moved downloads folder); they keep their `publisher/model/` layout in your folder. Alpaca runs its own copy of Ollama, which keeps models in `~/.var/app/com.jeffser.Alpaca/data/.ollama/models` as checksum-named "blobs" plus a small manifest per tag. The model blob is a `.gguf` already, so it only needs a name: `ollama/qwen3-8b/qwen3-8b.gguf`, with a vision model's projector beside it as `mmproj-…`. Ollama's own install (`~/.ollama/models`, `$OLLAMA_MODELS`, or the system service's folder) is found the same way. A blob that is not a `.gguf` (a format only Ollama runs) is listed and left alone.

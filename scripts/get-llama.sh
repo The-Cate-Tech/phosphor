@@ -12,18 +12,51 @@
 # 12.8 for older cards or drivers); anything else with Vulkan -> vulkan; otherwise cpu.
 # If the chosen build will not start here, the CPU build is used.
 #
-# Environment: PHOSPHOR_LLAMA_TAG (default below; a llama.cpp release tag like b12017),
+# Environment: PHOSPHOR_LLAMA_TAG  which release: a tag like b12017, "latest" (the newest
+#                                  llama.cpp release), or "pinned" (the one Phosphor was
+#                                  tested with). Unset: the one you chose last (/llama
+#                                  update or use), else pinned. A choice is remembered.
 #              PHOSPHOR_DATA (default ~/.local/share/phosphor),
-#              PHOSPHOR_LLAMA_DRYRUN=1 (only print which build would be fetched)
+#              PHOSPHOR_LLAMA_DRYRUN=1 (only print which build would be fetched),
+#              PHOSPHOR_LLAMA_NOFALLBACK=1 (an update: never fall back to the CPU build)
+# The build in use and the one before it are kept, so going back is instant.
 set -euo pipefail
 
-TAG="${PHOSPHOR_LLAMA_TAG:-b12017}"  # tested with Phosphor 0.6.0
+PINNED="b12017"  # tested with this Phosphor
 DATA="${PHOSPHOR_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/phosphor}"
 WANT="${1:-auto}"
-BASE="https://github.com/ggml-org/llama.cpp/releases/download/$TAG"
 ROOT="$DATA/llama.cpp"
+CHOSEN="$ROOT/chosen-tag"
 
 say() { printf '  %s\n' "$*"; }
+
+latest_tag() {  # the newest release, from where github.com/.../releases/latest redirects
+    local url=""
+    if command -v curl >/dev/null; then
+        url="$(curl -fsSIL -o /dev/null -w '%{url_effective}' --max-time 30 \
+            https://github.com/ggml-org/llama.cpp/releases/latest)" || return 1
+    else
+        url="$(wget -q -S --spider --max-redirect=5 --timeout=30 \
+            https://github.com/ggml-org/llama.cpp/releases/latest 2>&1 \
+            | awk '/^ *Location: /{l=$2} END{print l}')" || return 1
+    fi
+    url="${url%/}"
+    local tag="${url##*/}"
+    [[ "$tag" =~ ^[bv][0-9][0-9.]*$ ]] || return 1
+    echo "$tag"
+}
+
+ASKED="${PHOSPHOR_LLAMA_TAG:-}"
+case "$ASKED" in
+    latest)
+        TAG="$(latest_tag)" || { echo "could not find out which llama.cpp release is the newest (no connection to github.com?)"; exit 3; }
+        say "the newest llama.cpp release is $TAG" ;;
+    pinned) TAG="$PINNED" ;;
+    "") TAG="$( [ -s "$CHOSEN" ] && tr -d '[:space:]' < "$CHOSEN" || echo "$PINNED")" ;;
+    *) TAG="$ASKED" ;;
+esac
+BASE="https://github.com/ggml-org/llama.cpp/releases/download/$TAG"
+PREV="$(readlink -f "$ROOT/current" 2>/dev/null || true)"
 
 case "$(uname -m)" in
     x86_64) ARCH=x64 ;;
@@ -127,6 +160,10 @@ if [ -n "${PHOSPHOR_LLAMA_DRYRUN:-}" ]; then  # print the choice and the archive
 fi
 mkdir -p "$ROOT"
 if ! install_build "$BACKEND"; then
+    if [ -n "${PHOSPHOR_LLAMA_NOFALLBACK:-}" ]; then
+        echo "llama.cpp $TAG ($BACKEND) could not be installed; the build you had is still in use"
+        exit 1
+    fi
     if [ "$BACKEND" != cpu ]; then
         say "falling back to the CPU build (models still run, only slower)"
         install_build cpu || { echo "could not install llama.cpp"; exit 1; }
@@ -135,10 +172,18 @@ if ! install_build "$BACKEND"; then
         echo "could not install llama.cpp"; exit 1
     fi
 fi
-# keep only the build in use (a CUDA build is large)
+# remember an explicit choice, so reinstalling Phosphor keeps it
+case "$ASKED" in
+    pinned) rm -f "$CHOSEN" ;;
+    "") ;;
+    *) echo "$TAG" > "$CHOSEN" ;;
+esac
+# keep the build in use and the one before it (a CUDA build is large; two is enough to
+# go back with /llama use)
+NOW="$(readlink -f "$ROOT/current")"
 for d in "$ROOT"/*/; do
     d="${d%/}"
-    [ "$d" = "$(readlink -f "$ROOT/current")" ] || [ "$(basename "$d")" = current ] || rm -rf "$d"
+    [ "$d" = "$NOW" ] || [ "$d" = "$PREV" ] || [ "$(basename "$d")" = current ] || rm -rf "$d"
 done
 devices="$("$ROOT/current/llama-server" --list-devices 2>/dev/null || true)"
 printf '%s\n' "$devices" | sed 's/^/  /'

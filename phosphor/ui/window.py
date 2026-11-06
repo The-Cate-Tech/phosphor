@@ -105,7 +105,13 @@ def boot_engine_lines(cfg: dict, profile) -> dict:
             "hint2": f"or {B}[MODEL] → ⇄ IMPORT{R} it so Phosphor runs it by itself."}
 
 
-WHATS_NEW = """## NEW IN PHOSPHOR 0.8
+WHATS_NEW = """## NEW IN PHOSPHOR 0.9
+  DROP A MODEL  put any .gguf in ~/Phosphor/models (or drop it on this window):
+                it shows up by itself once copied, and Phosphor says up front
+                whether it can run it (image models and too-new ones are marked)
+  /llama        the llama.cpp build in use; /llama update fetches the newest,
+                /llama use goes back. New model types arrive there first
+## ALSO IN 0.8
   LOOK          four looks: CRT (yours), MODERN, GLASS (see-through) and
                 SYNTHWAVE. The button beside BARGE-IN steps through them
   /theme        lists them and picks one; your choice is remembered
@@ -818,6 +824,8 @@ class MainWindow(QMainWindow):
         self.engine.cancel()
         if self._load_cancel is not None:
             self._load_cancel.set()
+        if getattr(self, "_llama_job", None) is not None:
+            self._llama_job.set()
         if self._comparing and self._compare_cancel is not None:
             self._compare_cancel.set()
 

@@ -46,6 +46,15 @@ say so in the `/testlog` note.
 - [ ] A mixture of experts bigger than the card: `/moe all` loads it, CH4 shows the
       experts in RAM, `/bench` gives a number.
 
+- [ ] Drag a .gguf into ~/Phosphor/models with the file manager while Phosphor runs: it
+      is announced on CH2 once copied, and listed under MODEL, with no RESCAN.
+- [ ] Drop a .gguf onto Phosphor's window: it lands in the folder (instant on the same
+      drive) and is announced.
+- [ ] The Qwen-Image file shows ✗ not a chat model; the mtp- files ✗ crashed on b12017
+      once tried.
+- [ ] `/llama` shows the build; `/llama update` (needs the internet) then `/llama use
+      pinned` back; the folder model restarts on each.
+
 ## Benchmarks
 
 - [ ] `/bench` on the starter model and on the main model.
