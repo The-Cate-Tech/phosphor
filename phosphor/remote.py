@@ -119,8 +119,19 @@ def profiles() -> list:
     return sorted(out, key=lambda p: p.name.lower())
 
 
+def token_for(url: str) -> str:
+    """The token for a paired remote (saved profiles never keep it: models.json isn't
+    private, remotes.json is)."""
+    return next((r["token"] for r in load() if r["url"].rstrip("/") == url.rstrip("/")), "")
+
+
 def prepare(profile, say, cancel=None) -> str | None:
     """Ask the remote to load the model (it may take minutes); the model id, or None."""
+    if not profile.api_key:
+        profile.api_key = token_for(profile.url)
+    if not profile.api_key:
+        say(f"{profile.url} isn't paired any more: /remote add its code again.")
+        return None
     remote = link.Remote(profile.url, profile.api_key)
     say(f"Asking {profile.url.split('//', 1)[-1]} to load {profile.model}...")
     box: dict = {}

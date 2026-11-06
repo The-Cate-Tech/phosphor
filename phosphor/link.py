@@ -305,6 +305,7 @@ class _Handler(BaseHTTPRequestHandler):
     link: LinkServer
     server_version = "PhosphorLink"
     sys_version = ""
+    timeout = 120  # a connection that goes quiet this long is closed
 
     def log_message(self, *a) -> None:
         pass
@@ -323,7 +324,12 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(code, {"error": {"message": message, "code": code}})
 
     def _body(self, limit: int) -> bytes:
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0:
+            raise LinkError(400, "a bad Content-Length")
         if n > limit:
             raise LinkError(413, f"too big (over {limit >> 20} MB)")
         return self.rfile.read(n) if n else b""
