@@ -191,6 +191,9 @@ class MainWindow(QMainWindow):
         self.task = saved_task()  # CHAT, WRITE... or None: the model's own settings
         self.last_picture = None
         self._drawing = None  # set while /image draws: HUSH stops it
+        self._model_hooks: list = []  # called once after the next model load (bench all)
+        self._bench_hooks: list = []  # called once after the next bench result
+        self.bench_all = None  # a /bench all under way
         self.commands = Commands(self)
         self.session: list[tuple[str, str]] = []  # for /save
         self._answer_open = False
@@ -881,6 +884,14 @@ class MainWindow(QMainWindow):
         threading.Thread(target=run, daemon=True).start()
 
     def _on_model_ready(self, profile, model_id) -> None:
+        try:
+            self._model_ready(profile, model_id)
+        finally:
+            hooks, self._model_hooks = self._model_hooks, []
+            for hook in hooks:  # /bench all waits for each load
+                hook(profile, model_id)
+
+    def _model_ready(self, profile, model_id) -> None:
         was_cancelled = self._load_cancel is not None and self._load_cancel.is_set()
         self._load_cancel = None
         self.model_btn.setEnabled(True)
@@ -931,6 +942,10 @@ class MainWindow(QMainWindow):
             self._compare_cancel.set()
         if getattr(self, "_drawing", None) is not None:
             self._drawing.set()
+        if getattr(self, "_sums_cancel", None) is not None:
+            self._sums_cancel.set()
+        if self.bench_all is not None:
+            self.bench_all.stop()
 
     def _forget(self) -> None:
         self.engine.clear_history()
@@ -1369,6 +1384,19 @@ class MainWindow(QMainWindow):
             self._note(f"Task: {t['label']}. {t['tip']} (temperature {t['temperature']:g}"
                        + (f", thinking {t['effort']}" if thinks else "") + "). The "
                        "conversation is kept; /system shows the instructions.", theme.DIM)
+
+    def open_pick(self, task: str | None = None) -> None:
+        """PICK FOR ME: open models that suit this computer, for the job at hand."""
+        from .pickdlg import PickDialog
+        dlg = PickDialog(self, task or self.task)
+        self._pick_dlg = dlg
+        dlg.exec()
+
+    def note_download(self, path, report: dict) -> None:
+        where = str(path).replace(str(Path.home()), "~", 1)
+        check = ("SHA-256 matches Hugging Face" if report.get("verified")
+                 else "no checksum published to check")
+        self._note(f"Downloaded {where} ({check}; added to SHA256SUMS).", theme.GREEN)
 
     def show_tools_menu(self) -> None:
         menu = tools_menu(self)

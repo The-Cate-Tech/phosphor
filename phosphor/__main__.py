@@ -163,8 +163,9 @@ def get_model(key: str, cfg: dict) -> int:
     """phosphor --get-model qwen3-0.6b (or auto: the starter that suits this machine)."""
     from . import getmodel, llamacpp, models
     if key == "list":
-        for s in getmodel.STARTERS:
-            print(getmodel.describe(s))
+        from . import catalog
+        for s in list(getmodel.STARTERS) + list(catalog.ENTRIES):
+            print(f"{s.key:<22} " + getmodel.describe(s))
         return 0
     hw = hardware.detect()
     s = getmodel.pick_for(hw.ram_gb, hw.max_vram_gb) if key == "auto" else getmodel.by_key(key)
@@ -183,13 +184,59 @@ def get_model(key: str, cfg: dict) -> int:
     def progress(done, total):
         pct = f" ({100 * done / total:.0f}%)" if total else ""
         print(f"\r  {done / 1e6:,.0f} MB{pct}   ", end="", flush=True)
+    report: dict = {}
     try:
-        path = getmodel.download(s, folder, progress)
+        path = getmodel.download(s, folder, progress, report=report)
     except OSError as exc:
         print(f"\nfailed: {exc} (run it again to resume)")
         return 1
     print(f"\nsaved {path}")
+    print("  SHA-256 " + ("matches Hugging Face's" if report.get("verified") else
+                          "recorded (Hugging Face published none to check against)")
+          + "; added to SHA256SUMS")
     return 0
+
+
+def pick(task: str, cfg: dict) -> int:
+    """phosphor --pick code: models that suit this computer for a job."""
+    from . import catalog
+    if task not in catalog.TASKS:
+        print(f"no task '{task}': choose {', '.join(catalog.TASKS)}")
+        return 2
+    hw = hardware.detect()
+    vram = max((g.vram_mb for g in hw.gpus if not g.integrated), default=0) / 1024
+    print(f"{task.upper()} on this computer ({vram:.0f} GB graphics memory, "
+          f"{hw.ram_gb:.0f} GB RAM):\n")
+    for p in catalog.recommend(task, vram, hw.ram_gb):
+        print(f"  {p.why}\n    phosphor --get-model {p.entry.key}\n    {catalog.describe(p)}\n")
+    return 0
+
+
+def sums_cli(cfg: dict, verify: bool, online: bool) -> int:
+    """phosphor --manifest / --verify [--online]."""
+    from . import models, sums
+    folders = [f for f in models.model_folders(cfg) if f.is_dir()]
+    if not folders:
+        print("no models folder yet")
+        return 1
+
+    def progress(name, done, total):
+        pct = f"{100 * done / total:3.0f}%" if total else ""
+        print(f"\r  {name[:60]:<60} {pct}", end="", flush=True)
+    bad = 0
+    for folder in folders:
+        print(folder)
+        if not verify:
+            path, n, hashed = sums.manifest(folder, progress)
+            print(f"\r  wrote {path} ({n} models, {hashed} read now)".ljust(70))
+            continue
+        marks = {"ok": "ok", "upstream_ok": "ok+hf", "new": "NEW", "changed": "CHANGED",
+                 "missing": "MISSING", "mismatch": "MISMATCH"}
+        for r in sums.verify(folder, progress, online=online):
+            bad += r.status in ("changed", "mismatch")
+            print(f"\r  {marks.get(r.status, r.status):<9}{r.name}"
+                  + (f"  ({r.note})" if r.note else "").ljust(20))
+    return 1 if bad else 0
 
 
 def import_models(source: str, mode: str, yes: bool, cfg: dict, frm: str = "",
@@ -284,6 +331,19 @@ def main() -> int:
                     help="with --import: the folder to import into (default: your models folder)")
     ap.add_argument("--import-undo", action="store_true",
                     help="put the last --import back exactly as it was")
+    ap.add_argument("--pick", metavar="TASK",
+                    help="open models that suit this computer for chat, write, code, study "
+                         "or story (then --get-model NAME downloads one)")
+    ap.add_argument("--bench-all", action="store_true",
+                    help="bench every model in your folders, one after another, and save the "
+                         "table to Downloads as CSV and JSON (--full: the whole picture)")
+    ap.add_argument("--full", action="store_true", help="with --bench-all: full benches")
+    ap.add_argument("--manifest", action="store_true",
+                    help="write SHA256SUMS in your models folder (sha256sum -c reads it)")
+    ap.add_argument("--verify", action="store_true",
+                    help="check every model against SHA256SUMS; exit 1 if any changed")
+    ap.add_argument("--online", action="store_true",
+                    help="with --verify: also compare with Hugging Face where the source is known")
     ap.add_argument("--config", type=Path, help="use this config file instead of the default")
     ap.add_argument("--launch", action="store_true", help="start Strata right away")
     ap.add_argument("--version", action="version", version=f"phosphor {__version__}")
@@ -297,6 +357,13 @@ def main() -> int:
         return get_voice(args.get_voice)
     if args.get_model:
         return get_model(args.get_model, cfg)
+    if args.pick:
+        return pick(args.pick.lower(), cfg)
+    if args.bench_all:
+        from . import benchall
+        return benchall.run_headless(cfg, hardware.detect(), "full" if args.full else "quick")
+    if args.manifest or args.verify:
+        return sums_cli(cfg, args.verify, args.online)
     if args.import_undo:
         return import_undo()
     if args.import_from:

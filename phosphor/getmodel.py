@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 HF = "https://huggingface.co"
+USER_AGENT = "Phosphor (local AI front-end)"
 
 
 @dataclass(frozen=True)
@@ -55,9 +56,11 @@ STARTERS: list[Starter] = [
 ]
 
 
-def by_key(key: str) -> Starter | None:
+def by_key(key: str):
+    """A starter, or a catalog entry (catalog.py), by key or file name."""
+    from . import catalog
     key = key.lower().strip()
-    for s in STARTERS:
+    for s in list(STARTERS) + list(catalog.ENTRIES):
         if s.key == key or s.filename.lower() == key:
             return s
     return None
@@ -70,15 +73,28 @@ def pick_for(ram_gb: float, vram_gb: float) -> Starter:
     return max(fits, key=lambda s: s.size_mb) if fits else STARTERS[0]
 
 
-def download(starter: Starter, folder: Path, progress: Callable[[int, int], None] | None = None,
-             timeout: float = 60.0) -> Path:
-    """Fetch the file into `folder`, resuming a partial download. Returns the path.
-    Raises OSError (network, disk) with a readable message."""
+def download(starter, folder: Path, progress: Callable[[int, int], None] | None = None,
+             timeout: float = 60.0, cancel=None, verify: bool = True,
+             report: dict | None = None) -> Path:
+    """Fetch the file into `folder`, resuming a partial download, and check it against
+    Hugging Face's SHA-256 as it arrives. Returns the path; `report` (if given) gets
+    sha256 and verified. Raises OSError (network, disk, a checksum that doesn't match)
+    with a readable message. Works for starters and catalog entries alike."""
+    import hashlib
+
+    from . import sums
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / starter.filename
     part = dest.with_suffix(dest.suffix + ".part")
+    expected = None
+    if verify:
+        try:
+            expected = sums.remote_sha256(starter.repo, starter.filename, timeout=timeout)
+        except OSError:
+            expected = None  # the download itself will say what's wrong
     have = part.stat().st_size if part.exists() else 0
-    headers = {"User-Agent": "Phosphor (local AI front-end)"}
+    h = hashlib.sha256()
+    headers = {"User-Agent": USER_AGENT}
     if have:
         headers["Range"] = f"bytes={have}-"
     req = urllib.request.Request(starter.url, headers=headers)
@@ -86,8 +102,7 @@ def download(starter: Starter, folder: Path, progress: Callable[[int, int], None
         resp = urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as exc:
         if exc.code == 416 and have:  # the part is already complete
-            part.replace(dest)
-            return dest
+            return _finish(starter, part, dest, _hash_part(part, h), expected, report)
         raise OSError(f"Hugging Face answered HTTP {exc.code} for {starter.filename}") from exc
     except urllib.error.URLError as exc:
         raise OSError(f"could not reach Hugging Face: {exc.reason}") from exc
@@ -96,22 +111,49 @@ def download(starter: Starter, folder: Path, progress: Callable[[int, int], None
             have = 0
         total = int(resp.headers.get("Content-Length") or 0) + (have if resp.status == 206 else 0)
         mode = "ab" if (have and resp.status == 206) else "wb"
+        if mode == "ab":
+            _hash_part(part, h)
         done = have if mode == "ab" else 0
         last = 0.0
         with open(part, mode) as fh:
             while True:
+                if cancel is not None and cancel.is_set():
+                    raise OSError("stopped (the part is kept: run it again to resume)")
                 chunk = resp.read(1 << 20)
                 if not chunk:
                     break
                 fh.write(chunk)
+                h.update(chunk)
                 done += len(chunk)
                 now = time.monotonic()
                 if progress is not None and (now - last > 0.5 or done == total):
                     last = now
                     progress(done, total)
+    return _finish(starter, part, dest, h, expected, report)
+
+
+def _hash_part(part: Path, h):
+    with open(part, "rb") as f:
+        for block in iter(lambda: f.read(4 << 20), b""):
+            h.update(block)
+    return h
+
+
+def _finish(starter, part: Path, dest: Path, h, expected: str | None,
+            report: dict | None) -> Path:
+    from . import sums
+    sha = h.hexdigest()
+    if expected and sha != expected:
+        part.unlink(missing_ok=True)  # never resume from a damaged part
+        raise OSError(f"{starter.filename} arrived damaged: its SHA-256 doesn't match Hugging "
+                      "Face's, so it was deleted. Try again")
     if dest.exists():
         os.remove(dest)
     part.replace(dest)
+    sums.record(dest, sha, {"repo": starter.repo, "file": starter.filename,
+                            "source": "huggingface", "verified": bool(expected)})
+    if report is not None:
+        report.update(sha256=sha, verified=bool(expected))
     return dest
 
 

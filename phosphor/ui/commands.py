@@ -11,12 +11,13 @@ import difflib
 import re
 import textwrap
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
 from .. import __version__, brand, compare, doctor, firstrun, getmodel, hardware, importer, learn, \
     llamacpp, models, testlog
-from .. import compat, llamabuilds
+from .. import catalog, compat, llamabuilds
 from .. import bench as benchmark
 from ..config import DATA_DIR
 from ..reader import ReadError, read_document
@@ -28,7 +29,8 @@ HELP = """## PHOSPHOR COMMANDS
   /start             the guided first run: seven small steps
   /tour              what all of this is, in two minutes
   /model [n|name]    list your models, or switch to one
-  /get [name]        download a small starter model into your folder
+  /pick [task]       models that suit this computer for chat, write, code, study, story
+  /get [name]        download a starter or a /pick model into your folder
   /import [move]     bring models over from LM Studio or Alpaca
   /folder [add|open] your models folders, or add one
   /engines [names]   which engines MODEL shows: phosphor, lmstudio...
@@ -42,7 +44,10 @@ HELP = """## PHOSPHOR COMMANDS
   /web [on|off]      tools on or off for this model (same as the TOOLS menu's top)
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory
+  /manifest          write SHA256SUMS for your models folder (sha256sum -c reads it)
+  /verify [online]   check every model against SHA256SUMS (online: and Hugging Face)
   /bench [full|list] measure speed; full adds reading speed and hardware
+  /bench all [full]  every model in your folders, one after another, saved as CSV + JSON
   /doctor            why it runs as fast as it does, and what would help
   /compare 1 2       the same question to two models, side by side
   /card [pick]       your last benchmark as a picture (pick: choose the folder)
@@ -104,7 +109,8 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
-            "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task"]
+            "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
+            "/manifest", "/verify"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -174,12 +180,14 @@ class Commands:
             "/explain": learn.terms(),
             "/persona": list(models.STYLES),
             "/task": list(models.TASKS) + ["off"],
+            "/pick": list(models.TASKS),
+            "/verify": ["online"],
             "/think": ["none", "low", "medium", "high"],
             "/web": ["on", "off"],
             "/tools": (["auto", "off", "on", "find"]
                        + [f"{a} {m}" for a in ("web", "wiki", "vatican", "page", "image")
                           for m in ("auto", "on", "off")]),
-            "/bench": ["full", "list"],
+            "/bench": ["full", "list", "all", "all full"],
             "/copy": ["all", "screen", "raw", "log", "stats", "bench"],
             "/theme": list(theme.ORDER),
             "/card": ["pick"],
@@ -187,7 +195,7 @@ class Commands:
             "/gpu": ["all", "cpu", "auto"] + [str(g.index) for g in self.win.hw.gpus],
             "/moe": ["0", "all"],
             "/folder": ["add", "remove", "open", "scan"],
-            "/get": [s.key for s in getmodel.STARTERS],
+            "/get": [s.key for s in getmodel.STARTERS] + [e.key for e in catalog.ENTRIES],
             "/experts": ["on", "off"],
             "/testlog": ["ok", "fail", "list"],
             "/start": ["reset", "off"],
@@ -665,6 +673,14 @@ class Commands:
                                                      mark=self.win.engine.client.model)))
             self.say("CH3 (Alt+3) shows the board with reading speed, power and PCIe.")
             return
+        if arg.lower().split()[:1] == ["all"]:
+            from .benchrun import BenchAllRun
+            if self.win.bench_all is not None:
+                self.say("A /bench all is already running. HUSH (Ctrl+C) stops it.")
+                return
+            mode = "full" if "full" in arg.lower().split() else "quick"
+            BenchAllRun(self.win, mode).start()
+            return
         if not self.win.server_online():
             self.out("No model is answering. Start one first (/model, or /start if you have none).",
                      "error")
@@ -687,6 +703,14 @@ class Commands:
         self.win.engine.run_bench("full" if full else "quick")
 
     def bench_done(self, result: dict) -> None:
+        try:
+            self._bench_done(result)
+        finally:
+            hooks, self.win._bench_hooks = self.win._bench_hooks, []
+            for hook in hooks:
+                hook(result)
+
+    def _bench_done(self, result: dict) -> None:
         if result.get("error") and not result.get("runs"):
             self.win._card_after_bench = False  # nothing to make a picture of
             self.out(f"bench failed: {result['error']}", "error")
@@ -1025,6 +1049,111 @@ class Commands:
                  "add PATH adds another (Downloads, a big drive). Only run models from "
                  "publishers you trust.")
 
+    def _sums_job(self, title: str, work, report) -> None:
+        """Hash on a thread with progress notes; HUSH (Ctrl+C) stops it."""
+        if getattr(self.win, "_sums_cancel", None) is not None:
+            self.say("Already checking. HUSH (Ctrl+C) stops it.")
+            return
+        cancel = threading.Event()
+        self.win._sums_cancel = cancel
+        shown = {"name": "", "t": 0.0}
+
+        def progress(name, done, total):
+            now = time.monotonic()
+            if name != shown["name"] or now - shown["t"] > 5:
+                shown["name"], shown["t"] = name, now
+                pct = f" {100 * done / total:.0f}%" if total else ""
+                self.win.bridge.call.emit(lambda: self.out(f"  {title}: {name}{pct}", "note"))
+
+        def done(result):
+            self.win._sums_cancel = None
+            if isinstance(result, Exception):
+                self.out(f"{title} failed: {result}", "error")
+                return
+            report(result)
+        self.win.run_bg(lambda: work(progress, cancel), done)
+
+    def cmd_manifest(self, arg: str) -> None:
+        from .. import sums
+        folders = [Path(f) for f in self.win.model_folders() if Path(f).is_dir()]
+        if not folders:
+            self.say("No models folder yet. /folder shows where it goes.")
+            return
+        self.say("Writing SHA256SUMS: every model is read once (a big one takes a minute), "
+                 "files already hashed and unchanged are not read again.")
+
+        def work(progress, cancel):
+            return [sums.manifest(f, progress, cancel) for f in folders]
+
+        def report(results):
+            for path, n, hashed in results:
+                self.say(f"{llamacpp_home(path)}: {n} model{'s' if n != 1 else ''} "
+                         f"({hashed} read now). Check them any time with /verify, or in a "
+                         "terminal without Phosphor:")
+                self.out(f"  $ cd {llamacpp_home(path.parent)} && sha256sum -c {path.name}")
+        self._sums_job("manifest", work, report)
+
+    def cmd_verify(self, arg: str) -> None:
+        from .. import sums
+        online = arg.lower().strip() == "online"
+        folders = [Path(f) for f in self.win.model_folders() if Path(f).is_dir()]
+        if not folders:
+            self.say("No models folder yet. /folder shows where it goes.")
+            return
+        self.say("Reading every model again to check it" + (", and asking Hugging Face for "
+                 "the checksum of the ones whose source is known" if online else "")
+                 + ". HUSH (Ctrl+C) stops it.")
+
+        def work(progress, cancel):
+            return [(f, sums.verify(f, progress, cancel, online=online)) for f in folders]
+
+        marks = {"ok": "✓", "upstream_ok": "✓✓", "new": "+", "changed": "✗", "missing": "−",
+                 "mismatch": "✗", "stopped": "…"}
+
+        def report(results):
+            lines = ["## VERIFY" + ("   ✓✓ = also matches Hugging Face" if online else "")]
+            bad = 0
+            for folder, rows in results:
+                lines.append(f"  {llamacpp_home(folder)}")
+                for r in rows:
+                    bad += r.status in ("changed", "mismatch")
+                    lines.append(f"    {marks.get(r.status, '?'):<3}{r.name}"
+                                 + (f"  ({r.note})" if r.note else ""))
+                if not rows:
+                    lines.append("    no models")
+            self.out("\n".join(lines))
+            news = sum(r.status == "new" for _, rows in results for r in rows)
+            if bad:
+                self.out(f"{bad} file{'s' if bad != 1 else ''} changed or damaged since "
+                         "SHA256SUMS was written. Download it again (/get or PICK FOR ME "
+                         "resume and check it), or /manifest if you changed it on purpose.",
+                         "error")
+            else:
+                self.say("Nothing changed." + (f" {news} new file{'s' if news != 1 else ''}: "
+                                               "/manifest adds them." if news else ""))
+        self._sums_job("verify", work, report)
+
+    def cmd_pick(self, arg: str) -> None:
+        from .pickdlg import folder_names, machine_line
+        task = arg.lower().split()[0] if arg.strip() else (self.win.task or "chat")
+        if task not in catalog.TASKS:
+            self.out(f"No task '{task}'. Choose chat, write, code, study or story.", "error")
+            return
+        vram, ram, line = machine_line(self.win.hw)
+        have = folder_names(self.win)
+        picks = catalog.recommend(task, vram, ram)
+        lines = [f"## PICK FOR ME: {task.upper()}", f"  {line}", ""]
+        for p in picks:
+            e = p.entry
+            lines.append(f"  {p.why}")
+            lines.append(f"    $ /get {e.key:<22} {e.size_bytes / 1e9:4.1f} GB  {p.fit:<5} "
+                         + ("✓ in your folder" if e.filename in have else e.repo))
+        self.out("\n".join(lines))
+        for p in picks[:1]:
+            self.say(catalog.describe(p, have))
+        self.say("Every one is Apache-2.0. The download is checked against Hugging Face's "
+                 "SHA-256 as it arrives. MODEL > PICK FOR ME does the same with buttons.")
+
     def cmd_get(self, arg: str) -> None:
         hw = self.win.hw
         best = getmodel.pick_for(hw.ram_gb, hw.max_vram_gb)
@@ -1041,7 +1170,8 @@ class Commands:
             return
         s = getmodel.by_key(arg)
         if s is None:
-            self.out(f"No starter '{arg}'. /get lists them.", "error")
+            self.out(f"No starter or /pick model called '{arg}'. /get and /pick list them.",
+                     "error")
             return
         folder = self.win.model_folders()[0]
         if (folder / s.filename).exists():
@@ -1059,15 +1189,18 @@ class Commands:
                 self.win.bridge.call.emit(lambda: self.out(
                     f"  {done / 1e6:,.0f} of {total / 1e6:,.0f} MB ({pct}%)", "note"))
 
+        report: dict = {}
+
         def done(result):
             if isinstance(result, Exception):
                 self.out(f"Download failed: {result}. Run /get {s.key} again to resume.",
                          "error")
                 return
+            self.win.note_download(result, report)
             self.say(f"Saved {result}. Pick it with /model {Path(result).stem} or MODEL.")
             self.win._lm_models = None
             self.win.scan_models()
-        self.win.run_bg(lambda: getmodel.download(s, folder, progress), done)
+        self.win.run_bg(lambda: getmodel.download(s, folder, progress, report=report), done)
 
     def cmd_experts(self, arg: str) -> None:
         a = arg.lower().strip()
