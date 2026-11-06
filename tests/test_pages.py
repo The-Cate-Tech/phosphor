@@ -222,7 +222,7 @@ def test_get_lists_starters_and_downloads(app, win, monkeypatch):
     win._send_text("/get")
     assert "STARTER MODELS" in printed(win) and "qwen3-0.6b" in printed(win)
 
-    def fake_download(starter, folder, progress=None, timeout=60.0):
+    def fake_download(starter, folder, progress=None, timeout=60.0, report=None, **kw):
         p = folder / starter.filename
         write_tiny(p)
         if progress:

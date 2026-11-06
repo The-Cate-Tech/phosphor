@@ -91,5 +91,8 @@ def _private_tools(monkeypatch, tmp_path_factory, request):
         monkeypatch.setattr(window, "_task_path", lambda: d / "task.json")
     except Exception:
         pass
+    from phosphor import sums
+    monkeypatch.setattr(sums, "_cache_path", lambda: d / "hashes.json")
+    monkeypatch.setattr(sums, "_sources_path", lambda: d / "model-sources.json")
     pics = tmp_path_factory.mktemp("Pictures")
     monkeypatch.setattr(images, "folder", lambda cfg: pics)

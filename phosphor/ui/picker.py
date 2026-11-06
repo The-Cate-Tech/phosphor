@@ -19,7 +19,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
@@ -122,6 +122,11 @@ class ModelPicker(QDialog):
         self.guide.setOpenLinks(False)
         gcol.addWidget(self.guide, 1)
         grow = QHBoxLayout()
+        self.g_pick = QPushButton("✦ PICK FOR ME")
+        self.g_pick.setToolTip("Say what you want to do; get three open models that suit "
+                               "this computer, and download one with a click.")
+        self.g_pick.clicked.connect(self._pick)
+        grow.addWidget(self.g_pick)
         self.g_get = QPushButton("⇩ GET STARTER")
         self.g_get.clicked.connect(self._get_starter)
         self.g_import = QPushButton("⇄ IMPORT")
@@ -193,6 +198,10 @@ class ModelPicker(QDialog):
         col.addLayout(form)
 
         row = QHBoxLayout()
+        self.pick_btn = QPushButton("✦ PICK FOR ME")
+        self.pick_btn.setToolTip("Say what you want to do; get three open models that suit "
+                                 "this computer, and download one with a click.")
+        self.pick_btn.clicked.connect(self._pick)
         self.refresh_btn = QPushButton("⟳ RESCAN")
         self.refresh_btn.setToolTip("Look through your models folders and LM Studio again.")
         self.refresh_btn.clicked.connect(self.rescan)
@@ -219,7 +228,8 @@ class ModelPicker(QDialog):
         self.use_btn.clicked.connect(self._use)
         cancel = QPushButton("CANCEL")
         cancel.clicked.connect(self.reject)
-        for b in (self.refresh_btn, self.add_folder_btn, self.open_folder_btn, self.import_btn,
+        for b in (self.pick_btn, self.refresh_btn, self.add_folder_btn, self.open_folder_btn,
+                  self.import_btn,
                   self.engine_btn, self.save_btn, self.drop_btn):
             row.addWidget(b)
         row.addStretch(1)
@@ -547,6 +557,13 @@ class ModelPicker(QDialog):
             win.open_engine_settings()
         else:
             self.status.setText("Type /llama on CH2 for Phosphor's llama.cpp builds.")
+
+    def _pick(self) -> None:
+        win = self.parent()
+        if win is None or not hasattr(win, "open_pick"):
+            return
+        self.reject()
+        QTimer.singleShot(0, win.open_pick)
 
     def _get_starter(self) -> None:
         hw = self._hw

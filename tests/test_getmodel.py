@@ -87,3 +87,83 @@ def test_starter_choice_suits_the_machine():
     assert getmodel.by_key("nope") is None
     assert all(s.license == "Apache-2.0" for s in getmodel.STARTERS)
     assert getmodel.describe(getmodel.STARTERS[0]).count(". The smallest") == 1
+
+
+# ------------------------------------------------------------------ checked downloads
+
+import hashlib  # noqa: E402
+
+from phosphor import catalog, sums  # noqa: E402
+
+
+class HFHandler(Handler):
+    """Hugging Face's way: HEAD on the download link answers 302 with X-Linked-Etag."""
+    etag = hashlib.sha256(BLOB).hexdigest()
+
+    def do_HEAD(self):
+        Handler.hits.append(("HEAD " + self.path, None))
+        self.send_response(302)
+        self.send_header("Location", "/cdn/blob")
+        self.send_header("X-Linked-Etag", f'"{HFHandler.etag}"')
+        self.send_header("X-Linked-Size", str(len(BLOB)))
+        self.end_headers()
+
+
+@pytest.fixture
+def hf(monkeypatch):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), HFHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(getmodel, "HF", f"http://127.0.0.1:{srv.server_address[1]}")
+    Handler.hits, Handler.fail = [], False
+    HFHandler.etag = hashlib.sha256(BLOB).hexdigest()
+    yield srv
+    srv.shutdown()
+
+
+def test_a_download_is_checked_against_hugging_face_and_recorded(hf, tmp_path):
+    e = catalog.by_key("qwen3.5-2b")
+    report = {}
+    path = getmodel.download(e, tmp_path, report=report)
+    assert report == {"sha256": HFHandler.etag, "verified": True}
+    assert sums.read_sums(tmp_path) == {e.filename: HFHandler.etag}
+    assert sums.source_of(HFHandler.etag)["repo"] == e.repo
+    assert path.read_bytes() == BLOB
+
+
+def test_a_resumed_download_is_checked_whole(hf, tmp_path):
+    e = catalog.by_key("qwen3.5-4b")
+    (tmp_path / (e.filename + ".part")).write_bytes(BLOB[:500_000])
+    report = {}
+    getmodel.download(e, tmp_path, report=report)
+    assert report["verified"] and Handler.hits[-1][1] == "bytes=500000-"
+
+
+def test_a_damaged_download_is_deleted_not_kept(hf, tmp_path):
+    HFHandler.etag = "0" * 64
+    e = catalog.by_key("qwen3.5-2b")
+    with pytest.raises(OSError, match="arrived damaged"):
+        getmodel.download(e, tmp_path)
+    assert not list(tmp_path.glob("*.gguf*"))  # neither the file nor a part to resume
+    assert sums.read_sums(tmp_path) == {}
+
+
+def test_no_published_checksum_still_downloads_and_says_so(server, tmp_path):
+    report = {}
+    getmodel.download(getmodel.STARTERS[0], tmp_path, report=report)
+    assert report["verified"] is False and len(report["sha256"]) == 64
+
+
+def test_a_download_can_be_stopped_and_resumed(hf, tmp_path):
+    import threading as th
+    stop = th.Event()
+    stop.set()
+    e = catalog.by_key("qwen3.5-2b")
+    with pytest.raises(OSError, match="stopped"):
+        getmodel.download(e, tmp_path, cancel=stop)
+    assert (tmp_path / (e.filename + ".part")).exists()
+    assert getmodel.download(e, tmp_path).read_bytes() == BLOB
+
+
+def test_get_finds_catalog_models_too():
+    assert getmodel.by_key("gpt-oss-20b").repo == "ggml-org/gpt-oss-20b-GGUF"
+    assert getmodel.by_key("Qwen3.5-9B-Q4_K_M.gguf").key == "qwen3.5-9b"

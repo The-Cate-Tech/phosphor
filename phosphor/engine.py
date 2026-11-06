@@ -734,79 +734,15 @@ class VoiceEngine:
         return None
 
     def _bench(self, turn: int, mode: str = "quick") -> None:
-        """Same prompt every time, greedy, thinking off where possible: comparable runs.
-        The full mode repeats the run, adds a long-prompt run for reading speed, and
-        samples the hardware throughout."""
+        """Same prompt every time, greedy, thinking off where possible: comparable runs
+        (bench.measure, shared with phosphor --bench-all and Phosphor Link)."""
         self._set_state(THINKING)
-        p = self.profile
-        switchable = p is None or p.reasoning
-        effort = "none" if switchable else None
-        budget = THINK_BUDGET["medium"] if (p is not None and p.thinks and not switchable) else 0
-        monitor = None
-        if self.monitor_factory is not None:
-            try:
-                monitor = self.monitor_factory()
-                monitor.start()
-            except Exception:
-                monitor = None
-        result: dict = {"model": self.client.model or "", "mode": mode, "runs": [],
-                        "prompt": None, "monitor": None, "error": None}
-
-        def one(messages: list[dict], max_tokens: int) -> dict:
-            stats: dict = {}
-            for kind, payload in self.client.stream_chat(
-                    messages, cancel=self._cancel, max_tokens=max_tokens,
-                    temperature=0.0, reasoning_effort=effort):
-                if not self._current(turn):
-                    break
-                if kind == "done":
-                    stats = payload
-            return {"tok_s": stats.get("approx_tok_s"), "gen_tok_s": stats.get("gen_tok_s"),
-                    "first_token_s": stats.get("first_token_s"),
-                    "tokens": stats.get("pieces", 0), "gen_tokens": stats.get("gen_tokens"),
-                    "prompt_tokens": stats.get("prompt_tokens"),
-                    "prompt_tok_s": stats.get("prompt_tok_s"), "seconds": stats.get("seconds", 0.0),
-                    "model": stats.get("model", ""), "finish_reason": stats.get("finish_reason")}
-
-        try:
-            runs = benchmark.FULL_RUNS if mode == "full" else 1
-            messages = [{"role": "system", "content": benchmark.SYSTEM},
-                        {"role": "user", "content": benchmark.PROMPT}]
-            for i in range(runs):
-                if not self._current(turn):
-                    break
-                r = one(messages, benchmark.MAX_TOKENS + budget)
-                result["runs"].append(r)
-                result["model"] = result["model"] or r["model"]
-                self.cb.info(f"bench run {i + 1}/{runs}: "
-                             f"{(r['gen_tok_s'] or r['tok_s'] or 0):.1f} tok/s")
-            if mode == "full" and self._current(turn):
-                self.cb.info("bench: reading a long prompt (prompt processing speed)...")
-                long_msgs = [{"role": "user", "content": benchmark.long_prompt(_now())}]
-                r = one(long_msgs, benchmark.PROMPT_RUN_TOKENS + budget)
-                if r.get("prompt_tok_s") is None and r.get("first_token_s"):
-                    # no server counts: estimate from the time to the first token
-                    r["prompt_tokens"] = approx_tokens(long_msgs[0]["content"])
-                    r["prompt_tok_s"] = r["prompt_tokens"] / r["first_token_s"]
-                    r["estimated"] = True
-                result["prompt"] = r
-        except Exception as exc:  # report it like any other failed run
-            result["error"] = f"{type(exc).__name__}: {exc}"
-        finally:
-            if monitor is not None:
-                try:
-                    result["monitor"] = monitor.stop()
-                except Exception:
-                    result["monitor"] = None
+        result = benchmark.measure(
+            self.client, mode=mode, profile=self.profile, cancel=self._cancel,
+            current=lambda: self._current(turn), info=self.cb.info,
+            monitor_factory=self.monitor_factory, stamp=_now())
         if not self._current(turn):
             return
-        first = result["runs"][0] if result["runs"] else {}
-        # the old flat fields, for anything that still reads them
-        result.update({"tok_s": benchmark.median([r.get("gen_tok_s") or r.get("tok_s")
-                                                  for r in result["runs"]]),
-                       "first_token_s": first.get("first_token_s"),
-                       "tokens": first.get("gen_tokens") or first.get("tokens", 0),
-                       "seconds": first.get("seconds", 0.0)})
         self.cb.bench_done(result)
         self._set_state(self._rest_state())
 

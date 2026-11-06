@@ -239,7 +239,7 @@ def result_lines(result: dict, s: dict | None = None) -> list[str]:
     if s.get("first_token_s") is not None:
         out.append(f"  first word  {s['first_token_s']:.2f} s")
     if s.get("tokens"):
-        out.append(f"  tokens      {s['tokens']} in {s['seconds']:.1f} s"
+        out.append(f"  tokens      {s['tokens']}" + (f" in {s['seconds']:.1f} s" if s.get('seconds') else "")
                    + ("  (counted by the server)" if s["counts"] == "server"
                       else "  (estimated from streamed pieces)"))
     if s.get("prompt_tok_s"):
@@ -275,3 +275,80 @@ def result_lines(result: dict, s: dict | None = None) -> list[str]:
     if s.get("cpu_util_avg") is not None:
         out.append(f"  CPU         {s['cpu_util_avg']:.0f}% average")
     return out
+
+
+THINK_BUDGET_FORCED = 3000  # a model that always thinks gets room for it (engine.THINK_BUDGET["medium"])
+
+
+def measure(client, *, mode: str = "quick", profile=None, cancel=None, current=lambda: True,
+            info=lambda msg: None, monitor_factory=None, stamp: str = "") -> dict:
+    """Measure the model behind `client`: the same prompt every time, greedy, thinking off
+    where the model allows. quick = one run; full = FULL_RUNS runs, a long-prompt run for
+    reading speed, and the hardware sampled throughout. Returns the result dict that
+    record() and result_lines() take."""
+    from .reader import approx_tokens
+    p = profile
+    switchable = p is None or p.reasoning
+    effort = "none" if switchable else None
+    budget = THINK_BUDGET_FORCED if (p is not None and p.thinks and not switchable) else 0
+    monitor = None
+    if monitor_factory is not None:
+        try:
+            monitor = monitor_factory()
+            monitor.start()
+        except Exception:
+            monitor = None
+    result: dict = {"model": client.model or "", "mode": mode, "runs": [],
+                    "prompt": None, "monitor": None, "error": None}
+
+    def one(messages: list[dict], max_tokens: int) -> dict:
+        stats: dict = {}
+        for kind, payload in client.stream_chat(
+                messages, cancel=cancel, max_tokens=max_tokens,
+                temperature=0.0, reasoning_effort=effort):
+            if not current():
+                break
+            if kind == "done":
+                stats = payload
+        return {"tok_s": stats.get("approx_tok_s"), "gen_tok_s": stats.get("gen_tok_s"),
+                "first_token_s": stats.get("first_token_s"),
+                "tokens": stats.get("pieces", 0), "gen_tokens": stats.get("gen_tokens"),
+                "prompt_tokens": stats.get("prompt_tokens"),
+                "prompt_tok_s": stats.get("prompt_tok_s"), "seconds": stats.get("seconds", 0.0),
+                "model": stats.get("model", ""), "finish_reason": stats.get("finish_reason")}
+
+    try:
+        runs = FULL_RUNS if mode == "full" else 1
+        messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": PROMPT}]
+        for i in range(runs):
+            if not current():
+                break
+            r = one(messages, MAX_TOKENS + budget)
+            result["runs"].append(r)
+            result["model"] = result["model"] or r["model"]
+            info(f"bench run {i + 1}/{runs}: {(r['gen_tok_s'] or r['tok_s'] or 0):.1f} tok/s")
+        if mode == "full" and current():
+            info("bench: reading a long prompt (prompt processing speed)...")
+            long_msgs = [{"role": "user", "content": long_prompt(stamp or datetime.now().isoformat())}]
+            r = one(long_msgs, PROMPT_RUN_TOKENS + budget)
+            if r.get("prompt_tok_s") is None and r.get("first_token_s"):
+                # no server counts: estimate from the time to the first token
+                r["prompt_tokens"] = approx_tokens(long_msgs[0]["content"])
+                r["prompt_tok_s"] = r["prompt_tokens"] / r["first_token_s"]
+                r["estimated"] = True
+            result["prompt"] = r
+    except Exception as exc:  # report it like any other failed run
+        result["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        if monitor is not None:
+            try:
+                result["monitor"] = monitor.stop()
+            except Exception:
+                result["monitor"] = None
+    first = result["runs"][0] if result["runs"] else {}
+    # the old flat fields, for anything that still reads them
+    result.update({"tok_s": median([r.get("gen_tok_s") or r.get("tok_s") for r in result["runs"]]),
+                   "first_token_s": first.get("first_token_s"),
+                   "tokens": first.get("gen_tokens") or first.get("tokens", 0),
+                   "seconds": first.get("seconds", 0.0)})
+    return result
