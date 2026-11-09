@@ -27,6 +27,18 @@ say so in the `/testlog` note.
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
 
+## New in 0.12.1
+
+- [ ] With a model loaded, ⏏ UNLOAD: CH5 (or `nvidia-smi`) shows llama-server gone and
+      the memory free. The button reads ↻ RELOAD; typing a question says the model is
+      unloaded. RELOAD brings the same model back.
+- [ ] LM Studio model loaded: UNLOAD empties LM Studio's memory too.
+- [ ] `/llama update` with a model loaded: "Unloading ... first", CH5 empty during the
+      download, then the model loads again on the new build.
+- [ ] After three updates, `~/Phosphor/engines/builds` holds the oldest build; `/llama`
+      lists it; `/llama use` on it says "bringing back ... from your kept builds" and
+      downloads nothing.
+
 ## New in 0.12
 
 - [ ] `./install.sh` over 0.11: it says your config was unedited and replaced it (or,

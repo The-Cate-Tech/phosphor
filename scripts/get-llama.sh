@@ -24,8 +24,12 @@
 #              PHOSPHOR_ENGINES (default ~/Phosphor/engines): your archive, see below
 #              PHOSPHOR_LLAMA_OFFLINE=1 (use only the archive, never the internet)
 #              PHOSPHOR_LLAMA_ARCHIVE_ONLY=1 (only put this release in the archive)
-#              PHOSPHOR_LLAMA_NOARCHIVE=1 (keep nothing: for a small disk)
-# The build in use and the one before it are kept, so going back is instant.
+#              PHOSPHOR_LLAMA_NOARCHIVE=1 (keep nothing: for a small disk; old builds
+#                                          are then deleted instead of kept)
+# The build in use and the one before it stay installed, so going back is instant. Every
+# older build is moved, whole, to $PHOSPHOR_ENGINES/builds/ (~/Phosphor/engines/builds),
+# never deleted: /llama use TAG moves it back in seconds, with no download. Phosphor
+# never deletes a kept build; you do, when you want the space.
 #
 # The archive: every release file this script downloads is kept, exactly as published,
 # in $PHOSPHOR_ENGINES/llama.cpp/<tag>/, with the matching source code and checksums. A
@@ -59,6 +63,7 @@ latest_tag() {  # the newest release, from where github.com/.../releases/latest 
 }
 
 ARCHIVE="${PHOSPHOR_ENGINES:-$HOME/Phosphor/engines}/llama.cpp"
+BUILDS="${PHOSPHOR_ENGINES:-$HOME/Phosphor/engines}/builds"  # installed builds, set aside
 OFFLINE="${PHOSPHOR_LLAMA_OFFLINE:-}"
 
 ASKED="${PHOSPHOR_LLAMA_TAG:-}"
@@ -211,6 +216,10 @@ TXT
 
 install_build() {  # backend -> 0 if llama-server runs afterwards
     local backend="$1" dest="$ROOT/$TAG-$1" tmp
+    if [ ! -x "$dest/llama-server" ] && [ -x "$BUILDS/$TAG-$backend/llama-server" ]; then
+        say "bringing back llama.cpp $TAG ($backend) from your kept builds"
+        mkdir -p "$ROOT" && rm -rf "$dest" && mv "$BUILDS/$TAG-$backend" "$dest"
+    fi
     if [ -x "$dest/llama-server" ] && "$dest/llama-server" --version >/dev/null 2>&1; then
         say "llama.cpp $TAG ($backend) is already here"
         ln -sfn "$dest" "$ROOT/current"
@@ -288,12 +297,22 @@ case "$ASKED" in
     "") ;;
     *) echo "$TAG" > "$CHOSEN" ;;
 esac
-# keep the build in use and the one before it (a CUDA build is large; two is enough to
-# go back with /llama use)
+# the build in use and the one before it stay installed; older ones are set aside whole
+# in $BUILDS (moved, never deleted), unless you asked to keep nothing
 NOW="$(readlink -f "$ROOT/current")"
 for d in "$ROOT"/*/; do
     d="${d%/}"
-    [ "$d" = "$NOW" ] || [ "$d" = "$PREV" ] || [ "$(basename "$d")" = current ] || rm -rf "$d"
+    name="$(basename "$d")"
+    { [ "$d" = "$NOW" ] || [ "$d" = "$PREV" ] || [ "$name" = current ]; } && continue
+    if [ -n "${PHOSPHOR_LLAMA_NOARCHIVE:-}" ]; then
+        rm -rf "$d"
+        say "removed the old build $name (PHOSPHOR_LLAMA_NOARCHIVE: nothing is kept)"
+    elif [ -e "$BUILDS/$name" ]; then
+        rm -rf "$d"  # the same release and build is already kept there
+    else
+        mkdir -p "$BUILDS" && mv "$d" "$BUILDS/$name" \
+            && say "kept the old build $name in $BUILDS (/llama use ${name%%-*} brings it back)"
+    fi
 done
 devices="$("$ROOT/current/llama-server" --list-devices 2>/dev/null || true)"
 printf '%s\n' "$devices" | sed 's/^/  /'

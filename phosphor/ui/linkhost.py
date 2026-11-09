@@ -113,6 +113,26 @@ class WindowHost(link.Host):
                                       "says why)")
         return prof.name
 
+    def unload(self, timeout: float = 60) -> str:
+        got: dict = {}
+        done = threading.Event()
+
+        def finished(name):
+            got["name"] = name
+            done.set()
+
+        def go():
+            if not self.win.unload_model(then=finished, reason="(asked for by a paired "
+                                                                 "device)"):
+                done.set()
+        self.on_gui(go)
+        if not done.wait(timeout):
+            raise link.LinkError(504, "the model is still unloading; check /v1/link")
+        if not got.get("name"):
+            raise link.LinkError(409, "nothing Phosphor can unload is loaded (CH2 on the "
+                                      "computer says why)")
+        return got["name"]
+
     def chat_target(self) -> tuple[str, str, str]:
         def read():
             w = self.win

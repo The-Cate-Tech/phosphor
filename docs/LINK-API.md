@@ -63,7 +63,7 @@ Every error is JSON with the status code repeated:
 | 401  | no token or the wrong one                                               |
 | 403  | not from a Tailscale address                                            |
 | 404  | no such endpoint, model, or no benchmark yet                            |
-| 409  | a model is already loading, or a benchmark is already running           |
+| 409  | a model is already loading, a benchmark is already running, or nothing to unload |
 | 413  | the body is too big (8 MB for JSON, 32 MB for audio)                    |
 | 415  | audio that can't be decoded                                             |
 | 429  | locked out after too many wrong tokens                                  |
@@ -111,6 +111,13 @@ OpenAI's list shape, with Phosphor's extras:
 
 Waits until the model is loaded, then `{"ok": true, "model": "Qwen3.5-9B-Q4_K_M"}`.
 `409` if another load is under way. Chat requests during a load get `503`.
+
+### `POST /v1/models/unload` — free the computer's memory (since 0.12.1)
+
+No body. Takes the loaded model out of memory, the same as ⏏ UNLOAD on the computer, and
+answers `{"ok": true, "unloaded": "Qwen3.5-9B-Q4_K_M"}`. Chat then gets `503` until
+`/v1/models/load` loads one again. `409` when nothing Phosphor can unload is loaded
+(Strata and other servers manage their own memory) or while a model is loading.
 
 ### `POST /v1/chat/completions` — chat
 

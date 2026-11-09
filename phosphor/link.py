@@ -14,6 +14,7 @@ What a paired device can do (docs/LINK-API.md has the details for app authors):
   GET  /v1/link                 who this is, the model loaded, whether voice is ready
   GET  /v1/models               the models it can switch to (OpenAI-style list)
   POST /v1/models/load          switch model (waits until it is loaded)
+  POST /v1/models/unload        take the model out of memory (RELOAD on the computer)
   POST /v1/chat/completions     chat with the loaded model (OpenAI API, streaming too)
   POST /v1/audio/transcriptions speech to text with Phosphor's Whisper
   POST /v1/audio/speech         text to speech with Phosphor's voice (WAV)
@@ -232,6 +233,7 @@ class Host:
     def status(self) -> dict: ...
     def models(self) -> list[dict]: ...
     def load(self, model_id: str, timeout: float) -> str: ...
+    def unload(self) -> str: ...  # the name unloaded; LinkError(409) when nothing can be
     def chat_target(self) -> tuple[str, str, str]: ...  # (base url, model id, api key)
     def transcribe(self, samples) -> str: ...
     def speak(self, text: str) -> tuple[bytes, int]: ...
@@ -369,6 +371,7 @@ class _Handler(BaseHTTPRequestHandler):
             ("GET", "/v1/link"): self.get_link,
             ("GET", "/v1/models"): self.get_models,
             ("POST", "/v1/models/load"): self.post_load,
+            ("POST", "/v1/models/unload"): self.post_unload,
             ("POST", "/v1/chat/completions"): self.post_chat,
             ("POST", "/v1/audio/transcriptions"): self.post_transcribe,
             ("POST", "/v1/audio/speech"): self.post_speech,
@@ -417,6 +420,12 @@ class _Handler(BaseHTTPRequestHandler):
         finally:
             self.link.loading.release()
         self._send(200, {"ok": True, "model": got})
+
+    def post_unload(self) -> None:
+        if self.link.loading.locked():
+            raise LinkError(409, "a model is loading; wait for it, then unload")
+        self.link.host.note(f"{self.client_address[0]} asked to unload the model")
+        self._send(200, {"ok": True, "unloaded": self.link.host.unload()})
 
     def post_chat(self) -> None:
         if self.link.loading.locked():

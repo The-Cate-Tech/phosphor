@@ -111,6 +111,11 @@ def boot_engine_lines(cfg: dict, profile) -> dict:
 
 
 WHATS_NEW = """## NEW IN PHOSPHOR 0.12: THE FIRST PUBLIC RELEASE
+  ⏏ UNLOAD      beside MODEL: frees the model's memory; ↻ RELOAD brings it
+                back. /unload, /reload. (0.12.1)
+  ENGINE        an update unloads the model first and loads it again after;
+                old builds are kept in ~/Phosphor/engines/builds, never
+                deleted. /llama lists them (0.12.1)
   LICENCE       Phosphor is free software: GPL-3.0-or-later. Every part it
                 ships or fetches was checked: /licence, docs/LICENSING.md
   KOKORO        a far more natural voice (Apache-2.0), still on the
@@ -457,6 +462,10 @@ class MainWindow(QMainWindow):
                                   "IMPORT from LM Studio or Alpaca), then LM Studio and "
                                   "Strata when you have them.")
         self.model_btn.clicked.connect(self._model_clicked)
+        self.unload_btn = FitButton("⏏ UNLOAD", short="⏏")
+        self.unload_btn.clicked.connect(self._unload_clicked)
+        self._unloaded = None  # the model UNLOAD set aside, for RELOAD
+        self._show_unload()
         self.tools_btn = FitButton(objectName="toolsButton")
         self.tools_btn.setToolTip(
             "What the model may use: web search, Wikipedia, vatican.va, reading pages, and "
@@ -474,7 +483,8 @@ class MainWindow(QMainWindow):
                                  "/theme lists them. Your choice is remembered.")
         self.look_btn.clicked.connect(lambda: self.set_look(theme.next_name()))
         self._show_look()
-        # five rows: talking, the answer, the model, what it may use and how it looks,
+        # five rows: talking, the answer, the model (and UNLOAD), what it may use and how it
+        # looks,
         # then CH1's own (the shell, and Strata where it is installed)
         grid.addWidget(self.voice_btn, 0, 0)
         grid.addWidget(self.ptt_btn, 0, 1)
@@ -482,7 +492,8 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.hush_btn, 1, 0)
         grid.addWidget(self.effort_btn, 1, 1)
         grid.addWidget(self.forget_btn, 1, 2)
-        grid.addWidget(self.model_btn, 2, 0, 1, 3)
+        grid.addWidget(self.model_btn, 2, 0, 1, 2)
+        grid.addWidget(self.unload_btn, 2, 2)
         grid.addWidget(self.tools_btn, 3, 0)
         grid.addWidget(self.card_btn, 3, 1)
         grid.addWidget(self.look_btn, 3, 2)
@@ -496,7 +507,8 @@ class MainWindow(QMainWindow):
             self.launch_btn.hide()
             self.stop_btn.hide()
         for b in (self.voice_btn, self.ptt_btn, self.hush_btn, self.effort_btn,
-                  self.forget_btn, self.model_btn, self.tools_btn, self.card_btn,
+                  self.forget_btn, self.model_btn, self.unload_btn, self.tools_btn,
+                  self.card_btn,
                   self.look_btn, self.shell_btn, self.launch_btn, self.stop_btn,
                   *self.task_btns.values()):
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # never squashed flat
@@ -773,6 +785,15 @@ class MainWindow(QMainWindow):
             self._note("No model yet. /start walks you through getting one (two minutes), "
                        "or press MODEL: GET STARTER or IMPORT.", theme.AMBER)
             return
+        if self._unloaded is not None:
+            self._note(f"{self._unloaded.name} is unloaded (its memory is free). ↻ RELOAD or "
+                       "/reload brings it back; MODEL picks another.", theme.AMBER)
+            return
+        if self._server_model is None and getattr(self, "_llama_job", None) is not None:
+            self._note("llama.cpp is being updated, so the model is unloaded for now. It "
+                       "comes back when the update is done (HUSH stops the update).",
+                       theme.AMBER)
+            return
         if self._server_model is None:
             prof = self.engine.profile
             if prof is None or prof.source == "builtin":
@@ -898,6 +919,94 @@ class MainWindow(QMainWindow):
         for then in waiters:
             then()
 
+    # ---------------------------------------------------------------- unload
+    def _show_unload(self) -> None:
+        if self._unloaded is not None:
+            self.unload_btn.setText("↻ RELOAD")
+            self.unload_btn.setToolTip(f"Load {self._unloaded.name} again (/reload)")
+        else:
+            self.unload_btn.setText("⏏ UNLOAD")
+            self.unload_btn.setToolTip(
+                "Take the model out of memory: its graphics memory and RAM are free for a "
+                "game, Resolve or another model. RELOAD brings it back (/unload, /reload).")
+
+    def _unload_clicked(self) -> None:
+        if self._unloaded is not None:
+            self.reload_model()
+        else:
+            self.unload_model()
+
+    def unload_model(self, then=None, reason: str = "") -> bool:
+        """Free the model's memory and remember it for RELOAD. Phosphor's own engine:
+        llama-server stops. LM Studio: its models are unloaded. Strata and other servers
+        hold their own memory, so this says how to free it there. `then(name or None)`
+        runs on the GUI thread when it is done. Returns whether anything is unloading."""
+        prof = self.engine.profile
+        if self._load_cancel is not None:  # loading: stop that instead
+            self._load_cancel.set()
+            self._note("Load cancelled; nothing is loaded now.", theme.AMBER)
+            if then:
+                then(None)
+            return False
+        if self._unloaded is not None:
+            self._note(f"{self._unloaded.name} is already unloaded. ↻ RELOAD brings it back.",
+                       theme.DIM)
+            if then:
+                then(None)
+            return False
+        why = ""
+        if prof is None or prof.source == "builtin" or prof.kind == "strata":
+            why = ("Strata holds its own model: STOP STRATA frees its memory."
+                   if self.stop_btn.isVisible() else "No model is loaded.")
+        elif prof.kind == "link":
+            why = (f"{prof.name} runs on the other computer, so nothing is loaded here. "
+                   "Its own UNLOAD frees it there.")
+        elif not (prof.is_folder or prof.is_lmstudio):
+            why = (f"{prof.name} runs in another program ({prof.url}): unload it there. "
+                   "Phosphor only talks to it.")
+        elif prof.is_folder and (llamacpp.current is None or not llamacpp.current.running):
+            why = f"{prof.name} isn't loaded right now: MODEL loads it."
+        if why:
+            self._note(why, theme.DIM)
+            if then:
+                then(None)
+            return False
+        self.engine.cancel()
+        self._unloaded = prof
+        self._show_unload()
+        lm, say = self.cfg["lmstudio"], self.bridge.info.emit
+
+        def work():
+            if prof.is_folder:
+                llamacpp.stop_current()
+            else:
+                models.unload_all(lm["url"], say, prof.api_key or lm.get("api_key", ""))
+            return prof.name
+
+        def done(result):
+            self._server_model = None
+            self._poll_server()
+            self._refresh_pages()
+            if isinstance(result, Exception):
+                self._note(f"Unloading {prof.name} failed: {result}", theme.AMBER)
+            else:
+                self._note(f"Unloaded {prof.name}" + (f" {reason}" if reason else "")
+                           + ": its memory is free. ↻ RELOAD (or /reload) brings it back.",
+                           theme.GREEN)
+            if then:
+                then(None if isinstance(result, Exception) else result)
+        self.run_bg(work, done)
+        return True
+
+    def reload_model(self) -> None:
+        prof = self._unloaded
+        if prof is None:
+            self._note("Nothing was unloaded. MODEL picks a model.", theme.DIM)
+            return
+        self._unloaded = None
+        self._show_unload()
+        self.switch_model(prof)
+
     def switch_model(self, profile, free_memory: bool = True) -> None:
         lm = self.cfg["lmstudio"]
         if profile.is_lmstudio and not profile.api_key:
@@ -976,6 +1085,8 @@ class MainWindow(QMainWindow):
             return
         self._apply_profile(profile, model_id)
         models.set_active(profile)
+        self._unloaded = None
+        self._show_unload()
         self._last_turn = {}
         if profile.is_folder:
             QTimer.singleShot(0, lambda: self.commands.guide_event("folder_model_ready"))

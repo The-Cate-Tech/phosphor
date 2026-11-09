@@ -19,6 +19,29 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.12.1 (2026-11-09): unload, and engines kept
+
+- **⏏ UNLOAD beside MODEL** takes the model out of memory: Phosphor's llama-server stops,
+  or LM Studio unloads its models. Its graphics memory and RAM are free for a game,
+  Resolve or another program. The button becomes **↻ RELOAD**, which loads the same
+  model again. `/unload` and `/reload` do the same. Strata, remote and other servers
+  hold their own memory, so Phosphor says how to free it there instead of pretending.
+  Typing while unloaded says so instead of failing.
+- **Phosphor Link: `POST /v1/models/unload`**, so the phone app can free the computer's
+  memory (`docs/LINK-API.md`).
+- **An engine update or switch unloads the model first** (`/llama update`, `/llama use`,
+  the ENGINE window, `/setup`). Nothing runs on files being swapped, and the new build's
+  start-up checks see the whole card. The model loads again when it's done: on the new
+  build, or on the one you had if the update failed. A model you unloaded yourself stays
+  unloaded. Keeping a copy (`/llama archive`) changes nothing that runs, so it leaves
+  the model loaded.
+- **Old engine builds are kept, not deleted.** The build in use and the one before it
+  stay installed, as before. Every older one is now moved whole to
+  `~/Phosphor/engines/builds/` instead of being deleted. `/llama use TAG` moves it back
+  in seconds, with no download. `/llama` and the ENGINE window list them with their
+  sizes. Phosphor never deletes one; `PHOSPHOR_LLAMA_NOARCHIVE=1` still means "keep
+  nothing" for a small disk.
+
 ## 0.12.0 (2026-11-09): free software, a real voice, every MB of VRAM
 
 The first public release.

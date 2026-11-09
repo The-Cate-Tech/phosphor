@@ -42,6 +42,12 @@ class FakeHost(link.Host):
         self.loaded = model_id
         return model_id
 
+    def unload(self):
+        if not self.loaded:
+            raise link.LinkError(409, "nothing to unload")
+        name, self.loaded = self.loaded, ""
+        return name
+
     def chat_target(self):
         return self.chat_url, self.loaded, ""
 
