@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Offscreen GUI run: launches a fake monitor in the CRT, sends a typed message to
 a mock Strata, wiggles the scope, then saves a screenshot.
 

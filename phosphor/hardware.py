@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Reads the machine: the CPU and its generation, RAM, and every GPU it can find.
 
 NVIDIA cards come from nvidia-smi (memory, load, temperature, power, PCIe link).

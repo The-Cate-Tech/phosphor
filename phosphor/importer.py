@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Bring models from LM Studio and Ollama (which Alpaca runs inside it) into your
 Phosphor models folder, so Phosphor's own engine runs them and no other app is needed.
 

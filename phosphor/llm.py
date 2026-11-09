@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Streaming client for Strata's OpenAI-compatible API (standard library only).
 
 Strata streams reasoning as `reasoning_content`, supports `reasoning_effort`

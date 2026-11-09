@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 # Phosphor installer. Works in your home folder; asks for sudo only to install a
 # missing audio tool. Safe to run again: it upgrades in place and keeps your settings.
 #
@@ -26,7 +28,7 @@ BIN="$HOME/.local/bin"
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS="$SHARE/applications"
 ICONS="$SHARE/icons/hicolor"
-VOICE="${PHOSPHOR_VOICE:-en_US-lessac-medium}"
+VOICE="${PHOSPHOR_VOICE:-kokoro}"  # kokoro, or a Piper voice such as en_US-libritts_r-medium
 WHISPER="${PHOSPHOR_WHISPER:-small.en}"
 GPU_WHISPER=0
 LLAMA=auto
@@ -168,7 +170,7 @@ fi
 
 say "Config"
 # configs written by earlier installers and never edited get replaced quietly
-UNTOUCHED="c3d56b16d2a66403d0963ddea022b95cc046f04a5b778ee0d0de9ac69294999a 1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60 3ad05e02480b0309cfa010d76fe47f5b65c23d6ec098d3027d6c545c497e2b4f b946f74954b9ceae2e43a01792c9214bfa91906e50d92111c8daafca40078774 5c5cd9956f8256490135489520cf068bcf5983d16d77220e4d66a7168ecfa16e 56a042917602ca2a64f69807cb5608aa45fa0dfdfd61fb105c8059f7853266ba 14ffb906ce69b71877eab837e4a3dfd8c31698a9fb2b48de44e1b378d98b24c7 58ece48b35c92fedde77d9d8fc73968732485dc265f5975c3cd9935f318a9827 0e6bd831bcd6f49c5e23ee4afbd3c3eb9702f62905129bb047e0497c9206e3e4 a07a49fc8d413bfa2adaa952d9c1d87dcc3cefba1028456e362d43ca93f2867f 06600091aaf9836d834b31c568dd5eaa6c729733cd61f0d3398910c00d91b039"
+UNTOUCHED="c3d56b16d2a66403d0963ddea022b95cc046f04a5b778ee0d0de9ac69294999a 1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60 3ad05e02480b0309cfa010d76fe47f5b65c23d6ec098d3027d6c545c497e2b4f b946f74954b9ceae2e43a01792c9214bfa91906e50d92111c8daafca40078774 5c5cd9956f8256490135489520cf068bcf5983d16d77220e4d66a7168ecfa16e 56a042917602ca2a64f69807cb5608aa45fa0dfdfd61fb105c8059f7853266ba 14ffb906ce69b71877eab837e4a3dfd8c31698a9fb2b48de44e1b378d98b24c7 58ece48b35c92fedde77d9d8fc73968732485dc265f5975c3cd9935f318a9827 0e6bd831bcd6f49c5e23ee4afbd3c3eb9702f62905129bb047e0497c9206e3e4 a07a49fc8d413bfa2adaa952d9c1d87dcc3cefba1028456e362d43ca93f2867f 06600091aaf9836d834b31c568dd5eaa6c729733cd61f0d3398910c00d91b039 9c4fd7bc93867731439d219cc5b0f1531e143cb937237ec94e4f3eab775a97b0"
 if [ -f "$CONF/config.toml" ]; then
     cur="$(sha256sum "$CONF/config.toml" | cut -d' ' -f1)"
     if cmp -s "$CONF/config.toml" "$SRC/config.example.toml"; then
@@ -215,11 +217,11 @@ fi
 if [ "${PHOSPHOR_SKIP_DOWNLOADS:-0}" = 1 ]; then
     say "Skipping voice and Whisper downloads (PHOSPHOR_SKIP_DOWNLOADS=1)"
 else
-    say "Piper voice $VOICE (one-time download from Hugging Face)"
-    if [ -f "$DATA/voices/$VOICE.onnx" ]; then
-        echo "already have it"
-    else
-        "$BIN/phosphor" --get-voice "$VOICE"
+    say "Voice: $VOICE (one-time download from Hugging Face, checked against its SHA-256)"
+    "$BIN/phosphor" --get-voice "$VOICE"
+    if grep -q 'en_US-lessac' "$CONF/config.toml" 2>/dev/null; then
+        echo "  note: your config uses the Lessac voice, trained on research-only recordings."
+        echo "  Phosphor 0.12 defaults to Kokoro (Apache-2.0). Switch any time with /voice kokoro."
     fi
     say "Whisper model $WHISPER (one-time download from Hugging Face)"
     "$VENV/bin/python" -c "

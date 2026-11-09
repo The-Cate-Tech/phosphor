@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Colors, effects and the control-panel stylesheet, as switchable looks.
 
 A look is a complete set of tokens: the panel, the CRT screen's palette, the monitor

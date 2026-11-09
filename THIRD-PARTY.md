@@ -1,0 +1,87 @@
+# Third-party software, models and voices
+
+Phosphor is GPL-3.0-or-later ([LICENSE](LICENSE)). It stands on the work below. Each part
+keeps its own licence, and every one of them is compatible with Phosphor's.
+[docs/LICENSING.md](docs/LICENSING.md) explains how that was checked and keeps the checks
+honest from one version to the next.
+
+Versions are the ones Phosphor 0.12.0 was tested with. Newer ones that a `pip install`
+picks up keep the same licences unless their projects change them, and
+`tests/test_licences.py` fails if they do.
+
+## Installed with Phosphor (Python packages)
+
+`install.sh` installs these from PyPI. The AppImage carries them inside itself.
+
+| package | version | licence | source |
+|---|---|---|---|
+| PySide6 (Qt for Python) and shiboken6; the AppImage uses PySide6-Essentials | 6.12.0 | LGPL-3.0-only (or GPL-2.0/3.0) | https://code.qt.io/cgit/pyside/pyside-setup.git/ |
+| Qt 6 (the libraries inside the PySide6 wheels) | 6.12 | LGPL-3.0-only | https://download.qt.io/official_releases/qt/ |
+| pyte | 0.8.2 | LGPL-3.0 | https://github.com/selectel/pyte |
+| piper-tts (Piper), with espeak-ng built in | 1.8.0 | GPL-3.0-or-later | https://github.com/OHF-Voice/piper1-gpl |
+| espeak-ng (inside piper-tts: phonemes for Piper and Kokoro) | bundled | GPL-3.0-or-later | https://github.com/espeak-ng/espeak-ng |
+| faster-whisper | 1.2.1 | MIT | https://github.com/SYSTRAN/faster-whisper |
+| CTranslate2 | 4.8.4 | MIT (text in `licenses/MIT-CTranslate2.txt`) | https://github.com/OpenNMT/CTranslate2 |
+| onnxruntime | 1.31.1 | MIT | https://github.com/microsoft/onnxruntime |
+| PyAV (av) | 19.0.2 | BSD-3-Clause | https://github.com/PyAV-Org/PyAV |
+| FFmpeg, inside the PyAV wheel | 9.0.1 | GPL-3.0 as built: `--enable-version3` with x264 and x265 linked in | https://github.com/pyav-org/pyav-ffmpeg (build), https://ffmpeg.org/download.html (source) |
+| x264, x265, dav1d, SVT-AV1, libvpx, libwebp, opus, LAME, GnuTLS, nettle, GMP and others inside the PyAV wheel | as built | x264, x265: GPL-2.0-or-later; GnuTLS, nettle, GMP: LGPL; the rest BSD-style | listed by https://github.com/pyav-org/pyav-ffmpeg |
+| numpy, with OpenBLAS and libgfortran inside | 2.5.4 | BSD-3-Clause (and 0BSD, MIT, Zlib, CC0 parts); libgfortran: GPL-3.0 with the GCC Runtime Library Exception | https://github.com/numpy/numpy |
+| gguf (from llama.cpp) | 0.19.0 | MIT | https://github.com/ggml-org/llama.cpp |
+| segno | 1.6.6 | BSD-3-Clause | https://github.com/heuer/segno |
+| huggingface_hub, hf-xet | 2.4.0, 1.8.0 | Apache-2.0 | https://github.com/huggingface/huggingface_hub |
+| tokenizers | 0.23.3 | Apache-2.0 (text in `licenses/Apache-2.0.txt`) | https://github.com/huggingface/tokenizers |
+| flatbuffers | 25.12.19 | Apache-2.0 (text in `licenses/Apache-2.0.txt`) | https://github.com/google/flatbuffers |
+| protobuf | 7.36.2 | BSD-3-Clause | https://github.com/protocolbuffers/protobuf |
+| requests | 2.34.2 | Apache-2.0 | https://github.com/psf/requests |
+| packaging | 26.3 | Apache-2.0 or BSD-2-Clause | https://github.com/pypa/packaging |
+| certifi | 2026.10.23 | MPL-2.0 | https://github.com/certifi/python-certifi |
+| tqdm | 4.70.1 | MPL-2.0 and MIT | https://github.com/tqdm/tqdm |
+| anyio, charset-normalizer, filelock, h11, pathvalidate, pyyaml, truststore, urllib3, wcwidth | various | MIT | their PyPI pages |
+| click, fsspec, httpx2, httpcore2, idna | various | BSD-3-Clause | their PyPI pages |
+| typing_extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions |
+
+The AppImage also carries CPython 3.12 from python-build-standalone (PSF-2.0, with the
+licences of the libraries it bundles inside it) and the AppImage runtime (MIT).
+
+## Run as separate programs, fetched when you ask
+
+| what | licence | source |
+|---|---|---|
+| llama.cpp (`llama-server`), from its GitHub releases. Phosphor archives each release with its source code in `~/Phosphor/engines` | MIT | https://github.com/ggml-org/llama.cpp |
+| NVIDIA's CUDA runtime in llama.cpp's CUDA builds, and the cuBLAS and cuDNN wheels `install.sh --gpu-whisper` installs | NVIDIA's own redistribution terms | NVIDIA. Phosphor never ships these. Your computer fetches them from their publishers |
+| Strata, a separate project Phosphor can talk to | MIT | https://github.com/Niko1221/Strata |
+| Image servers (ComfyUI, Forge, Automatic1111) | their own | Phosphor only talks to one you run |
+
+## Models and voices Phosphor offers to download
+
+None are shipped with Phosphor. Your computer fetches each from Hugging Face when you
+ask, checked against Hugging Face's SHA-256.
+
+| what | weights | trained on | where |
+|---|---|---|---|
+| Kokoro 82M v1.0 (ONNX export), the default voice | Apache-2.0 | public domain, Apache/MIT and CC BY audio plus synthetic audio, per its model card. Its CC BY sources: Koniwa `tnc` (CC BY 3.0) and SIWIS (CC BY 4.0) | https://huggingface.co/hexgrad/Kokoro-82M, https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX |
+| Piper `en_US-libritts_r-medium`, the light voice | MIT | LibriTTS-R (CC BY 4.0) | https://huggingface.co/rhasspy/piper-voices |
+| Whisper `small.en` (CTranslate2 conversion), speech to text | MIT | OpenAI's Whisper | https://huggingface.co/Systran/faster-whisper-small.en |
+| The `/get` and PICK FOR ME language models | Apache-2.0, each listed in `phosphor/catalog.py` with its source | their publishers' | each entry's Hugging Face repository |
+
+**Credit asked for by CC BY:** LibriTTS-R: Y. Koizumi, H. Zen, S. Karita, Y. Ding,
+K. Yatabe, N. Morioka, M. Bacchiani, Y. Zhang, W. Han and A. Bapna, "LibriTTS-R: A
+Restored Multi-Speaker Text-to-Speech Corpus", arXiv, 2023, CC BY 4.0,
+https://www.openslr.org/141/. It is derived from LibriTTS and LibriSpeech (CC BY 4.0),
+which come from LibriVox's public-domain audiobooks.
+
+## Source code for the GPL and LGPL parts
+
+When you get Phosphor's AppImage you get object code of GPL and LGPL software: Qt and
+PySide6, pyte, Piper and espeak-ng, and FFmpeg with x264 and x265. You're entitled to its
+source code. It is on the same release page as the AppImage, in
+`Phosphor-<version>-sources.tar`, which `scripts/build-appimage.sh` makes: the source
+packages from PyPI of every GPL or LGPL Python package inside, and `SOURCES.txt` with the
+exact version and upstream source of each library, Qt and FFmpeg included, whose source
+is too large to repeat.
+
+Written offer: for three years from the date of any Phosphor release, Dennis Godowsky
+will provide the complete corresponding source code of the GPL and LGPL parts of that
+release, at no more than the cost of providing it, to anyone who asks through the
+project's issue tracker. Phosphor's own source is always the repository itself.

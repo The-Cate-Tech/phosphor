@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Stands in for llama.cpp's llama-server in tests: prints the log lines a real one
 prints while loading (device buffers, layers, model info), then serves the few
 endpoints Phosphor uses, with llama-server's `timings` in the last streamed chunk.

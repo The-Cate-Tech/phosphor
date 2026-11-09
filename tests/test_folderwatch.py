@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """A .gguf dropped into the models folder (or onto the window) registers by itself."""
 
 import os

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """A tiny stand-in for Strata's OpenAI-compatible server, for tests and demos.
 
 style="tags":      reasoning arrives as <think>...</think> inside content

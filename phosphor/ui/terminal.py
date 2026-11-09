@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """A real terminal (pty + pyte emulator) drawn as a glowing CRT.
 
 Strata's monitor runs inside it exactly as it would in Konsole: keys are passed
@@ -219,7 +221,8 @@ def key_to_bytes(key: int, text: str, modifiers) -> bytes | None:
 
 # ------------------------------------------------------------------ widget
 
-CHANNEL_KEYS = {Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats", Qt.Key_4: "experts"}
+CHANNEL_KEYS = {Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats", Qt.Key_4: "experts",
+                Qt.Key_5: "vram"}
 
 _BLOCKS = {  # block elements drawn as exact rectangles so bars line up
     "█": (0, 0, 1, 1), "▀": (0, 0, 1, .5), "▄": (0, .5, 1, .5), "▌": (0, 0, .5, 1),
@@ -274,8 +277,8 @@ BOOT_TEXT = [
 
 
 CHANNELS = [("strata", "CH1 ENGINE"), ("chat", "CH2 CHAT"), ("stats", "CH3 STATS"),
-            ("experts", "CH4 EXPERTS")]
-PAGES = ("stats", "experts")  # drawn from data by the window, not typed into
+            ("experts", "CH4 EXPERTS"), ("vram", "CH5 VRAM")]
+PAGES = ("stats", "experts", "vram")  # drawn from data by the window, not typed into
 
 
 class CRTTerminal(QWidget):
@@ -771,7 +774,8 @@ class CRTTerminal(QWidget):
 
     def _update_buttons(self) -> None:
         h, w = self.height(), self.width()
-        self.update(QRectF(30, h - 30, 440, 24).toAlignedRect())
+        right = max((r.right() for _, _, r in self._channel_buttons()), default=440)
+        self.update(QRectF(30, h - 30, right - 20, 24).toAlignedRect())
         self.update(QRectF(w - 52, h - 28, 24, 24).toAlignedRect())
 
     def mousePressEvent(self, event) -> None:

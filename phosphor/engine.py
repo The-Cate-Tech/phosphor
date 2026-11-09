@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """The voice loop: listen -> detect end of turn -> Whisper -> Strata -> speak.
 
 No Qt in here, so it can be tested headless. The GUI passes in callbacks.
@@ -223,7 +225,8 @@ class VoiceEngine:
                     self.cb.info(f"Loading voice '{self.cfg['tts']['backend']}'...")
                     try:
                         self.tts = self.registry.make_tts(self.cfg)
-                        self.cb.info("Voice ready.")
+                        note = getattr(self.tts, "fallback_note", "")
+                        self.cb.info(f"Voice ready. {note}" if note else "Voice ready.")
                     except Exception as exc:
                         self.cb.error(f"Voice could not load: {type(exc).__name__}: {exc}")
                 if self._state == LOADING:
@@ -394,6 +397,29 @@ class VoiceEngine:
         if with_tools:
             parts.append(tool_prompt(self.toolbox.tools))
         return " ".join(parts)
+
+    def reload_voice(self) -> None:
+        """After /voice: drop the voice and load the one the config now names."""
+        self.tts = None
+        self.load_models(need_stt=False)
+
+    def test_voice(self, text: str) -> dict:
+        """Synthesize `text` with the voice now loaded, time it and speak it (on the
+        caller's thread, so call it from a worker). {"seconds", "audio_s", "rtf"}."""
+        tts = self.tts
+        if tts is None:
+            raise RuntimeError("no voice is loaded (SPEAK off, or it is still loading)")
+        start = time.perf_counter()
+        pcm, rate = tts.synthesize(text)
+        took = time.perf_counter() - start
+        audio_s = len(pcm) / 2 / rate if rate else 0.0
+        with self._lock:
+            self._turn += 1
+            turn = self._turn
+        self._audio.put((turn, pcm, rate))
+        self._audio.put((turn, None, 0))
+        return {"seconds": took, "audio_s": audio_s,
+                "rtf": took / audio_s if audio_s else None, "rate": rate}
 
     def run_bench(self, mode: str = "quick") -> None:
         """Measure this model's speed (queued like a question, so it never overlaps one).
@@ -756,10 +782,11 @@ class VoiceEngine:
                 self._audio.put((turn, None, 0))
                 continue
             spoken = clean_for_speech(text)
-            if not spoken or self.tts is None:
+            tts = self.tts  # /voice may swap it while this line is spoken
+            if not spoken or tts is None:
                 continue
             try:
-                pcm, rate = self.tts.synthesize(spoken, thought=thought)
+                pcm, rate = tts.synthesize(spoken, thought=thought)
             except Exception as exc:
                 self.cb.error(f"Voice failed: {exc}")
                 continue

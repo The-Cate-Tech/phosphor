@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """0.7: /start, /import, /engines, /doctor, /compare and /card, through a real
 (offscreen) window with a fake llama-server and a mock Strata."""
 

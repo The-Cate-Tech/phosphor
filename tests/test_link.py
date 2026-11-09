@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Phosphor Link: Tailscale addresses only, a token, every endpoint the phone app uses,
 and another Phosphor used as a remote engine."""
 

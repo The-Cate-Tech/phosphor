@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Every slash command, with no arguments and with a few odd ones, runs without a Python
 error, before and after a model is loaded. Catches the crash nobody thought to test."""
 

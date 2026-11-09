@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Phosphor Link: your models, voice and benchmarks, from your phone or another computer,
 over Tailscale only.
 

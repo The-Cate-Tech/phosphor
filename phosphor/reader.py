@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/read: hand the model a local file to talk about. Nothing leaves the machine.
 
 Plain text and code are read directly; PDFs through `pdftotext` (poppler-utils);

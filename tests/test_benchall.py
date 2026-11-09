@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Bench every model in one go: planning (skip what can't run), the window's run (load,
 bench, next, put the old model back, export), and phosphor --bench-all without a window."""
 

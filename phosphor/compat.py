@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Can the llama.cpp Phosphor has run this .gguf? Answered before you try, where it can be.
 
 GGUF is llama.cpp's own file format, but not every .gguf is a chat model llama.cpp can

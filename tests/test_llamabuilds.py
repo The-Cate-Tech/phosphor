@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/llama: which llama.cpp build Phosphor runs, updating to the newest, going back.
 get-llama.sh itself downloads from GitHub; here a stand-in does what it does on disk."""
 

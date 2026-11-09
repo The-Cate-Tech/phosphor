@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 from phosphor import __version__
 from phosphor.models import Profile
 from phosphor.trace import SEP, format_trace, last_pieces

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Checksums for your models: a SHA256SUMS file in each models folder, and a check that
 nothing changed since.
 
@@ -318,4 +320,39 @@ def remote_sha256(repo: str, filename: str, timeout: float = 20.0) -> str | None
         oid = ((item or {}).get("lfs") or {}).get("oid", "")
         if len(oid) == 64:
             return oid.lower()
+    return None
+
+
+def git_oid(path: Path) -> str:
+    """The git blob id of a file (sha1 of "blob <size>\\0" and its bytes): what Hugging
+    Face publishes for a small file it keeps in git rather than in LFS."""
+    h = hashlib.sha1(f"blob {path.stat().st_size}\0".encode())
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(4 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def remote_git_oid(repo: str, filename: str, timeout: float = 20.0) -> str | None:
+    """"git:<sha1>" for a small file Hugging Face keeps in git (no LFS, so no SHA-256),
+    from the API's paths-info. None when there is none. Raises OSError when Hugging Face
+    can't be reached."""
+    from .getmodel import HF, USER_AGENT
+    api = f"{HF}/api/models/{repo}/paths-info/main"
+    body = json.dumps({"paths": [filename]}).encode()
+    req = urllib.request.Request(api, data=body, headers={
+        "User-Agent": USER_AGENT, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            info = json.loads(resp.read())
+    except urllib.error.HTTPError:
+        return None
+    except (urllib.error.URLError, ValueError) as exc:
+        raise OSError(f"could not reach Hugging Face: {exc}") from exc
+    for item in info if isinstance(info, list) else []:
+        item = item or {}
+        oid = str(item.get("oid", "")).lower()
+        if not item.get("lfs") and len(oid) == 40 and all(c in "0123456789abcdef"
+                                                          for c in oid):
+            return "git:" + oid
     return None

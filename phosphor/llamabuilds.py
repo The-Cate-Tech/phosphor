@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Which llama.cpp builds Phosphor has, and switching between them (/llama).
 
 llama.cpp publishes a new release almost every day, and support for a new model

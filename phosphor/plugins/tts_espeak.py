@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """espeak-ng text-to-speech: tiny, instant, and gloriously robotic. On theme."""
 
 from __future__ import annotations

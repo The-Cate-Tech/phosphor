@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """What is inside a .gguf file, read from its header only (the weights are never
 loaded): architecture, layer count, experts, context length, and how many bytes
 each layer's experts and everything else take.

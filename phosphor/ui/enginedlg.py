@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """The ENGINE window: every llama.cpp build Phosphor has or keeps, and what to do with them.
 
 Opened from MODEL (⚙ ENGINE) or /llama settings. It lists the builds installed and the

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Models must hear only what they need: no hidden story, no invented user turns."""
 
 import time

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Shared test setup: the windows under test behave like Dennis's laptop, where Strata
 is installed, unless a test says otherwise (pass strata=False via the fixture)."""
 
@@ -98,3 +100,12 @@ def _private_tools(monkeypatch, tmp_path_factory, request):
     monkeypatch.setattr(sums, "_sources_path", lambda: d / "model-sources.json")
     pics = tmp_path_factory.mktemp("Pictures")
     monkeypatch.setattr(images, "folder", lambda cfg: pics)
+
+
+@pytest.fixture(autouse=True)
+def _private_voices(monkeypatch, tmp_path_factory):
+    """Voices a test fetches, and the /voice choice it saves, stay in that test."""
+    from phosphor import voices
+    home = tmp_path_factory.mktemp("voices")
+    monkeypatch.setattr(voices, "VOICES_DIR", home)
+    monkeypatch.setattr(voices, "_choice_path", lambda: home / "voice.json")

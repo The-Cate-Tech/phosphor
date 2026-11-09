@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Instrument cluster under the CRT: CPU, RAM and every GPU (NVIDIA, AMD, Intel), live."""
 
 from __future__ import annotations

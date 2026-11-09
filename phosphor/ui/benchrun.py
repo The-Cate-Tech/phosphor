@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/bench all in the window: load each folder model, bench it, next; then put back the
 model you had and save the table (benchall.py does the planning and the export)."""
 

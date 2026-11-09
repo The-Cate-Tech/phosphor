@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Where a model's bytes live while it runs, and what that costs per token.
 
 Three levels of memory, each read at its own speed:

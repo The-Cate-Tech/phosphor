@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Models that failed to load are remembered per llama.cpp build and per file."""
 
 from phosphor import llamacpp, loadfail, models

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 # Phosphor settings. Copied to ~/.config/phosphor/config.toml on install.
 # Anything you delete falls back to the built-in default.
 # `phosphor --check` shows what "auto" settings turned into on this machine.
@@ -49,8 +51,14 @@ cpu_threads = "auto"       # auto = every physical core (Whisper runs between St
 preload = true             # load Whisper at startup (about 1 GB RAM) instead of on first use
 
 [tts]
-backend = "piper"          # piper (natural), espeak (retro robot), none
-piper_voice = "~/.local/share/phosphor/voices/en_US-lessac-medium.onnx"
+# Every voice Phosphor fetches is free to use for anything: its weights AND the recordings
+# it learned from (docs/LICENSING.md). /voice lists them, switches and downloads.
+backend = "kokoro"         # kokoro (most natural), piper (light), espeak (retro robot), none
+kokoro_voice = "af_heart"  # /voice lists the others: am_michael, bf_emma, bm_george...
+kokoro_model = "model.onnx"  # or "model_quantized.onnx": 92 MB instead of 326, a bit rougher
+kokoro_speed = 1.0
+kokoro_threads = "auto"    # auto = half the processor's cores, at most 4
+piper_voice = "~/.local/share/phosphor/voices/en_US-libritts_r-medium.onnx"
 piper_length_scale = 1.0   # < 1 talks faster
 thought_length_scale = 0.85
 espeak_voice = "en-us"

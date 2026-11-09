@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """A pretend image server that speaks ComfyUI, Automatic1111/Forge or the OpenAI images
 API, enough for Phosphor's image tool. It returns a small striped PNG."""
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Help for people new to local AI: a glossary, a model-name decoder and a
 "will it fit?" estimate. Everything here works offline and needs no model.
 
@@ -108,8 +110,9 @@ GLOSSARY: dict[str, tuple[str, str]] = {
     "whisper": ("Whisper", "OpenAI's open speech-recognition model, run here through "
                 "faster-whisper. It turns your voice into text on this machine. small.en "
                 "is a good balance of speed and accuracy for English."),
-    "tts": ("Text to speech", "The voice that reads answers aloud. Phosphor uses Piper, a "
-            "small local neural voice, so speech never leaves the machine either."),
+    "tts": ("Text to speech", "The voice that reads answers aloud. Phosphor uses Kokoro, an "
+            "82-million-parameter neural voice, or the lighter Piper, both on this machine, so "
+            "speech never leaves it either. /voice switches and shows each one's licence."),
     "strata": ("Strata", "The engine Phosphor starts by default. It runs big mixture-of-"
                "experts models on modest GPUs by keeping the experts in system RAM, and "
                "it speaks the same API as OpenAI, so any app can talk to it."),

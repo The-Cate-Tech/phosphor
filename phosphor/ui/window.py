@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Main window: the CRT on the left, the comms panel on the right."""
 
 from __future__ import annotations
@@ -108,7 +110,19 @@ def boot_engine_lines(cfg: dict, profile) -> dict:
             "hint2": f"or {B}[MODEL] → ⇄ IMPORT{R} it so Phosphor runs it by itself."}
 
 
-WHATS_NEW = """## NEW IN PHOSPHOR 0.11
+WHATS_NEW = """## NEW IN PHOSPHOR 0.12: THE FIRST PUBLIC RELEASE
+  LICENCE       Phosphor is free software: GPL-3.0-or-later. Every part it
+                ships or fetches was checked: /licence, docs/LICENSING.md
+  KOKORO        a far more natural voice (Apache-2.0), still on the
+                processor. /voice switches, /voice list has 28, /voice test
+                times it. Piper and espeak-ng stay as lighter choices
+  CH5 VRAM      Alt+5 or /vram: every MB of graphics memory, who holds it,
+                and inside the engine the model, the context and buffers.
+                PICK FOR ME now leaves out what other programs hold
+  VOICES        the old default voice (Lessac) was trained on recordings
+                licensed for research only. New installs use Kokoro; if you
+                still hear Lessac, /voice kokoro switches
+## ALSO IN 0.11
   CHAT WRITE CODE STUDY STORY
                 buttons under the input: pick the job, Phosphor sets the
                 instructions, temperature, length and thinking. /task
@@ -337,7 +351,10 @@ class MainWindow(QMainWindow):
             ("Save stats image…", self.save_stats_image),
         ]
         self.term.process_finished.connect(self._on_ch1_finished)
-        self.term.page_render = {"stats": self._render_stats, "experts": self._render_experts}
+        self.term.page_render = {"stats": self._render_stats, "experts": self._render_experts,
+                                 "vram": self._render_vram}
+        self._vram_cards: list = []
+        self._vram_busy = False
         self.term.channel_changed.connect(self._on_channel)
         lcol.addWidget(self.term, 1)
         self.gauges = HardwarePanel(self.hw)
@@ -1136,12 +1153,29 @@ class MainWindow(QMainWindow):
                 marker.write_text(f"{__version__}\n")
             except OSError:
                 pass
+        QTimer.singleShot(1500, self._voice_licence_note)
         needs = self.commands.setup_needs()
         if needs and os.environ.get("PHOSPHOR_APPIMAGE"):
             QTimer.singleShot(600, lambda: self.offer_setup(needs))
         elif needs and any(k == "engine" for k, _ in needs):
             self.term.chat_print("The engine (llama.cpp) isn't here yet: /setup fetches it.",
                                  "note")
+
+    def _voice_licence_note(self, tries: int = 6) -> None:
+        """Say so, once per start, when the voice speaking was trained on recordings that
+        aren't free to use (Lessac, the default before 0.12). The voice loads in the
+        background, so look again for a while."""
+        from .. import voices
+        tts = self.engine.tts
+        if tts is None:
+            if tries > 0 and self.cfg["tts"]["backend"] != "none":
+                QTimer.singleShot(3000, lambda: self._voice_licence_note(tries - 1))
+            return
+        name = getattr(tts, "name", "")
+        lic = voices.piper_licence(Path(name + ".onnx")) if name else None
+        if lic is not None and not lic.ok:
+            self.term.chat_print(f"VOICE: {name} is speaking. {lic.note} /voice kokoro "
+                                 "switches to Kokoro (Apache-2.0, free for anything).", "note")
 
     def offer_setup(self, needs: list) -> None:
         """The AppImage's first start: one question, then everything is fetched."""
@@ -1308,9 +1342,9 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obj, event) -> bool:
         et = event.type()
         if (et == QEvent.KeyPress and event.modifiers() & Qt.AltModifier
-                and event.key() in (Qt.Key_1, Qt.Key_2, Qt.Key_3, Qt.Key_4)):
+                and event.key() in (Qt.Key_1, Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5)):
             self.term.show_channel({Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats",
-                                    Qt.Key_4: "experts"}[event.key()])
+                                    Qt.Key_4: "experts", Qt.Key_5: "vram"}[event.key()])
             return True
         if et in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_F9:
             if not event.isAutoRepeat():
@@ -1566,28 +1600,74 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- CH3 and CH4
     def _on_channel(self, name: str) -> None:
-        if name in ("stats", "experts"):
+        if name in ("stats", "experts", "vram"):
             QTimer.singleShot(0, lambda: self.commands.guide_event(f"{name}_shown"))
             self._page_timer.start()
-            if not self.sampler._timer.isActive():
+            if name == "vram":
+                self._read_vram()
+            elif not self.sampler._timer.isActive():
                 self.sampler.poll()
         else:
             self._page_timer.stop()
 
     def _page_tick(self) -> None:
-        if self.term.channel not in ("stats", "experts"):
+        if self.term.channel not in ("stats", "experts", "vram"):
             self._page_timer.stop()
+            return
+        if self.term.channel == "vram":
+            self._read_vram()  # redraws when the reading is in
             return
         if not self.sampler._timer.isActive():
             self.sampler.poll()  # the gauges are hidden: sample for the page only
         if self.term.channel == "stats" and not self.term.lines_back:
             self.term.refresh_page("stats")
 
+    # ---------------------------------------------------------------- CH5 VRAM
+    def engine_pid(self) -> int | None:
+        srv = llamacpp.current
+        proc = getattr(srv, "proc", None) if srv is not None and srv.running else None
+        return getattr(proc, "pid", None)
+
+    def vram_now(self) -> list:
+        """CH5's reading, fresh enough: the last one if CH5 is showing, else read now."""
+        from .. import vram
+        if self.term.channel == "vram" and self._vram_cards:
+            return self._vram_cards
+        try:
+            return vram.snapshot(self.hw.gpus, self.engine_pid())
+        except Exception:
+            return []
+
+    def _read_vram(self) -> None:
+        """Read every card's memory off the GUI thread (nvidia-smi can take a moment),
+        then redraw CH5 if it still shows."""
+        if self._vram_busy:
+            return
+        self._vram_busy = True
+        from .. import vram
+        pid = self.engine_pid()
+
+        def done(cards):
+            self._vram_busy = False
+            self._vram_cards = [] if isinstance(cards, Exception) else cards
+            if self.term.channel == "vram" and not self.term.lines_back:
+                self.term.refresh_page("vram")
+        self.run_bg(lambda: vram.snapshot(self.hw.gpus, pid), done)
+
+    def _render_vram(self, cols: int, rows: int) -> str:
+        srv = llamacpp.current
+        prof = self.engine.profile
+        rep = srv.report if (srv is not None and srv.running) else None
+        return screens.render_vram({
+            "cards": self._vram_cards, "report": rep,
+            "engine_model": prof.name if (rep is not None and prof is not None) else "",
+            "refresh": self._page_timer.interval() // 1000}, cols, rows)
+
     def _on_sample(self, data: dict) -> None:
         self._live = data
 
     def _refresh_pages(self) -> None:
-        if self.term.channel in ("stats", "experts"):
+        if self.term.channel in ("stats", "experts", "vram"):
             self.term.refresh_page(self.term.channel)
 
     def _on_engine_line(self, line: str) -> None:

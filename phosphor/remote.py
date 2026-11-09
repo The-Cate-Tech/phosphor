@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Remote engines: another Phosphor's models (the workstation's, say), used from this one through
 its Phosphor Link, over Tailscale.
 

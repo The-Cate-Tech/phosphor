@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """PICK FOR ME: what do you want to do? Three open-licensed models that suit this
 computer for it, and one button to download the one you choose (checked against Hugging
 Face's SHA-256 as it arrives), then load it."""
@@ -16,13 +18,23 @@ from .. import catalog, getmodel, llamacpp, models
 from . import theme
 
 
-def machine_line(hw) -> tuple[float, float, str]:
+def machine_line(hw, cards=None) -> tuple[float, float, str]:
+    """(graphics memory a model may count on in GB, RAM in GB, a line saying so). With
+    CH5's reading (`cards`), memory other programs hold right now is left out, so the
+    picks fit beside Resolve or a game; Phosphor's own engine counts as free."""
+    from .. import vram as vr
     gpus = [g for g in (hw.gpus if hw else []) if not g.integrated]
     vram = max((g.vram_mb for g in gpus), default=0) / 1024
     ram = hw.ram_gb if hw else 8.0
     card = f"{gpus[0].name.replace('NVIDIA GeForce ', '')} {vram:.0f} GB" if gpus else \
         "no graphics card in use"
-    return vram, ram, f"This computer: {card} · {ram:.0f} GB RAM"
+    line = f"This computer: {card} · {ram:.0f} GB RAM"
+    if cards:
+        room, note = vr.room_for_models_gb(cards)
+        if room is not None and note:
+            vram = min(vram, room) if vram else room
+            line += f" · {room:.1f} GB free for a model: {note}"
+    return vram, ram, line
 
 
 def folder_names(win) -> set[str]:
@@ -45,7 +57,7 @@ class PickDialog(QDialog):
         self.setStyleSheet(theme.STYLESHEET)
         self.resize(760, 520)
         self.task = task if task in catalog.TASKS else "chat"
-        self.vram, self.ram, line = machine_line(win.hw)
+        self.vram, self.ram, line = machine_line(win.hw, win.vram_now())
         self.have = folder_names(win)
         self.picks: list = []
         self._cancel: threading.Event | None = None

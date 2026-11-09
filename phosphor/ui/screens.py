@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """CH3 STATS and CH4 EXPERTS: pages of text for the CRT, drawn from plain data.
 
 No Qt in here. The window gathers the data (hardware, the live sample, the model,
@@ -425,3 +427,90 @@ def dump(d: dict) -> str:
             return {k: v for k, v in o.__dict__.items() if not k.startswith("_")}
         return str(o)
     return json.dumps(d, default=default, indent=1)
+
+
+# ------------------------------------------------------------------ CH5 VRAM
+
+def _seg_bar(parts: list[tuple[float, str, str]], total: float, width: int) -> str:
+    """One bar, segments in order: [(MiB, character, colour)]. Rounds so the segments
+    always fill exactly `width`, and a segment that holds anything shows at least one
+    cell."""
+    if total <= 0:
+        return D + "·" * width + RESET
+    cells = [max(1 if mb > 0 else 0, round(mb / total * width)) for mb, _, _ in parts]
+    while sum(cells) > width:
+        cells[cells.index(max(cells))] -= 1
+    if sum(cells) < width:
+        cells[-1] += width - sum(cells)
+    return "".join(f"{colour}{ch * n}" for (_, ch, colour), n in zip(parts, cells)) + RESET
+
+
+def render_vram(d: dict, cols: int, rows: int) -> str:
+    """d: cards (vram.Card list), report (llamacpp.LoadReport or None), refresh (s),
+    error (str), engine_model (str)."""
+    from .. import vram as vr
+    cards = d.get("cards") or []
+    width = max(40, cols - 2)
+    lines = [f"{H}CH5 VRAM{RESET}  {D}every MB of graphics memory, and who holds it · "
+             f"every {d.get('refresh', 2)} s{RESET}", ""]
+    if not cards:
+        lines += [f"{K}No graphics card's memory could be read.{RESET}",
+                  f"{D}NVIDIA: the driver's libnvidia-ml (or nvidia-smi) says who holds "
+                  "what. AMD and Intel: the kernel's sysfs gives the totals. Without a "
+                  f"card, models run in system RAM: CH3 shows it.{RESET}"]
+        return _page(lines, rows, cols)
+    n_nv = sum(1 for c in cards if c.per_process)
+    bar_w = max(20, min(60, width - 4))
+    for c in cards:
+        lines.append(f"{C}{c.index}  {c.name}{RESET}  {V}{_mem_gb(c.total_mb)} GB{RESET}  "
+                     f"{D}({c.source}){RESET}")
+        mine = sum(h.mb or 0 for h in c.holders if h.role)
+        others = c.others_mb()
+        parts = [(mine, "█", G), (others, "▓", W), (c.unattributed_mb, "▒", K),
+                 (c.free_mb, "░", D)]
+        if not c.per_process:
+            parts = [(c.used_mb, "█", W), (c.free_mb, "░", D)]
+        lines.append("  " + _seg_bar(parts, c.total_mb, bar_w))
+        lines.append(f"  {K}used{RESET} {V}{_mb_gb(c.used_mb)}{RESET}   {K}free{RESET} "
+                     f"{G}{_mb_gb(c.free_mb)}{RESET}   " + (f"{G}█{RESET} Phosphor  "
+                     f"{W}▓{RESET} other programs  {K}▒{RESET} driver/unseen  "
+                     if c.per_process else "") + f"{D}░ free{RESET}")
+        if not c.per_process:
+            lines += [f"  {D}This card's driver gives the totals, not who holds them.{RESET}",
+                      ""]
+            continue
+        name_w = max(18, min(44, width - 30))
+        for h in c.holders:
+            size = f"{h.mb:8,.0f} MB" if h.mb is not None else "       ? MB"
+            colour = G if h.role else V
+            lines.append(f"  {colour}{_fit(h.name, name_w):<{name_w}}{RESET} {V}{size}{RESET}"
+                         + (f"  {D}pid {h.pid}{RESET}" if not h.role else ""))
+            if h.role == "engine":
+                eng = vr.engine_parts(d.get("report"), c, n_nv)
+                if eng:
+                    rest = max(0.0, (h.mb or 0) - sum(eng.values()))
+                    for label, mb in (("weights (the model)", eng["weights"]),
+                                      ("KV cache (the context)", eng["kv"]),
+                                      ("compute buffers", eng["compute"]),
+                                      ("CUDA/Vulkan runtime and the rest", rest)):
+                        lines.append(f"    {K}{label:<{name_w - 2}}{RESET} {V}{mb:8,.0f} MB"
+                                     f"{RESET}")
+                    model = d.get("engine_model")
+                    if model:
+                        lines.append(f"    {D}{_fit(model, width - 6)}{RESET}")
+        if c.unattributed_mb >= 1:
+            lines.append(f"  {K}{'driver, desktop, unseen processes':<{name_w}}{RESET} "
+                         f"{V}{c.unattributed_mb:8,.0f} MB{RESET}")
+        lines.append(f"  {G}{'free':<{name_w}}{RESET} {G}{c.free_mb:8,.0f} MB{RESET}")
+        lines.append("")
+    if any(h.mb is None for c in cards for h in c.holders):
+        lines.append(f"{D}? = the driver won't say for that process (it does inside some "
+                     f"containers and with some drivers).{RESET}")
+    if any(c.source == "nvidia-smi" for c in cards):
+        lines.append(f"{D}Read with nvidia-smi, which lists compute programs only: the "
+                     f"desktop and games count as unseen.{RESET}")
+    lines.append(f"{D}What's here stays on this screen: process names never go into the "
+                 f"stats image, /copy bench or Phosphor Link.{RESET}")
+    if d.get("error"):
+        lines.append(f"{W}{d['error']}{RESET}")
+    return _page(lines, rows, cols)

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 # Phosphor in one line, without cloning anything:
 #
 #   curl -fsSL https://raw.githubusercontent.com/cate-tech/phosphor/main/scripts/get-phosphor.sh | bash

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """PICK FOR ME and checksums: models matched to the machine and the job, SHA256SUMS
 written and checked (also by sha256sum itself), and the dialog that downloads one."""
 

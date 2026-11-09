@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """The CH2 slash commands, driven through a real (offscreen) main window."""
 
 import os
@@ -183,7 +185,7 @@ def test_first_run_starts_the_guide_then_whats_new_once_then_tips(app, win, tmp_
     win.term.tape.events.clear()
     marker.write_text("0.6.2\n")  # an upgrade from 0.6
     win._greet()
-    assert "## NEW IN PHOSPHOR 0.11" in printed(win)
+    assert "## NEW IN PHOSPHOR 0.12" in printed(win)
     assert marker.read_text().strip() == __version__
     win.term.tape.events.clear()
     win._greet()
@@ -260,30 +262,35 @@ def test_task_buttons_set_the_job_and_come_back(app, win):
 
 def test_setup_fetches_what_is_missing(app, win, monkeypatch, tmp_path):
     from test_pages import pump
-    from phosphor import llamacpp
-    win.cfg["tts"]["backend"] = "piper"
-    win.cfg["tts"]["piper_voice"] = str(tmp_path / "voices" / "en_US-lessac-medium.onnx")
+    from phosphor import llamacpp, voices
+    monkeypatch.setattr(voices, "VOICES_DIR", tmp_path / "voices")
+    win.cfg["tts"]["backend"] = "kokoro"
     have = {"engine": False}
     monkeypatch.setattr(llamacpp, "server_binary", lambda cfg: "/x/llama-server"
                         if have["engine"] else None)
-    needs = [k for k, _ in win.commands.setup_needs()]
-    assert needs == ["engine", "voice"]
-    jobs = []
+    needs = win.commands.setup_needs()
+    assert [k for k, _ in needs] == ["engine", "voice"]
+    assert "Kokoro" in needs[1][1] and "326 MB" in needs[1][1]
+    jobs, fetched = [], []
 
     def fake_job(tag, archive_only=False, listener=None):
         jobs.append(tag)
         have["engine"] = True
         return True
     monkeypatch.setattr(win.commands, "llama_job", fake_job)
-    import subprocess
 
-    def fake_run(cmd, **kw):
-        (tmp_path / "voices" / "en_US-lessac-medium.onnx").write_bytes(b"onnx")
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    def fake_fetch(files, progress=None, cancel=None):
+        for f in files:
+            dest = voices.VOICES_DIR / f.local
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"x")
+            fetched.append(f.filename)
+        return []
+    monkeypatch.setattr(voices, "fetch", fake_fetch)
     win._send_text("/setup")
     assert pump(app, lambda: "Set up. Now a model" in printed(win), 10)
     assert jobs == ["pinned"] and win.commands.setup_needs() == []
+    assert fetched == ["onnx/model.onnx", "voices/af_heart.bin"]
     win._send_text("/setup")
     assert "Nothing to fetch" in printed(win)
 

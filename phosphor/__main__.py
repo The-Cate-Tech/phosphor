@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Entry point: `phosphor` opens the app; `phosphor --check` tests the setup."""
 
 from __future__ import annotations
@@ -36,12 +38,16 @@ def check(cfg: dict) -> int:
         line(importlib.util.find_spec("faster_whisper") is not None, "whisper (STT)",
              f"{cfg['stt']['model']} on {cfg['stt']['device']}")
     tts = cfg["tts"]["backend"]
-    if tts == "piper":
-        have = importlib.util.find_spec("piper") is not None
-        voice = Path(cfg["tts"]["piper_voice"])
-        line(have, "piper (TTS)")
-        line(voice.exists(), "piper voice", str(voice) if voice.exists()
-             else f"missing: run  phosphor --get-voice {voice.stem}")
+    if tts in ("kokoro", "piper"):
+        from . import voices
+        line(importlib.util.find_spec("piper") is not None, "piper-tts",
+             "Piper's voices, and espeak-ng's phonemes for Kokoro")
+        ok = voices.ready(cfg, tts)
+        lic = voices.licence(cfg, tts)
+        line(ok, f"{tts} voice", voices.describe(cfg) if ok else
+             f"missing: run  phosphor --get-voice {tts if tts == 'kokoro' else voices.DEFAULT_PIPER}")
+        if ok and lic is not None and not lic.ok:
+            line(None, "voice licence", lic.note)
     elif tts == "espeak":
         line(bool(shutil.which("espeak-ng") or shutil.which("espeak")), "espeak-ng (TTS)")
 
@@ -302,19 +308,55 @@ def import_undo() -> int:
     return 0 if not res["failed"] else 1
 
 
-def get_voice(name: str) -> int:
-    dest = config.DATA_DIR / "voices"
-    dest.mkdir(parents=True, exist_ok=True)
-    print(f"Downloading Piper voice {name} into {dest}")
-    return subprocess.call([sys.executable, "-m", "piper.download_voices", name,
-                            "--download-dir", str(dest)])
+def get_voice(name: str, cfg: dict | None = None) -> int:
+    """kokoro (or kokoro:VOICE), a Piper voice from Phosphor's list (both checked against
+    Hugging Face's SHA-256), or any other Piper voice through Piper's own downloader."""
+    from . import voices
+    cfg = cfg or config.load()
+    name = name.strip()
+    if name.split(":")[0] == "kokoro":
+        if ":" in name:
+            cfg["tts"]["kokoro_voice"] = name.split(":", 1)[1]
+        files = voices.needed(cfg, "kokoro")
+        label = "Kokoro " + voices.kokoro_choice(cfg)[1]
+    elif name in voices.PIPER_VOICES:
+        cfg["tts"]["piper_voice"] = str(voices.VOICES_DIR / f"{name}.onnx")
+        files = voices.needed(cfg, "piper")
+        label = f"Piper {name}"
+    else:
+        lic = voices.piper_licence(Path(name + ".onnx"))
+        print(f"{name} isn't on Phosphor's list of voices that are free to use; read its "
+              f"MODEL_CARD first. {lic.note}")
+        dest = voices.VOICES_DIR
+        dest.mkdir(parents=True, exist_ok=True)
+        return subprocess.call([sys.executable, "-m", "piper.download_voices", name,
+                                "--download-dir", str(dest)])
+    if not files:
+        print(f"{label}: already here")
+        return 0
+    print(f"{label}: {voices.size_mb(files)} MB from Hugging Face into {voices.VOICES_DIR}")
+    shown = {"pct": -10}
+
+    def progress(done: int, total: int) -> None:
+        pct = int(100 * done / total) if total else 0
+        if pct >= shown["pct"] + 10:
+            shown["pct"] = pct
+            print(f"  {done / 1e6:,.0f} of {total / 1e6:,.0f} MB ({pct}%)", flush=True)
+    try:
+        for path in voices.fetch(files, progress):
+            print(f"  {path.name}: checked")
+    except OSError as exc:
+        print(f"the voice didn't download: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="phosphor", description=__doc__)
     ap.add_argument("--check", action="store_true", help="check dependencies and audio, then exit")
     ap.add_argument("--get-voice", metavar="NAME",
-                    help="download a Piper voice, e.g. en_US-lessac-medium")
+                    help="download a voice: kokoro (the default), kokoro:am_michael, "
+                         "or a Piper voice such as en_US-libritts_r-medium")
     ap.add_argument("--get-model", metavar="NAME",
                     help="download a small starter model into your models folder: "
                          "auto (suits this machine), list, or a name from the list")
@@ -350,11 +392,12 @@ def main() -> int:
     args = ap.parse_args()
 
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-    cfg = config.load(args.config)
+    from . import voices
+    cfg = voices.apply_saved(config.load(args.config))  # /voice's choice wins
     if args.check:
         return check(cfg)
     if args.get_voice:
-        return get_voice(args.get_voice)
+        return get_voice(args.get_voice, cfg)
     if args.get_model:
         return get_model(args.get_model, cfg)
     if args.pick:

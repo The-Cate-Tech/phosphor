@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Who made Phosphor, said the same way everywhere (boot screen, /about, the stat card,
 anything copied for pasting). The maker's links live in the config ([about] links), so
 they can be added later without touching the code."""

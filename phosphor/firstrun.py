@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/start: the guided first run.
 
 Seven small steps from a fresh install to a measured, understood model, each with one

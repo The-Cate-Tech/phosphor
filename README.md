@@ -1,10 +1,10 @@
 # Phosphor
 
-*by Cate-Tech*
+*by Cate-Tech* · free software, [GPL-3.0-or-later](LICENSE) · [what it stands on](THIRD-PARTY.md)
 
-A retro voice front-end for local AI that stands on its own: drop any `.gguf` model in `~/Phosphor/models` and Phosphor runs it itself with llama.cpp, no other app needed. It can also drive the [Strata](https://github.com/Niko1221/Strata) engine or your LM Studio library when you have them. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a free offline voice reads the answer to you while a green soundwave moves with it.
+A retro voice front-end for local AI that stands on its own: drop any `.gguf` model in `~/Phosphor/models` and Phosphor runs it itself with llama.cpp, no other app needed. It can also drive the [Strata](https://github.com/Niko1221/Strata) engine or your LM Studio library when you have them. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a natural-sounding offline voice (Kokoro, Apache-2.0) reads the answer to you while a green soundwave moves with it.
 
-It's also built to pull newcomers in: `/start` walks a first-timer from nothing to a running, measured model in seven small steps, `/import` brings over the models LM Studio or Alpaca already have, the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, `/compare` puts two models' answers side by side, `/card` makes a picture of a benchmark to share, and `/read` lets a model read your own files without them leaving the machine. `/get` fetches a small starter model, so a machine with only integrated graphics can try local AI too. Two more CRT channels show the numbers: **CH3 STATS** (speed, memory, power, the PCIe link of every card) and **CH4 EXPERTS** (where a model's experts live: graphics memory, system RAM or the disk, and what each costs per token).
+It's also built to pull newcomers in: `/start` walks a first-timer from nothing to a running, measured model in seven small steps, `/import` brings over the models LM Studio or Alpaca already have, the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, `/compare` puts two models' answers side by side, `/card` makes a picture of a benchmark to share, and `/read` lets a model read your own files without them leaving the machine. `/get` fetches a small starter model, so a machine with only integrated graphics can try local AI too. Three more CRT channels show the numbers: **CH3 STATS** (speed, memory, power, the PCIe link of every card), **CH4 EXPERTS** (where a model's experts live: graphics memory, system RAM or the disk, and what each costs per token) and **CH5 VRAM** (every megabyte of graphics memory and who holds it).
 
 | CH1: the engine at work (llama-server loading a model) | CH2: the conversation as a terminal session |
 |---|---|
@@ -20,13 +20,13 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.11.1-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.12.0-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.11.1-x86_64.AppImage && ./Phosphor-0.11.1-x86_64.AppImage
+chmod +x Phosphor-0.12.0-x86_64.AppImage && ./Phosphor-0.12.0-x86_64.AppImage
 ```
 
-It carries its own Python and Qt. On its first start it asks once to fetch the engine (llama.cpp, about 40 MB) and the voice (about 60 MB); Whisper fetches its model the first time you talk. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, and Phosphor in your app menu, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
+It carries its own Python and Qt, and the licences and notices of everything inside (`--appimage-extract`, then `usr/share/doc/phosphor`). On its first start it asks once to fetch the engine (llama.cpp, about 40 MB) and the voice (Kokoro, 326 MB); Whisper fetches its model the first time you talk. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, and Phosphor in your app menu, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
 
 **One line** (once the release is on GitHub; it checks the download against the release's `SHA256SUMS`, then runs `install.sh`):
 
@@ -45,7 +45,7 @@ The installer works in your home folder, with no root needed. It:
 - finds Python 3.11 or newer
 - creates a private environment in `~/.local/share/phosphor/venv`
 - writes the `phosphor` launcher in `~/.local/bin`
-- downloads the Piper voice and Whisper `small.en` (once)
+- downloads the Kokoro voice (326 MB) and Whisper `small.en` (once), each checked against Hugging Face's SHA-256
 - fetches llama.cpp's `llama-server` for your models folder: the CUDA build for NVIDIA, Vulkan for AMD and everything else (`scripts/get-llama.sh`, below)
 - creates `~/Phosphor/models`, the folder for `.gguf` files you download
 - adds **Phosphor** to your app menu with its icon. Right-click it for **Start with Strata**.
@@ -86,9 +86,9 @@ Gauges show load, memory, temperature and power for every NVIDIA and AMD card. O
 
 Strata itself needs NVIDIA driver 580+ for its CUDA 13 build. `--check` warns if the driver is older.
 
-## The four CRT channels
+## The five CRT channels
 
-Switch with the buttons on the bezel or **Alt+1** to **Alt+4**. A blinking amber light on the bezel means a hidden channel has something new.
+Switch with the buttons on the bezel or **Alt+1** to **Alt+5**. A blinking amber light on the bezel means a hidden channel has something new.
 
 - **CH1 ENGINE** shows the engine at work: llama-server's log while Phosphor loads a model from your folder, Strata's monitor when you launch Strata, or a bash prompt from **$ SHELL**. Click it and type; your keys go straight to the program.
 - **CH2 CHAT** is the conversation laid out like a terminal session:
@@ -121,8 +121,9 @@ The right end of that line shows what the AI is doing (thinking…, searching…
 
 - **CH3 STATS** is the machine at a glance, redrawn every two seconds while it shows: CPU and its generation, RAM, the distribution, each GPU with its PCIe link (now and at most), live load, memory, temperature and power, the model and engine in use, the last answer's numbers (generation and reading speed, exact token counts from Phosphor's own engine), the session, the benchmark table for this machine and the last benchmark in full.
 - **CH4 EXPERTS** shows where the current model's bytes live (below).
+- **CH5 VRAM** (`/vram`) is a task manager for graphics memory (below).
 
-Both pages are text: select and copy them like anything else, or `/copy stats`. Nothing on them runs while they are hidden. PgUp/PgDn scroll a long page, R redraws.
+The three pages are text: select and copy them like anything else, or `/copy stats`. Nothing on them runs while they are hidden. PgUp/PgDn scroll a long page, R redraws.
 
 When you ask something, the CRT jumps to CH2 on its own (`ui.crt_follow`). Press Alt+1 to watch Strata's tok/s while it answers. The teletype speeds up when the model gets ahead of it, so it never lags behind the voice.
 
@@ -346,6 +347,16 @@ A mixture-of-experts model reads only a few of its experts for each token. Where
 
 The per-token figures are estimates for understanding; the engine's numbers and `/bench` are the measurements. Strata and LM Studio decide their own placement, so for them CH4 shows the file's layout and says so. `/experts off` (or `ui.experts_screen = false`) stops reading headers and following the engine's log, should it ever get in the way under load.
 
+## CH5: every MB of graphics memory
+
+**Alt+5** or `/vram`. For each card: one bar (Phosphor, other programs, the driver and what can't be seen, free), then every process holding memory, biggest first, with its megabytes. Phosphor's own llama-server is broken down from its load log: **weights** (the model), **KV cache** (the context), **compute buffers**, and the CUDA or Vulkan runtime that makes up the rest. It answers "why won't this model fit?" at a glance: often a browser, a game or DaVinci Resolve is holding a few GB.
+
+It reads NVIDIA's own management library (`libnvidia-ml`, installed with the driver) through Python's ctypes: nothing new to install, nothing sent. Without it, `nvidia-smi` lists compute programs (the desktop then counts as unseen). AMD and Intel cards show the totals from the kernel, not who holds them. A `?` means the driver won't say for that process (some containers do this).
+
+**PICK FOR ME uses it:** a new model is sized for the memory other programs leave free (beyond the desktop's usual share), and the line at the top says who holds the rest. Phosphor's own engine counts as free, because it unloads for the new model.
+
+Process names stay on CH5. They never go into the stats image, `/copy bench` or Phosphor Link.
+
 ## Phosphor Link: your phone, Workstation, over Tailscale
 
 `/link on` lets your phone (the Phosphor app for Android and GrapheneOS) or another computer use this Phosphor: chat with its models, switch between them, talk through its Whisper and hear its voice, run a benchmark and get the stats image. `/link pair` shows a QR code to scan.
@@ -490,7 +501,17 @@ The mic is ignored while the AI is thinking, searching or talking, so it can't h
 
 `~/.config/phosphor/config.toml`. Every option is commented in `config.example.toml`. Most settings say `auto` and adapt to the machine. `phosphor --check` shows what each one became.
 
-Other Piper voices: `phosphor --get-voice en_GB-alan-medium`, then set `tts.piper_voice` to the new `.onnx` file in `~/.local/share/phosphor/voices/`.
+## Voices: `/voice`
+
+| voice | what it is | size | weights | trained on |
+|---|---|---|---|---|
+| **Kokoro** (the default) | 82M parameters, natural, 28 English voices (`/voice list`) | 326 MB once (92 MB 8-bit: `/voice small`) | Apache-2.0 | public domain, Apache/MIT, CC BY and synthetic audio |
+| **Piper** LibriTTS-R | light and quick, for older processors | 79 MB | MIT | LibriTTS-R, CC BY 4.0 |
+| **espeak-ng** | the retro robot, instant | comes with Piper | GPL-3.0 | rules, not recordings |
+
+`/voice kokoro am_michael` switches (fetching what's missing, checked against Hugging Face's SHA-256) and is remembered. `/voice test` says a line and times it: a real-time factor under 1 means it keeps up with speech. `/voice` alone shows what speaks now and its licence. Kokoro runs on the processor with half its cores (at most 4, `kokoro_threads`), and needs nothing beyond what Piper already installs: onnxruntime runs it, and espeak-ng (through Piper) gives it its phonemes. If a voice isn't downloaded yet, the next one that is speaks instead, and Phosphor says so.
+
+**Every voice Phosphor offers is free to use for anything, recordings included.** A Piper voice's "MIT" label covers its repository, not always the recordings it learned from. **Lessac, Phosphor's default before 0.12, was trained on recordings licensed for research only.** If an older install still speaks with it, Phosphor says so once, and `/voice kokoro` switches. Other Piper voices (`phosphor --get-voice de_DE-thorsten-medium`, then `tts.piper_voice`) are your choice: read the voice's MODEL_CARD first. Phosphor flags the ones it knows are restricted (Lessac, Ryan, HFC). The whole check is in [docs/LICENSING.md](docs/LICENSING.md).
 
 ## Plugins
 
@@ -529,7 +550,12 @@ Tested in a Linux sandbox (`python -m pytest`, about 300 tests, plus offscreen s
 - 0.7: importing from stand-in LM Studio folders and Ollama stores (two tags on one blob, a vision projector, a blob that is not a .gguf), move, link and copy, refusing to overwrite or to copy without room, and undo putting everything back; the import command line in a scratch home folder; the MODEL window's tabs and empty-folder guide; a fresh start loading the folder model by itself and a start with no model at all; `/start` completing all seven steps as they happen; `/doctor` on made-up machines (spill to RAM with the quantization that would fit, a mixture of experts, the CPU build, battery, heat, a stuck PCIe link, other programs in graphics memory); `/compare` between a folder model and Strata; `/card` producing a real PNG
 - 0.6: the real llama.cpp `llama-server` (build b12017, CPU and Vulkan builds fetched by `scripts/get-llama.sh`) loading a tiny generated model, answering through Phosphor's client with exact token counts, and its load log parsed; a stand-in llama-server for two-GPU device choice, failures and restarts; reading GGUF headers (dense, mixture of experts, split files); the placement estimates; the build choice for every driver and card case (stand-in `nvidia-smi`); AMD and Intel cards read from stand-in sysfs trees; CPU generations; Rocky, Fedora, Bazzite, CachyOS and Mint recognised; the benchmark monitor; the starter download with resume (local stand-in server); CH3, CH4 and every new command in a real offscreen window; and a full `install.sh` run in a scratch home folder upgrading an edited 0.5.2 config
 
+- 0.12: the licence checks (`tests/test_licences.py`: the GPL text, every file's header, every installed dependency's licence and licence text, every past config recognised on upgrade); Kokoro through a real onnxruntime session on a generated graph with the published inputs, its phonemes from Piper's espeak-ng, chunking, the style row per length, older exports; the voice fallback chain; `/voice` and `--get-voice` with checked downloads (git-object ids for small files); CH5 from a stand-in NVML (processes in both lists, unknown sizes, a list that grows between calls), the `nvidia-smi` fallback, the engine's split from its load log, the page, and PICK FOR ME leaving room
+
 **Not tested**, because the sandbox has no sound hardware, GPU or real web access:
+
+- **Kokoro with its real weights, and how it sounds.** Hugging Face is blocked from the sandbox, so the real model never ran here. `/voice test` on your machine is the first real run
+- **CH5 against a real NVIDIA driver.** The NVML structures follow NVIDIA's own Python bindings (nvidia-ml-py 13.615); the numbers should match `nvidia-smi`
 
 - any GPU at all: CUDA, Vulkan on a real card, ROCm, two cards, and the PCIe readings under load
 - downloading the starter models from Hugging Face (blocked from the sandbox)
@@ -544,12 +570,26 @@ Tested in a Linux sandbox (`python -m pytest`, about 300 tests, plus offscreen s
 
 The first run on each machine is the real test. `phosphor --check` is the place to start.
 
-## Credits and licenses
+## Licence
+
+Phosphor is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE).
+
+Copyright (C) 2026 Dennis Godowsky. "Phosphor by Cate-Tech" and the logo are not covered by the GPL: a fork you distribute needs its own name ([TRADEMARKS.md](TRADEMARKS.md)). Why GPL-3.0, what every part is licensed under, and how the tests keep that true: [docs/LICENSING.md](docs/LICENSING.md). `/licence` says the short version. Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The AppImage's release page carries `Phosphor-<version>-sources.tar`, the source of the GPL and LGPL parts inside it, and [THIRD-PARTY.md](THIRD-PARTY.md) has the written offer. Releases before 0.12 were private development builds and aren't offered ([why](docs/LICENSING.md#development-before-012)). The source history is all public, and every version is in [CHANGELOG.md](CHANGELOG.md).
+
+Phosphor is written by Dennis Godowsky with Claude (Anthropic) as a programming assistant. Commits say so.
+
+## Credits
+
+Everything Phosphor uses, with versions, licences and sources: [THIRD-PARTY.md](THIRD-PARTY.md). The main parts:
 
 - [PySide6](https://pypi.org/project/PySide6/) (LGPL-3.0)
 - [pyte](https://github.com/selectel/pyte) (LGPL-3.0)
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT), which runs OpenAI Whisper models (MIT)
-- [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0). Each Piper voice has its own license on its model card.
+- [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0), with [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) inside
+- [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), the default voice, as [exported to ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX)
+- The light voice was trained on LibriTTS-R (Koizumi et al., 2023, CC BY 4.0)
 - [Strata](https://github.com/Niko1221/Strata) (MIT) is a separate project. Phosphor talks only to its local API.
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT): `llama-server` is downloaded from its releases and run as a separate program; the `gguf` Python package (MIT) reads model headers.
 - Starter models keep their own licenses (all Apache-2.0): [Qwen3 0.6B](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF), [Qwen3 1.7B](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF), [Avalon 2B](https://huggingface.co/nuroai/Avalon-2B-GGUF).

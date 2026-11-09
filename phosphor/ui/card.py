@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/card: a picture of a benchmark run, for posting.
 
 1200 × 630 (the size social sites preview), drawn like the CRT: phosphor-green text on

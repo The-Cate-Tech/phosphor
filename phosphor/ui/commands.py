@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Slash commands typed at the CRT's CH2 prompt (or in the side input box).
 
 They are deliberately shell-like: a name, maybe an argument, Tab to complete,
@@ -17,7 +19,7 @@ from pathlib import Path
 
 from .. import __version__, brand, compare, doctor, firstrun, getmodel, hardware, importer, learn, \
     llamacpp, models, testlog
-from .. import catalog, compat, llamabuilds
+from .. import catalog, compat, llamabuilds, voices
 from .. import bench as benchmark
 from ..config import DATA_DIR
 from ..reader import ReadError, read_document
@@ -28,6 +30,7 @@ HELP = """## PHOSPHOR COMMANDS
   /help              this list
   /start             the guided first run: seven small steps
   /setup             fetch what's missing: the engine (llama.cpp) and the voice
+  /voice [name]      the voice and its licence: kokoro, piper, espeak; test, list
   /tour              what all of this is, in two minutes
   /model [n|name]    list your models, or switch to one
   /pick [task]       models that suit this computer for chat, write, code, study, story
@@ -56,6 +59,7 @@ HELP = """## PHOSPHOR COMMANDS
   /context [n]       context size for a folder model (0 = its default)
   /moe [n|all|0]     keep the first n layers' experts in system RAM
   /experts [on|off]  CH4, where the model's bytes live
+  /vram              CH5: every MB of graphics memory, and who holds it
   /testlog [ok|fail] record that this version works on this machine
   /decode [name]     explain a model name: 8B, A3B, Q4_K_M...
   /explain [term]    the glossary: token, context, quantization...
@@ -71,8 +75,8 @@ HELP = """## PHOSPHOR COMMANDS
   /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
   /clear             clear this screen (Ctrl+L)
-Alt+1..4 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS and
-CH4 EXPERTS. Tab completes. Up and Down recall. Ctrl+C stops an answer.
+Alt+1..5 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS,
+CH4 EXPERTS and CH5 VRAM. Tab completes. Up and Down recall. Ctrl+C stops an answer.
 Drag to select, Ctrl+Shift+C copies, right-click for more. Mouse wheel
 or Shift+PgUp/PgDn scrolls back."""
 
@@ -84,7 +88,7 @@ web lookup, and only while TOOLS isn't OFF.
 Three parts work together:
   ears    Whisper turns your speech into text       /explain whisper
   brain   a language model writes the answer        /explain token
-  voice   Piper reads the answer out loud           /explain tts
+  voice   Kokoro reads the answer out loud          /explain tts
 
 To start: /start walks you through it. In short: a model is one .gguf
 file in ~/Phosphor/models. /get fetches a small free one, /import
@@ -114,7 +118,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
             "/manifest", "/verify", "/link", "/remote",
-            "/setup"]
+            "/setup", "/voice", "/vram", "/licence", "/license"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -187,6 +191,8 @@ class Commands:
             "/pick": list(models.TASKS),
             "/verify": ["online"],
             "/link": ["on", "off", "pair", "status", "new-token"],
+            "/voice": (["kokoro", "piper", "espeak", "off", "test", "list", "small", "full"]
+                       + [f"kokoro {v}" for v in voices.KOKORO_VOICES]),
             "/remote": ["add", "remove", "list"],
             "/think": ["none", "low", "medium", "high"],
             "/web": ["on", "off"],
@@ -496,6 +502,160 @@ class Commands:
                   "no tools at all for this model",
                   f"Pictures go to {llamacpp_home(images.folder(self.win.cfg))}"]
         self.out("\n".join(lines))
+
+    def _progress_printer(self):
+        shown = {"pct": -10}
+
+        def progress(done, total):
+            pct = int(100 * done / total) if total else 0
+            if pct >= shown["pct"] + 10:
+                shown["pct"] = pct
+                self.win.bridge.call.emit(lambda: self.out(
+                    f"  {done / 1e6:,.0f} of {total / 1e6:,.0f} MB ({pct}%)", "note"))
+        return progress
+
+    def cmd_voice(self, arg: str) -> None:
+        cfg = self.win.cfg
+        words = arg.lower().split()
+        if not words:
+            lic = voices.licence(cfg)
+            lines = [f"## VOICE: {voices.describe(cfg)}"]
+            if lic is not None:
+                lines += [f"  read at  {lic.source}"]
+                if lic.note:
+                    lines += textwrap.wrap(("  NOTE  " if not lic.ok else "  note  ") + lic.note,
+                                           max(40, self.width - 2),
+                                           subsequent_indent="        ")
+            have = {b: voices.ready(cfg, b) for b in ("kokoro", "piper")}
+            lines += ["", "  kokoro   most natural, 82M (Apache-2.0)        "
+                      + ("here" if have["kokoro"] else
+                         f"{voices.size_mb(voices.needed(cfg, 'kokoro'))} MB to fetch"),
+                      "  piper    light and quick: LibriTTS-R (CC BY)   "
+                      + ("here" if have["piper"] else
+                         f"{voices.size_mb(voices.needed(cfg, 'piper'))} MB to fetch"),
+                      "  espeak   the retro robot, instant (espeak-ng)",
+                      "",
+                      "  $ /voice kokoro am_michael   switch (and fetch what's missing)",
+                      "  $ /voice list                Kokoro's voices",
+                      "  $ /voice test                say a line and time it",
+                      "  $ /voice small               Kokoro's 8-bit model: 92 MB, a bit rougher",
+                      "Every voice on this list is free to use for anything, recordings "
+                      "included: /licence says how that is checked."]
+            self.out("\n".join(lines))
+            return
+        what = words[0]
+        if what == "list":
+            cur = voices.kokoro_choice(cfg)[1]
+            lines = ["## KOKORO VOICES   (a/b = American/British, f/m = female/male)"]
+            for name, desc in voices.KOKORO_VOICES.items():
+                here = (voices.VOICES_DIR / voices.kokoro_voice_file(name).local).exists()
+                lines.append(f" {'*' if name == cur else ' '}{name:<12} {desc:<40} "
+                             f"{'here' if here else '0.5 MB'}")
+            self.out("\n".join(lines))
+            self.say("/voice kokoro NAME switches (fetching it if needed). * = in use.")
+            return
+        if what == "test":
+            self._voice_test()
+            return
+        if what in ("small", "full"):
+            model = "model_quantized.onnx" if what == "small" else "model.onnx"
+            self._switch_voice("kokoro", kokoro_model=model)
+            return
+        if what in ("off", "none"):
+            self._switch_voice("none")
+            return
+        if what == "kokoro":
+            name = words[1] if len(words) > 1 else None
+            if name and name not in voices.KOKORO_VOICES:
+                close = difflib.get_close_matches(name, list(voices.KOKORO_VOICES), n=1)
+                self.out(f"No Kokoro voice '{name}'." + (f" Did you mean {close[0]}?" if close
+                         else "") + " /voice list shows them.", "error")
+                return
+            self._switch_voice("kokoro", kokoro_voice=name)
+            return
+        if what in ("piper", "espeak"):
+            self._switch_voice(what)
+            return
+        if what in voices.KOKORO_VOICES:
+            self._switch_voice("kokoro", kokoro_voice=what)
+            return
+        self.out("Usage: /voice, /voice kokoro [NAME], /voice piper, /voice espeak, "
+                 "/voice off, /voice list, /voice test, /voice small|full", "error")
+
+    def _switch_voice(self, backend: str, **choice) -> None:
+        cfg = self.win.cfg
+        trial = {**cfg, "tts": {**cfg["tts"], "backend": backend,
+                                **{k: v for k, v in choice.items() if v}}}
+        if backend == "piper" and not voices.ready(trial, "piper"):
+            trial["tts"]["piper_voice"] = str(voices.default_piper_path())
+        files = voices.needed(trial, backend)
+
+        def apply(_result=None):
+            if isinstance(_result, Exception):
+                self.out(f"The voice didn't download: {_result}. Nothing was changed; "
+                         "run it again to resume.", "error")
+                return
+            cfg["tts"].update(trial["tts"])
+            voices.save(backend=backend, **{k: v for k, v in choice.items() if v},
+                        **({"piper_voice": trial["tts"]["piper_voice"]}
+                           if backend == "piper" else {}))
+            if backend == "none":
+                self.win.engine.tts = None
+                self.say("The voice is off (SPEAK stays as it was). /voice kokoro brings "
+                         "it back.")
+                return
+            self.win.engine.reload_voice()
+            self.say(f"Voice: {voices.describe(cfg)}. /voice test says a line.")
+        if not files:
+            apply()
+            return
+        lic = voices.licence(trial, backend)
+        self.say(f"Fetching {voices.size_mb(files)} MB from Hugging Face ({files[0].repo}), "
+                 f"checked against its SHA-256. Weights {lic.weights}; trained on "
+                 f"{lic.data}." if lic else "Fetching...")
+        self.win.run_bg(lambda: voices.fetch(files, self._progress_printer()), apply)
+
+    def _voice_test(self) -> None:
+        eng = self.win.engine
+        if eng.tts is None:
+            self.out("No voice is loaded: SPEAK may be off, or it is still loading. /voice "
+                     "says which one is set.", "error")
+            return
+        line = ("Hello. This is Phosphor, speaking from this computer. Nothing you say "
+                "leaves it.")
+
+        def done(r):
+            if isinstance(r, Exception):
+                self.out(f"The voice failed: {r}", "error")
+                return
+            rtf = r["rtf"]
+            verdict = ("faster than speech: answers start talking quickly" if rtf and rtf < 0.5
+                       else "keeps up with speech" if rtf and rtf < 1 else
+                       "slower than speech: expect gaps between sentences. /voice small or "
+                       "/voice piper are lighter")
+            self.say(f"{r['audio_s']:.1f} s of speech made in {r['seconds']:.2f} s "
+                     f"(real-time factor {rtf:.2f}: {verdict}). {voices.describe(self.win.cfg)}.")
+        self.win.run_bg(lambda: eng.test_voice(line), done)
+
+    def cmd_vram(self, arg: str) -> None:
+        self.win.term.show_channel("vram")
+        self.say("CH5 VRAM: each card's memory, who holds it, and inside Phosphor's engine "
+                 "the model, its context and its buffers. Alt+5 any time; Alt+2 comes back. "
+                 "PICK FOR ME leaves out what other programs hold.")
+
+    def cmd_licence(self, arg: str) -> None:
+        self.out("## LICENCE\n"
+                 "Phosphor is free software: GPL-3.0-or-later, (C) 2026 Dennis Godowsky.\n"
+                 "You may run, study, change and share it; a changed version you share\n"
+                 "stays under the GPL, with its source. The names \"Phosphor by Cate-Tech\"\n"
+                 "and the logo stay with their owner (TRADEMARKS.md): forks rename.\n"
+                 "Every part it ships or fetches is GPL-3.0-compatible, and every model\n"
+                 "and voice it offers is free to use for anything: for voices, the\n"
+                 "recordings they learned from too. docs/LICENSING.md has the whole audit;\n"
+                 "THIRD-PARTY.md lists each part, its licence and its source.\n"
+                 f"Voice now: {voices.describe(self.win.cfg)}")
+
+    cmd_license = cmd_licence
 
     def cmd_image(self, arg: str) -> None:
         from PySide6.QtCore import QUrl
@@ -1146,16 +1306,16 @@ class Commands:
         if not llamacpp.server_binary(cfg):
             needs.append(("engine", "the engine: llama.cpp's llama-server, about 40 MB from "
                                     "github.com/ggml-org/llama.cpp (kept with its source)"))
-        t = cfg["tts"]
-        if t["backend"] == "piper" and not Path(t["piper_voice"]).expanduser().exists():
-            needs.append(("voice", f"the voice: Piper's {Path(t['piper_voice']).stem}, about "
-                                   "60 MB from Hugging Face (rhasspy/piper-voices)"))
+        b = cfg["tts"]["backend"]
+        files = voices.needed(cfg, b)
+        if files:
+            what = ("Kokoro, the natural-sounding voice (Apache-2.0)" if b == "kokoro" else
+                    f"Piper's {voices.DEFAULT_PIPER} voice (trained on CC BY recordings)")
+            needs.append(("voice", f"the voice: {what}, about {voices.size_mb(files)} MB "
+                                   f"from Hugging Face ({files[0].repo})"))
         return needs
 
     def cmd_setup(self, arg: str) -> None:
-        import subprocess
-        import sys
-
         from PySide6.QtCore import QTimer
         needs = self.setup_needs()
         if not needs:
@@ -1187,17 +1347,7 @@ class Commands:
                     return
                 wait_for_llama()
             elif step == "voice":
-                voice = Path(self.win.cfg["tts"]["piper_voice"]).expanduser()
-                voice.parent.mkdir(parents=True, exist_ok=True)
-
-                def run():
-                    out = subprocess.run([sys.executable, "-m", "piper.download_voices",
-                                          voice.stem, "--download-dir", str(voice.parent)],
-                                         capture_output=True, text=True, timeout=900)
-                    if out.returncode != 0 or not voice.exists():
-                        raise OSError((out.stderr or out.stdout).strip()[-300:] or
-                                      "the download failed")
-                    return voice
+                files = voices.needed(self.win.cfg)
 
                 def done(result):
                     if isinstance(result, Exception):
@@ -1205,10 +1355,10 @@ class Commands:
                                  "error")
                         self.win._setting_up = False
                         return
-                    self.say(f"Voice saved: {llamacpp_home(result)}.")
+                    self.say(f"Voice saved: {llamacpp_home(voices.VOICES_DIR)}.")
                     next_step()
                 self.say("Fetching the voice...")
-                self.win.run_bg(run, done)
+                self.win.run_bg(lambda: voices.fetch(files, self._progress_printer()), done)
 
         def wait_for_llama():
             if getattr(self.win, "_llama_job", None) is not None:
@@ -1313,7 +1463,7 @@ class Commands:
         if task not in catalog.TASKS:
             self.out(f"No task '{task}'. Choose chat, write, code, study or story.", "error")
             return
-        vram, ram, line = machine_line(self.win.hw)
+        vram, ram, line = machine_line(self.win.hw, self.win.vram_now())
         have = folder_names(self.win)
         picks = catalog.recommend(task, vram, ram)
         lines = [f"## PICK FOR ME: {task.upper()}", f"  {line}", ""]

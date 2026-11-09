@@ -460,3 +460,70 @@ would otherwise swallow; a probe confirmed it catches one. What the pass fixed:
   libraries would add 1.5 GB for a minority of machines. The one-line installer
   (get-phosphor.sh) fetches a release, checks it against the release's SHA256SUMS when
   one is published, and runs install.sh: nothing it does can't be done by hand.
+
+## 0.11.1: the panel fits short screens
+
+- **Condense rather than shrink.** Dennis's screen (1080p at 125%) showed the buttons
+  crushed in CRT and the window running off the screen in MODERN. The panel needed
+  about 750 pixels before anything could give, and the new task row tipped it over.
+  Smaller fonts would have hurt the look and readability, so the layout changed
+  instead: seven rows of buttons became five (related switches share a cell), the
+  scopes and transcript give way first, labels shorten to a short form rather than
+  clip, and the panel scrolls as a last resort. The minimum height went from about 750
+  to 476 pixels. A test now fails if the buttons squash or a label clips.
+
+## 0.12.0: free software, a real voice, every MB of VRAM
+
+**Purpose.** Make Phosphor publishable: licensed, with every part's licence checked
+and the check written down. Then two features that fit inside that: a natural voice for
+people with a decent processor, and a task manager for graphics memory.
+
+- **GPL-3.0-or-later, decided after the audit, not before.** The question was MIT,
+  Apache or GPL. The audit settled it. Piper (GPL-3.0-or-later, imported in-process)
+  and the GPL-3.0 FFmpeg inside PyAV (`--enable-version3`, x264 and x265) make the
+  shipped program GPL-3.0 whatever Phosphor's own files say, so a permissive licence
+  would have been a label, not a fact. GPL-2.0 was ruled out because Piper and the
+  Apache-2.0 dependencies can't join it. AGPL adds nothing for a tool that serves only
+  its owner's tailnet. Full reasoning: `docs/LICENSING.md`.
+- **The copyright holder is Dennis Godowsky personally**, Dennis's choice over his LLC.
+  **The names stay his** (`TRADEMARKS.md`), the Firefox/Debian model, so a changed
+  program can't pass as Phosphor.
+- **Lessac goes.** Its repository says MIT, but the recordings it learned from (Blizzard
+  2013) are licensed for research only. A voice is judged by both its weights and its
+  recordings now, and that rule is in code (`voices.py`) and in a test. Existing
+  installs keep hearing Lessac rather than going silent, and are told why once.
+- **Kokoro as the default, through what Phosphor already had.** Kokoro (Apache-2.0)
+  sounds far better than Piper and still runs on a processor. Considered: the
+  `kokoro-onnx` package. Rejected: it pulls in `phonemizer` and a second copy of
+  espeak-ng for a job Piper's own espeak-ng bridge already does. Its phonemes are the
+  same espeak-ng IPA Kokoro was trained against. So Kokoro arrives with no new package,
+  and the AppImage stays the same size. The weights come from the `onnx-community`
+  export on Hugging Face, so Phosphor's checked downloader handles them like models.
+- **Heavy voices wait.** Chatterbox (MIT, watermarked) and similar need PyTorch,
+  gigabytes beside a model on a 16 GB card. They come as an optional pack only after
+  measuring time-to-first-audio and VRAM on real hardware. Orpheus stays out until its
+  Llama-derived terms are clear.
+- **A fallback chain, not a failure.** If the chosen voice isn't downloaded, the next
+  ready one speaks (Kokoro, Piper, espeak-ng) and Phosphor says so. An upgrade or a
+  skipped download never leaves the app mute. A voice that is there but broken is still
+  an error.
+- **CH5 is a channel, not a CH2 overlay.** It was first pitched as a view on CH2. CH3
+  and CH4 already showed that a page channel with its own refresh timer is the right
+  shape, while CH2 is the conversation. Per-process numbers come from NVML through
+  ctypes (`pynvml` would be one more dependency for five calls), with the struct
+  layouts taken from NVIDIA's own bindings. The engine's internal split comes from
+  llama-server's load log, which CH4 already parsed. Not built: history graphs, killing
+  processes, per-process numbers on AMD and Intel (their drivers give totals only).
+  Process names never leave CH5. It's a privacy line: what else you run is nobody's
+  business.
+- **PICK FOR ME counts other programs.** A pick that fits an empty card but not one with
+  Resolve open is a bad pick. Only memory beyond the desktop's usual share counts, so a
+  plain desktop doesn't shrink every recommendation.
+- **History kept, old builds not offered.** The repository keeps every commit since
+  0.1.0, and the copyright holder licenses all of them under the GPL, so the journey is
+  public. The builds aren't, because they carry no licence and their AppImages lacked
+  the GPL notices and sources. `CHANGELOG.md` and these notes are the record. Each
+  version is tagged.
+- **Found on the way:** `pyproject.toml` still said 0.10.1, and the installer would have
+  treated an unedited 0.11 config as edited. The version now has one source, and a test
+  replays every config in the git history against the installer.
