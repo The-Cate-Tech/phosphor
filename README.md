@@ -179,6 +179,7 @@ Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), an
 | **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
 | **⟲ FORGET** | Clears conversation memory |
 | **⌬ MODEL** | Switch models. Your Phosphor folder comes first; LM Studio and Strata get their own tabs when installed. GET STARTER and IMPORT are here too (below). |
+| **⏏ UNLOAD** / **↻ RELOAD** | Takes the model out of memory, so its graphics memory and RAM are free for a game, Resolve or another program, and brings it back. Works for your folder models and LM Studio's; Strata frees its own with STOP STRATA. Also `/unload` and `/reload`, and `POST /v1/models/unload` over Phosphor Link. |
 | SPEAK / BARGE-IN | Read answers aloud; interrupt the AI by talking over it |
 | **⚒ TOOLS** | What the model may use: AUTO, ON or OFF per tool |
 | CHAT · WRITE · CODE · STUDY · STORY | The job at hand: instructions, temperature, length and thinking in one press |
@@ -224,7 +225,7 @@ A model that fails to load, or crashes llama-server outright (some files are mad
 - **Needs a newer llama.cpp:** the header names an architecture your llama.cpp build has never heard of. Phosphor reads that from the build's own library, and only says so when it's sure.
 - **Crashed or failed on this build:** remembered from an earlier try, as above.
 
-**`/llama`** shows the llama.cpp build in use and the release this Phosphor was tested with. **`/llama update`** fetches the newest llama.cpp release, of the same kind (CUDA stays CUDA, Vulkan stays Vulkan). The build in use stays until the new one starts, and the old one is kept, so **`/llama use pinned`** (or `/llama use b12017`) goes back instantly. Your choice survives reinstalling Phosphor. Support for new model types lands in llama.cpp first, often within days of a model's release.
+**`/llama`** shows the llama.cpp build in use and the release this Phosphor was tested with. **`/llama update`** fetches the newest llama.cpp release, of the same kind (CUDA stays CUDA, Vulkan stays Vulkan). The model is unloaded first, so nothing runs on files being swapped and the new build's checks see the whole card, and it loads again when the update is done (on the build you had, if the update fails). The build in use stays until the new one starts. The one before it stays installed, and every older build is moved whole to `~/Phosphor/engines/builds`, never deleted, so **`/llama use pinned`** (or `/llama use b12017`) goes back in seconds with no download. Your choice survives reinstalling Phosphor. Support for new model types lands in llama.cpp first, often within days of a model's release.
 
 ### PICK FOR ME
 
@@ -273,11 +274,12 @@ Everything Phosphor needs to run a model lives on your own drives, and keeps wor
   - `/llama use b12017` switches to an archived release with no internet.
   - If the prebuilt files ever stop working on your system, `README.txt` in the archive gives the three commands that build `llama-server` from the kept source.
   - `/llama archive` keeps a copy of the build you have now. Builds installed before 0.10 aren't in the archive until you do this.
+  - **Installed builds are kept too**, ready to run, in `~/Phosphor/engines/builds`: the build in use and the one before it stay installed, and every older one is moved there instead of being deleted (since 0.12.1). `/llama` lists them with their sizes. Delete one there yourself when you want the space; `PHOSPHOR_LLAMA_NOARCHIVE=1` keeps nothing, for a small disk.
 - **Copy both folders** to another drive or your NAS now and then. To keep the archive on the NAS permanently, make `~/Phosphor/engines` a link to a folder there.
 
 **Updates are yours to choose.** Phosphor ships pinned to the llama.cpp release it was tested with and never updates by itself.
 - `/llama check on` (or the box in ⚙ ENGINE) asks github.com once a day whether a newer release is out, and only tells you.
-- `/llama update` installs the newest release. The build you have stays in the archive, so `/llama use pinned` goes back.
+- `/llama update` installs the newest release, unloading the model first and loading it again after. The build you had stays installed, so `/llama use pinned` goes back.
 - With the check off, Phosphor never contacts the internet by itself.
 
 **If llama.cpp itself went away.** It is MIT-licensed, so your archived copy, its source included, is yours to keep, build and share. The project has thousands of forks, and distributions such as Fedora package it, so `command = "/path/to/llama-server"` under `[llamacpp]` runs any compatible build, including forks. Beyond llama.cpp, Phosphor talks to any server with the common OpenAI-style API: LM Studio, Ollama, koboldcpp, vLLM, llamafile and others. Add one as a `[[profiles]]` entry in the config and it appears under MODEL's OTHER tab.

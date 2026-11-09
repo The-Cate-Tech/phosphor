@@ -33,6 +33,7 @@ HELP = """## PHOSPHOR COMMANDS
   /voice [name]      the voice and its licence: kokoro, piper, espeak; test, list
   /tour              what all of this is, in two minutes
   /model [n|name]    list your models, or switch to one
+  /unload, /reload   take the model out of memory (the ⏏ UNLOAD button), and back
   /pick [task]       models that suit this computer for chat, write, code, study, story
   /get [name]        download a starter or a /pick model into your folder
   /import [move]     bring models over from LM Studio or Alpaca
@@ -118,7 +119,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
             "/manifest", "/verify", "/link", "/remote",
-            "/setup", "/voice", "/vram", "/licence", "/license"]
+            "/setup", "/voice", "/vram", "/licence", "/license", "/unload", "/reload"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -216,7 +217,9 @@ class Commands:
             "/llama": (["update", "use pinned", "archive", "check on", "check off", "check now",
                         "settings"]
                        + [f"use {t}" for t in sorted({b.tag for b in llamabuilds.installed()}
-                                                      | {k.tag for k in llamabuilds.archived()})]),
+                                                      | {k.tag for k in llamabuilds.archived()}
+                                                      | {k.tag for k in
+                                                         llamabuilds.kept_builds()})]),
             "/compare": [str(i) for i in range(1, len(self.win.known_profiles()) + 1)],
             "/model": [p.name for p in self.win.known_profiles()],
             "/models": [p.name for p in self.win.known_profiles()],
@@ -636,6 +639,12 @@ class Commands:
             self.say(f"{r['audio_s']:.1f} s of speech made in {r['seconds']:.2f} s "
                      f"(real-time factor {rtf:.2f}: {verdict}). {voices.describe(self.win.cfg)}.")
         self.win.run_bg(lambda: eng.test_voice(line), done)
+
+    def cmd_unload(self, arg: str) -> None:
+        self.win.unload_model()
+
+    def cmd_reload(self, arg: str) -> None:
+        self.win.reload_model()
 
     def cmd_vram(self, arg: str) -> None:
         self.win.term.show_channel("vram")
@@ -1754,6 +1763,12 @@ class Commands:
         for b in builds:
             if not b.current:
                 lines.append(f"  also here  {b.label}   /llama use {b.tag}")
+        kept_builds = llamabuilds.kept_builds()
+        if kept_builds:
+            lines.append(f"  kept       {llamacpp_home(llamabuilds.builds_root())}   older builds,"
+                         " ready to run (never deleted by Phosphor)")
+            for k in kept_builds:
+                lines.append(f"    {k.label:<22} {k.size_text:>7}   /llama use {k.tag}")
         root = llamabuilds.archive_root()
         if kept:
             lines.append(f"  archive    {llamacpp_home(root)}")
@@ -1796,8 +1811,19 @@ class Commands:
         backend = llamabuilds.backend_arg(cur)
         before = cur.label if cur else ""
         what = "keeping a copy of" if archive_only else "switching to"
+        # Swapping the engine under a running model can crash it, and the new build's
+        # checks need the graphics memory it holds: unload first, load it again after.
+        # Only keeping a copy (archive) touches nothing that runs.
+        srv = llamacpp.current
+        prof = win.engine.profile
+        reload = (prof if (not archive_only and prof is not None and prof.is_folder
+                           and srv is not None and srv.running
+                           and getattr(win, "_unloaded", None) is None) else None)
         self.out(f"$ get-llama.sh {backend}   {what} release {tag}   (the build in use stays "
                  "until a new one works; HUSH stops it)", "help")
+        if reload is not None:
+            self.say(f"Unloading {reload.name} first, so the engine can be swapped safely. It "
+                     "loads again when this is done.")
         cancel = threading.Event()
         win._llama_job = cancel
 
@@ -1809,14 +1835,17 @@ class Commands:
             self.win.bridge.call.emit(show)
 
         def run():
+            if not archive_only and llamacpp.stop_current():
+                self.win.bridge.call.emit(lambda: (setattr(win, "_server_model", None),
+                                                   win._poll_server()))
             rc = llamabuilds.run(tag, backend, line, cancel, archive_only=archive_only)
             self.win.bridge.call.emit(lambda: self._llama_done(rc, before, archive_only,
-                                                               listener))
+                                                               listener, reload))
         threading.Thread(target=run, daemon=True).start()
         return True
 
     def _llama_done(self, rc: int, before: str, archive_only: bool = False,
-                    listener=None) -> None:
+                    listener=None, reload=None) -> None:
         win = self.win
         win._llama_job = None
         cur = next((b for b in llamabuilds.installed() if b.current), None)
@@ -1826,19 +1855,24 @@ class Commands:
         if rc != 0:
             self.out("Nothing was changed." if archive_only else
                      f"llama.cpp was not changed: still {before or now}.", "error")
+            if reload is not None:
+                self.say(f"Loading {reload.name} again on the build you had...")
+                win.switch_model(reload)
             return
         if archive_only:
             self.say("Kept in your archive. /llama shows what is there.")
             return
         if now == before:
             self.say(f"You already have it: llama.cpp {now}.")
-            return
-        self.say(f"llama.cpp is now {now} (was {before or 'none'}). Models marked ✗ for the "
-                 "old build get a fresh try. /llama use goes back if anything misbehaves.")
-        prof = win.engine.profile
-        if prof is not None and prof.is_folder:
-            self.say(f"Restarting {prof.name} on the new build...")
-            win.switch_model(prof)
+        else:
+            self.say(f"llama.cpp is now {now} (was {before or 'none'}). Models marked ✗ for "
+                     "the old build get a fresh try. /llama use goes back if anything "
+                     "misbehaves; older builds are kept in "
+                     f"{llamacpp_home(llamabuilds.builds_root())}.")
+        if reload is not None:
+            self.say(f"Loading {reload.name} again" + ("..." if now == before else
+                                                       " on the new build..."))
+            win.switch_model(reload)
         win.scan_models()
 
     # old name, kept for anything that still calls it

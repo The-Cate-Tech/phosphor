@@ -80,6 +80,42 @@ def installed(data_dir: Path | None = None) -> list[Build]:
     return out
 
 
+def builds_root() -> Path:
+    """Where older installed builds are set aside, whole and ready to run
+    (~/Phosphor/engines/builds). get-llama.sh moves them there instead of deleting them,
+    and moves one back for /llama use."""
+    return archive_root().parent / "builds"
+
+
+@dataclass
+class KeptBuild:
+    tag: str
+    backend: str
+    path: Path
+    bytes: int
+
+    @property
+    def label(self) -> str:
+        return f"{self.tag} ({self.backend})"
+
+    @property
+    def size_text(self) -> str:
+        return f"{self.bytes / 1e9:.1f} GB" if self.bytes >= 1e8 else f"{self.bytes / 1e6:.0f} MB"
+
+
+def kept_builds(root: Path | None = None) -> list[KeptBuild]:
+    """Installed builds set aside in builds_root(), newest release first."""
+    root = root or builds_root()
+    out = []
+    for d in root.glob("*/") if root.is_dir() else []:
+        m = re.match(r"^([bv][0-9][0-9.]*)-(.+)$", d.name)
+        if not m or not (d / "llama-server").exists():
+            continue
+        size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file() and not f.is_symlink())
+        out.append(KeptBuild(m.group(1), m.group(2), d, size))
+    return sorted(out, key=lambda k: tag_number(k.tag), reverse=True)
+
+
 def backend_arg(build: Build | None) -> str:
     """What to ask get-llama.sh for so an update keeps the same kind of build."""
     if build is None:

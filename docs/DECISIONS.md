@@ -527,3 +527,27 @@ people with a decent processor, and a task manager for graphics memory.
 - **Found on the way:** `pyproject.toml` still said 0.10.1, and the installer would have
   treated an unedited 0.11 config as edited. The version now has one source, and a test
   replays every config in the git history against the installer.
+
+## 0.12.1: unload, and engines kept
+
+- **UNLOAD sits beside MODEL rather than inside it.** Freeing the card for a game or
+  Resolve is a one-press job, and burying it in the MODEL window would make it three.
+  MODEL gives up a third of its row; the panel keeps its five rows (0.11.1's layout
+  work). The same button becomes RELOAD, because the next thing you want after
+  unloading is nearly always the same model back.
+- **Unload only what Phosphor holds.** Phosphor's llama-server and LM Studio (through its
+  REST API) can be unloaded from here. Strata, a remote Phosphor and other OpenAI-style
+  servers manage their own memory, so UNLOAD says where to do it rather than pretending.
+- **Engine updates unload first.** Before, llama-server kept running the old build while
+  get-llama.sh replaced files and ran the new build's `--version` and `--list-devices`.
+  That works on Linux most of the time, but a CUDA build checking devices on a card a
+  35B model is filling can fail or mislead, and re-installing the same release deletes
+  the very folder that is running. Unloading costs one model load, which the update
+  needed anyway. Archive-only jobs only download, so they leave the model alone.
+- **Older builds are moved, not deleted.** 0.9 kept two installed builds, to keep a CUDA
+  install (hundreds of MB each) from filling the disk. Dennis would rather keep them:
+  disk is cheap, and a build that worked is worth more than the space. They go to
+  `~/Phosphor/engines/builds`, beside the release archive, so the folder that holds
+  "everything needed to run without the internet" holds this too, and moving it to a
+  NAS moves both. The archive keeps the release files; this keeps them ready to run.
+  Only the user deletes; `PHOSPHOR_LLAMA_NOARCHIVE=1` still means keep nothing.

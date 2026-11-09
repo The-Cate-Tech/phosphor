@@ -95,6 +95,10 @@ class EngineDialog(QDialog):
             r = out.setdefault(k.tag, {"tag": k.tag, "installed": [], "kept": [],
                                        "source": False, "current": False, "size": ""})
             r["kept"], r["source"], r["size"] = k.backends, k.source, k.size_text
+        for k in llamabuilds.kept_builds():
+            r = out.setdefault(k.tag, {"tag": k.tag, "installed": [], "kept": [],
+                                       "source": False, "current": False, "size": ""})
+            r.setdefault("set_aside", []).append(k.backend)
         pin = llamabuilds.pinned()
         if pin and pin not in out:
             out[pin] = {"tag": pin, "installed": [], "kept": [], "source": False,
@@ -111,6 +115,8 @@ class EngineDialog(QDialog):
                 bits.append("● IN USE")
             if r["installed"] and not r["current"]:
                 bits.append("installed")
+            if r.get("set_aside"):
+                bits.append("kept build: " + ", ".join(r["set_aside"]))
             if r["kept"]:
                 bits.append("archived: " + ", ".join(r["kept"]))
             bits.append("source ✓" if r["source"] else "no source kept")
