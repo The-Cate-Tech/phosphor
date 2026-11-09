@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Screenshots for the README: CH1 (the engine's log), CH2 (a conversation and /doctor),
 CH3 STATS, CH4 EXPERTS, the MODEL window, and an example /card.
 

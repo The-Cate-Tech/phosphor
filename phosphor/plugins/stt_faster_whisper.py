@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Whisper speech-to-text via faster-whisper (CTranslate2). Runs offline after the
 first model download.
 

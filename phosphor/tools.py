@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Tools the model can call: read-only web lookups (DuckDuckGo, Wikipedia, Vatican
 documents, "read this page") and pictures from a local image server (images.py).
 Each is AUTO, ON or OFF (the TOOLS menu, /tools).

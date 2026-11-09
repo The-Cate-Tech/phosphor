@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Phosphor's own engine: folder scanning, the llama-server command, its log, and
 starting it (a fake llama-server; the real one too when PHOSPHOR_TEST_LLAMA_SERVER
 points at a binary)."""

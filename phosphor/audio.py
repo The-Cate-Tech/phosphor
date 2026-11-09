@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Microphone capture and speaker playback through PipeWire / PulseAudio / ALSA tools.
 
 Using the desktop's own command-line tools means no extra audio libraries to

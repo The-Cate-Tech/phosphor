@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """The MODEL picker: your models folder first (Phosphor's own engine), then, under their
 own tabs, LM Studio's library, Strata and your saved profiles.
 

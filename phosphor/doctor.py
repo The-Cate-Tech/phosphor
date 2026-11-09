@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/doctor: why is the model as fast (or slow) as it is, and what would change it.
 
 Text generation is mostly limited by how fast the model's bytes can be read: graphics

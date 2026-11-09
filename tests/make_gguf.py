@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Tiny GGUF files for tests: a dense llama and a mixture of experts, random
 weights, small enough to write in a blink. The dense one loads in a real
 llama-server (norms are F32, which the CPU backend needs)."""

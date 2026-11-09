@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """PICK FOR ME: open-licensed models matched to this computer and to what you want to do.
 
 Every entry is a single .gguf file under Apache-2.0 (no "publisher's own terms"), from

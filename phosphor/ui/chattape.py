@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """CH2 of the CRT: the conversation laid out like a terminal session.
 
     > what does laudato si say about creation?        your words, amber

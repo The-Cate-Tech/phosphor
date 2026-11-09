@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Piper text-to-speech: free, offline, natural-sounding, fast on CPU."""
 
 from __future__ import annotations
@@ -10,14 +12,17 @@ class PiperTTS:
         from piper import PiperVoice
         from piper.config import SynthesisConfig
 
+        from .. import voices
+
         t = cfg["tts"]
-        path = Path(t["piper_voice"]).expanduser()
+        path = voices.piper_path(cfg)
         if not path.exists():
             raise FileNotFoundError(
-                f"Piper voice not found: {path}\n"
-                "Download one with: phosphor --get-voice en_US-lessac-medium"
-            )
+                f"Piper voice not found: {path.name}. /voice piper fetches the default "
+                f"one ({voices.DEFAULT_PIPER}), or: phosphor --get-voice "
+                f"{voices.DEFAULT_PIPER}")
         self.voice = PiperVoice.load(str(path))
+        self.name = path.name.removesuffix(".onnx")
         self._limit_threads(path, int(t.get("threads", 2)))
         self.rate = self.voice.config.sample_rate
         self.normal = SynthesisConfig(length_scale=float(t.get("piper_length_scale", 1.0)))

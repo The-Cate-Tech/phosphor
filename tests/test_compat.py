@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Can this llama.cpp run this .gguf? Image models, projectors, architectures newer than
 the build, and files that crashed before are all told apart before loading."""
 

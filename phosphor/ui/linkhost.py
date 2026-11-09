@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """The window's side of Phosphor Link: what a paired phone sees and may do. The server
 (link.py) runs on its own threads; anything that touches the window is handed to the GUI
 thread and waited for."""

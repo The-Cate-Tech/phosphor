@@ -1,7 +1,8 @@
 # Phosphor Link API
 
 For anyone writing an app that talks to Phosphor: the Android app first, a script, or
-another Phosphor (that's what `/remote add` does). Version 1, Phosphor 0.11.
+another Phosphor (that's what `/remote add` does). Version 1, since Phosphor 0.11 (unchanged
+in 0.12).
 
 ## The deal
 
@@ -76,7 +77,7 @@ Every error is JSON with the status code repeated:
 
 ```json
 {
-  "app": "phosphor", "version": "0.11.0", "name": "Workstation",
+  "app": "phosphor", "version": "0.12.0", "name": "Workstation",
   "model": {"id": "Qwen3.6-35B-A3B-UD-Q4_K_XL", "engine": "llamacpp",
             "ready": true, "context": 32768},
   "voice": {"transcribe": true, "speak": true, "whisper_loaded": false},
@@ -146,8 +147,9 @@ loads (`voice.whisper_loaded` in `/v1/link`).
 {"input": "Hello from Phosphor."}
 ```
 
-Returns `audio/wav` (16-bit mono, the voice's own rate, usually 22050 Hz) in Phosphor's
-voice (Piper). Up to 4000 characters per request: send long answers a sentence or two at a
+Returns `audio/wav` (16-bit mono, at the voice's own rate: 24000 Hz for Kokoro, the
+default since 0.12, 22050 Hz for most Piper voices; read it from the WAV header) in the
+voice chosen on the computer (`/voice`). Up to 4000 characters per request: send long answers a sentence or two at a
 time, which also lets playback start sooner. Markdown and emoji are removed before
 speaking.
 

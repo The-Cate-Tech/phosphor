@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Configuration: built-in defaults merged with ~/.config/phosphor/config.toml."""
 
 from __future__ import annotations
@@ -58,8 +60,12 @@ DEFAULTS: dict = {
         "preload": True,  # load Whisper at startup instead of on first use
     },
     "tts": {
-        "backend": "piper",  # piper | espeak | none
-        "piper_voice": str(DATA_DIR / "voices" / "en_US-lessac-medium.onnx"),
+        "backend": "kokoro",  # kokoro | piper | espeak | none (voices.py, /voice)
+        "kokoro_voice": "af_heart",  # /voice lists them
+        "kokoro_model": "model.onnx",  # or model_quantized.onnx (8-bit, a third the size)
+        "kokoro_speed": 1.0,
+        "kokoro_threads": "auto",  # auto = half the cores, at most 4
+        "piper_voice": str(DATA_DIR / "voices" / "en_US-libritts_r-medium.onnx"),
         "piper_length_scale": 1.0,  # < 1 faster, > 1 slower
         "thought_length_scale": 0.85,  # thoughts read a little faster
         "espeak_voice": "en-us",

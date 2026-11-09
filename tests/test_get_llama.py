@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """scripts/get-llama.sh picks the right llama.cpp build (fake nvidia-smi, dry run)."""
 
 import os

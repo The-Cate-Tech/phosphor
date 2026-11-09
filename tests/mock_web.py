@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Stand-ins for DuckDuckGo, Wikipedia and vatican.va, served from localhost."""
 
 from __future__ import annotations

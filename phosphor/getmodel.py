@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Starter models: a short list of small, permissively licensed .gguf files that
 Phosphor can fetch into your models folder, so a first conversation needs nothing
 but this app and llama-server.
@@ -75,21 +77,28 @@ def pick_for(ram_gb: float, vram_gb: float) -> Starter:
 
 def download(starter, folder: Path, progress: Callable[[int, int], None] | None = None,
              timeout: float = 60.0, cancel=None, verify: bool = True,
-             report: dict | None = None) -> Path:
+             report: dict | None = None, local_name: str | None = None) -> Path:
     """Fetch the file into `folder`, resuming a partial download, and check it against
     Hugging Face's SHA-256 as it arrives. Returns the path; `report` (if given) gets
     sha256 and verified. Raises OSError (network, disk, a checksum that doesn't match)
-    with a readable message. Works for starters and catalog entries alike."""
+    with a readable message. Works for starters, catalog entries and voice files alike
+    (`local_name` saves under another name than the repo's). A small file Hugging Face
+    keeps in git rather than LFS has no SHA-256 there: its git object id is checked
+    instead."""
     import hashlib
 
     from . import sums
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / starter.filename
+    dest = folder / (local_name or starter.filename)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(dest.suffix + ".part")
     expected = None
     if verify:
         try:
             expected = sums.remote_sha256(starter.repo, starter.filename, timeout=timeout)
+            if expected is None:
+                expected = sums.remote_git_oid(starter.repo, starter.filename,
+                                               timeout=timeout)
         except OSError:
             expected = None  # the download itself will say what's wrong
     have = part.stat().st_size if part.exists() else 0
@@ -143,10 +152,13 @@ def _finish(starter, part: Path, dest: Path, h, expected: str | None,
             report: dict | None) -> Path:
     from . import sums
     sha = h.hexdigest()
-    if expected and sha != expected:
+    got = sha
+    if expected and expected.startswith("git:"):
+        got = "git:" + sums.git_oid(part)  # a small git-kept file: its blob id
+    if expected and got != expected:
         part.unlink(missing_ok=True)  # never resume from a damaged part
-        raise OSError(f"{starter.filename} arrived damaged: its SHA-256 doesn't match Hugging "
-                      "Face's, so it was deleted. Try again")
+        raise OSError(f"{Path(starter.filename).name} arrived damaged: its checksum doesn't "
+                      "match Hugging Face's, so it was deleted. Try again")
     if dest.exists():
         os.remove(dest)
     part.replace(dest)

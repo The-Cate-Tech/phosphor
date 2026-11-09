@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 # Build Phosphor as one AppImage: its own Python, Qt and Phosphor in a single file that
 # runs on any x86_64 Linux from about 2016 on (glibc 2.17+), without installing anything.
 #
@@ -13,6 +15,15 @@
 # full install (install.sh) adds the CUDA libraries for the graphics card.
 #
 # Needs: bash, curl, python3 (to fetch uv), about 3 GB of free space while it builds.
+#
+# It also writes Phosphor-VERSION-sources.tar next to the AppImage: Phosphor's source,
+# the source packages of the GPL/LGPL Python parts inside (Piper with espeak-ng, pyte,
+# PyAV), and SOURCES.txt naming the exact version and source of everything else. Publish
+# it beside the AppImage: the GPL asks for it (docs/LICENSING.md).
+#
+# Offline or behind a proxy: PHOSPHOR_PYTHON_DIR=<an unpacked python-build-standalone
+# cpython-3.12 folder> skips uv, APPIMAGETOOL=<appimagetool binary> skips its download,
+# and APPIMAGE_RUNTIME=<runtime-x86_64 file> spares appimagetool fetching its runtime.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,12 +39,16 @@ APPDIR="$WORK/Phosphor.AppDir"
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 
 say "Phosphor $VERSION: a relocatable Python $PY"
-python3 -m venv "$WORK/tools"
-"$WORK/tools/bin/pip" install --quiet uv
-# everything uv writes stays in the work folder (no python3.12 in your ~/.local/bin)
-UV_PYTHON_INSTALL_DIR="$WORK/pythons" UV_PYTHON_BIN_DIR="$WORK/bin" UV_CACHE_DIR="$WORK/cache" \
-    "$WORK/tools/bin/uv" python install "$PY" >/dev/null
-PYSRC="$(ls -d "$WORK"/pythons/cpython-"$PY".*-linux-"$ARCH"-gnu | head -1)"
+if [ -n "${PHOSPHOR_PYTHON_DIR:-}" ]; then
+    PYSRC="$PHOSPHOR_PYTHON_DIR"
+else
+    python3 -m venv "$WORK/tools"
+    "$WORK/tools/bin/pip" install --quiet uv
+    # everything uv writes stays in the work folder (no python3.12 in your ~/.local/bin)
+    UV_PYTHON_INSTALL_DIR="$WORK/pythons" UV_PYTHON_BIN_DIR="$WORK/bin" UV_CACHE_DIR="$WORK/cache" \
+        "$WORK/tools/bin/uv" python install "$PY" >/dev/null
+    PYSRC="$(ls -d "$WORK"/pythons/cpython-"$PY".*-linux-"$ARCH"-gnu | head -1)"
+fi
 mkdir -p "$APPDIR/usr"
 cp -a "$PYSRC" "$APPDIR/usr/python"
 PYBIN="$APPDIR/usr/python/bin/python3"
@@ -60,6 +75,74 @@ rm -rf "$LIB/site-packages/PySide6/"{assistant,designer,linguist,lrelease,lupdat
 rm -rf "$LIB/site-packages/PySide6/include" "$LIB/site-packages/PySide6/typesystems" \
        "$LIB/site-packages/PySide6/glue" "$LIB/site-packages/PySide6/scripts" 2>/dev/null || true
 "$PYBIN" -I -m compileall -q -j 0 "$LIB" >/dev/null 2>&1 || true
+
+say "Licences, notices and the source package"
+DOC="$APPDIR/usr/share/doc/phosphor"
+mkdir -p "$DOC"
+cp "$SRC/LICENSE" "$SRC/THIRD-PARTY.md" "$SRC/TRADEMARKS.md" "$DOC/"
+cp -r "$SRC/licenses" "$DOC/licenses"
+cp "$SRC/LICENSE" "$APPDIR/LICENSE"
+SOURCES="$WORK/Phosphor-$VERSION-sources"
+mkdir -p "$SOURCES"
+# every package's own licence files, and SOURCES.txt: what is inside, exactly, and where
+# its source is; then the source packages of the GPL/LGPL parts from PyPI
+"$PYBIN" -I - "$DOC" "$SOURCES" "$VERSION" <<'PYEOF'
+import importlib.metadata as md, json, shutil, sys, urllib.request
+from pathlib import Path
+doc, sources, version = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+lines = [f"Phosphor {version}: what is inside this AppImage and where its source is.",
+         "Phosphor's own source: Phosphor-" + version + "-source.tar.gz in this archive.", ""]
+for d in sorted(md.distributions(), key=lambda d: d.metadata["Name"].lower()):
+    m = d.metadata
+    name = m["Name"]
+    lic = m.get("License-Expression") or (m.get("License") or "").split("\n")[0][:80] or \
+        "; ".join(c.split("::")[-1].strip() for c in m.get_all("Classifier") or []
+                  if c.startswith("License"))
+    url = m.get("Home-page") or next((u.split(",", 1)[1].strip() for u in
+                                      m.get_all("Project-URL") or []), "")
+    lines.append(f"{name} {d.version}\n  licence: {lic}\n  source: {url}\n"
+                 f"  pypi:   https://pypi.org/project/{name}/{d.version}/")
+    for f in d.files or []:
+        if any(k in f.name.upper() for k in ("LICEN", "COPYING", "NOTICE")):
+            dest = doc / "licenses" / "python" / name / f.name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                shutil.copyfile(d.locate_file(f), dest)
+            except OSError:
+                pass
+lines += ["", "Inside PySide6-Essentials: Qt 6 (LGPL-3.0). Source: https://download.qt.io/"
+          "official_releases/qt/ (the version above), and PySide6's at "
+          "https://download.qt.io/official_releases/QtForPython/pyside6/",
+          "Inside av (PyAV): FFmpeg 9.0.1 built with --enable-version3, x264, x265 and the "
+          "other libraries listed at https://github.com/pyav-org/pyav-ffmpeg (GPL-3.0 as "
+          "built). Source: https://ffmpeg.org/releases/ and the build at that repository.",
+          "Inside piper-tts: espeak-ng (GPL-3.0-or-later), in its source package here.",
+          "CPython: https://www.python.org/downloads/source/ (python-build-standalone: "
+          "https://github.com/astral-sh/python-build-standalone)",
+          "", "Written offer: THIRD-PARTY.md, \"Source code for the GPL and LGPL parts\"."]
+(doc / "SOURCES.txt").write_text("\n".join(lines) + "\n")
+shutil.copyfile(doc / "SOURCES.txt", sources / "SOURCES.txt")
+for spec in ("piper-tts", "pyte", "av"):
+    try:
+        ver = md.version(spec)
+        info = json.load(urllib.request.urlopen(
+            f"https://pypi.org/pypi/{spec}/{ver}/json", timeout=60))
+        sd = next(u for u in info["urls"] if u["packagetype"] == "sdist")
+        with urllib.request.urlopen(sd["url"], timeout=300) as r, \
+                open(sources / sd["filename"], "wb") as out:
+            shutil.copyfileobj(r, out)
+        print(f"  source: {sd['filename']}")
+    except Exception as exc:  # say so: the release needs it
+        print(f"  WARNING: no source package for {spec}: {exc}", file=sys.stderr)
+PYEOF
+if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "$SRC" archive --format=tar.gz --prefix="phosphor-$VERSION/" \
+        -o "$SOURCES/Phosphor-$VERSION-source.tar.gz" HEAD
+else
+    tar czf "$SOURCES/Phosphor-$VERSION-source.tar.gz" -C "$(dirname "$SRC")" \
+        --exclude=.venv --exclude=build --exclude=dist --exclude=__pycache__ \
+        --transform "s,^$(basename "$SRC"),phosphor-$VERSION," "$(basename "$SRC")"
+fi
 
 say "Launcher, menu entry and icon"
 mkdir -p "$APPDIR/usr/share/phosphor"
@@ -92,15 +175,23 @@ cp "$SRC/data/phosphor-256.png" "$APPDIR/phosphor.png"
 ln -s phosphor.png "$APPDIR/.DirIcon"
 
 say "Packing"
-curl -fsSL -o "$WORK/appimagetool" "$TOOL_URL"
+if [ -n "${APPIMAGETOOL:-}" ]; then
+    cp "$APPIMAGETOOL" "$WORK/appimagetool"
+else
+    curl -fsSL -o "$WORK/appimagetool" "$TOOL_URL"
+fi
 chmod 755 "$WORK/appimagetool"
 mkdir -p "$OUT"
 TARGET="$OUT/Phosphor-$VERSION-$ARCH.AppImage"
 # no FUSE needed to build (containers, CI): the tool unpacks itself and runs
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$WORK/appimagetool" --no-appstream \
+RUNTIME=()
+[ -n "${APPIMAGE_RUNTIME:-}" ] && RUNTIME=(--runtime-file "$APPIMAGE_RUNTIME")
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$WORK/appimagetool" --no-appstream "${RUNTIME[@]}" \
     --comp zstd "$APPDIR" "$TARGET" >/dev/null 2>&1 \
   || APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$WORK/appimagetool" --no-appstream \
-    "$APPDIR" "$TARGET"
-( cd "$OUT" && sha256sum "$(basename "$TARGET")" > "$(basename "$TARGET").sha256" )
-say "Done: $TARGET ($(du -h "$TARGET" | cut -f1))"
+    "${RUNTIME[@]}" "$APPDIR" "$TARGET"
+tar cf "$OUT/Phosphor-$VERSION-sources.tar" -C "$WORK" "Phosphor-$VERSION-sources"
+( cd "$OUT" && sha256sum "$(basename "$TARGET")" "Phosphor-$VERSION-sources.tar" \
+    > "$(basename "$TARGET").sha256" )
+say "Done: $TARGET ($(du -h "$TARGET" | cut -f1)), and its sources: Phosphor-$VERSION-sources.tar ($(du -h "$OUT/Phosphor-$VERSION-sources.tar" | cut -f1))"
 echo "    chmod +x $(basename "$TARGET") && ./$(basename "$TARGET")"

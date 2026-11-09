@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Text helpers: split reasoning from answers, chunk into sentences, clean for speech."""
 
 from __future__ import annotations

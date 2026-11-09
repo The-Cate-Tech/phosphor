@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Recorded exchanges as plain text: for /raw on the CRT and /copy raw to paste
 into a bug report or a chat.
 

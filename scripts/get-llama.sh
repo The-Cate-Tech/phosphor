@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 # Fetch a prebuilt llama.cpp (llama-server) into Phosphor's data folder, the build
 # that suits this machine. install.sh runs this; run it again any time to switch.
 #

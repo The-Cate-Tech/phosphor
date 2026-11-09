@@ -1,0 +1,210 @@
+# Changelog
+
+Every version of Phosphor, newest first. The *why* behind each choice is in
+[docs/DECISIONS.md](docs/DECISIONS.md). Every version has a git tag (`v0.12.0`, `v0.11.1`,
+...) on the commit that made it.
+
+**0.12.0 is the first public release.** Versions 0.1.0 to 0.11.1 were private development
+builds. They are kept in the repository's history, and now licensed GPL-3.0-or-later too.
+Their builds (tarballs, AppImages) are not offered, because they had no licence, their
+AppImages lacked the GPL notices and sources of the parts inside, and they set up a
+research-only voice by default. The full reasoning is in
+[docs/LICENSING.md](docs/LICENSING.md#development-before-012). To try an old version,
+build it from its tag: `git checkout v0.11.1 && ./install.sh`.
+
+Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
+1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
+
+## Unreleased
+
+Nothing yet.
+
+## 0.12.0 (2026-11-09): free software, a real voice, every MB of VRAM
+
+The first public release.
+
+**Licence**
+- Phosphor is now **GPL-3.0-or-later**, Copyright (C) 2026 Dennis Godowsky: `LICENSE`,
+  an SPDX header in every source file, and `license` in `pyproject.toml`.
+- **The names stay with their owner.** "Phosphor by Cate-Tech" and the logo are not
+  covered by the GPL, so forks rename (`TRADEMARKS.md`).
+- **A full licence audit** of every package, library, model and voice
+  (`docs/LICENSING.md`) and a list of all of them with versions, licences and sources
+  (`THIRD-PARTY.md`). `licenses/` carries the texts that Qt/PySide6, tokenizers,
+  flatbuffers and CTranslate2 don't ship themselves.
+- `tests/test_licences.py` keeps it true. It fails on a file without the header, on a
+  dependency whose licence isn't GPL-3.0-compatible or isn't stated, on one that ships
+  no licence text, on a voice or model that breaks the rule, and on an installer that
+  wouldn't recognise an old config.
+- The AppImage now carries every licence and notice (`usr/share/doc/phosphor`), and
+  `scripts/build-appimage.sh` also writes `Phosphor-VERSION-sources.tar`, the source of
+  the GPL and LGPL parts, to publish beside it. A written offer is in `THIRD-PARTY.md`.
+- `/licence` (or `/license`) says the short version. `CONTRIBUTING.md` covers sign-off
+  (DCO), the dependency rules and AI-assisted work.
+
+**Voices**
+- **Kokoro is the new default voice**: 82M parameters, Apache-2.0, far more natural than
+  Piper, still on the processor. It needs no new package: onnxruntime runs it, and its
+  phonemes come from espeak-ng through Piper's bridge. 28 English voices.
+- `/voice` shows what speaks and its licence. `/voice kokoro am_michael`, `/voice piper`
+  and `/voice espeak` switch, fetching what's missing, and the choice is remembered.
+  `/voice list` lists the voices, `/voice test` times one (real-time factor), and
+  `/voice small` picks Kokoro's 8-bit model (92 MB instead of 326).
+- **The old default, Piper's Lessac, was trained on research-only recordings** (Blizzard
+  2013), so it's no longer offered. The light Piper voice is now LibriTTS-R (CC BY 4.0).
+  An install that still has Lessac keeps speaking with it rather than going silent,
+  says why once, and `/voice kokoro` switches. Ryan and HFC are flagged too (CC BY-NC-SA).
+- **The rule for voices**: both the weights and the training recordings must be
+  Apache-2.0, MIT, BSD, CC0 or CC BY.
+- Voice downloads are checked against Hugging Face like models. Small files Hugging Face
+  keeps in git (no LFS, so no SHA-256) are checked by their git object id instead.
+- If the chosen voice isn't downloaded yet, the next one that is speaks, and Phosphor
+  says so: Kokoro, then Piper, then espeak-ng.
+- `phosphor --get-voice kokoro` (or `kokoro:NAME`, or a listed Piper voice) uses the
+  checked downloader. Any other Piper voice still goes through Piper's own, with a word
+  about reading its model card first.
+
+**CH5 VRAM**
+- A new page, **Alt+5** or `/vram`: each card's memory as one bar (Phosphor, other
+  programs, driver/unseen, free), every process holding memory with its MB, and Phosphor's
+  own engine split into weights, KV cache, compute buffers and runtime. It reads NVIDIA's
+  NVML through ctypes (nothing installed), with `nvidia-smi` as the fallback and AMD/Intel
+  totals from sysfs. Process names stay on that page.
+- **PICK FOR ME leaves out memory other programs hold** beyond the desktop's share, and
+  says who holds it ("other programs hold 4.1 GB of it (resolve 3.0 GB)").
+
+**Fixed**
+- `pyproject.toml` said 0.10.1 while the app said 0.11.1. The version now comes from
+  `phosphor/__init__.py` alone.
+- The installer didn't recognise an unedited 0.11 config as unedited, so an upgrade
+  would have kept it instead of replacing it. Every config Phosphor ever shipped is now
+  recognised, and a test checks against the git history.
+- The engine reads its voice once per sentence, so `/voice` can swap it mid-answer.
+
+## 0.11.1 (2026-11-06): the panel fits short screens
+
+- At 1080p with 125% scaling the button panel needed more height than the screen had.
+  Seven rows of buttons became five: TALK [F9] with SPEAK and BARGE-IN stacked beside
+  it, HUSH/THINK/FORGET, MODEL, TOOLS/STATS IMAGE/LOOK, then the Strata row.
+- The scopes and transcript give way first. Labels shorten instead of clipping
+  (`FitButton`), and the panel scrolls before anything is squashed. The minimum height
+  went from about 750 to 476 pixels.
+- A test fails if buttons get squashed or labels clipped again.
+
+## 0.11.0 (2026-11-06): tools, tasks, picks, checksums, bench-all, Link, AppImage
+
+- **TOOLS menu**: each tool AUTO, ON or OFF. Web lookups are offered while online and
+  pictures while an image server (ComfyUI, Forge/A1111, OpenAI-style) answers.
+  `generate_image` shows a preview on CH2. `/tools`, `/image`.
+- **Task buttons** CHAT, WRITE, CODE, STUDY, STORY set the instructions, temperature,
+  length and thinking. `/task`.
+- **PICK FOR ME**: three Apache-2.0 models matched to the machine and the task, one
+  click to download. `/pick`, `phosphor --pick`.
+- **Checksums**: downloads checked against Hugging Face's SHA-256. SHA256SUMS with
+  `/manifest` and `/verify [online]`.
+- **/bench all** and `phosphor --bench-all`: every folder model, smallest first, saved
+  as CSV and JSON.
+- **Phosphor Link**: a Tailscale-only API with a token (models, load, OpenAI chat proxy,
+  transcribe, speak, bench, stats card) and a pairing QR, for the Android app.
+  `docs/LINK-API.md`.
+- **Remote engines**: another Phosphor's models through its Link (`/remote`, MODEL's
+  REMOTE tab).
+- **AppImage** (`scripts/build-appimage.sh`), a one-line installer (`get-phosphor.sh`)
+  and a first-start `/setup`.
+- Letters stay on the cell grid whatever width the font renders at. No seams between
+  rows of block graphics. Link refuses a bad Content-Length and closes quiet
+  connections.
+
+## 0.10.1 (2026-11-06): a review pass
+
+- A llama-server left behind by a crashed Phosphor is cleaned up. A scan already under
+  way is redone. A dropped model never overwrites one. `/copy` scrubs home, user and
+  host name. Quitting cancels a load. `--no-archive`.
+- A plain User-Agent on every request, and a smoke test that runs every command.
+
+## 0.10.0 (2026-11-06): keeping it self-hosted
+
+- **Engine archive**: every llama.cpp release Phosphor downloads is kept with its source
+  in `~/Phosphor/engines`, so you can restore it offline or rebuild it.
+- The ENGINE window, an opt-in daily check for new releases, and each model's licence
+  shown in MODEL.
+
+## 0.9.0 (2026-11-06): any .gguf, and keeping llama.cpp current
+
+- `/llama update` fetches the newest llama.cpp, `/llama use` goes back instantly, and
+  the choice is remembered.
+- The models folder registers dropped `.gguf` files by itself, as do files dropped on
+  the window. The first model loads by itself on an empty install.
+- Each GGUF is checked against the installed llama.cpp: image models and projectors,
+  architectures newer than the build, earlier crashes.
+
+## 0.8.1 (2026-11-06)
+
+- The STATS IMAGE button saves the stat card where you choose, Downloads first. `/card`
+  saves there too.
+
+## 0.8.0 (2026-11-06): looks, and remembering what crashed
+
+- Four looks (CRT, MODERN, GLASS, SYNTHWAVE) switched live with LOOK and `/theme`. The
+  card follows the look.
+- Models that fail or crash llama-server are remembered per build and per file, and
+  marked in MODEL and `/model`.
+
+## 0.7.1 to 0.7.13 (2026-11-04): first real runs
+
+- **0.7.13** says when llama-server falls over without an error, and keeps its log for
+  `/copy log`.
+- **0.7.12** the doctor says so when a model is running well.
+- **0.7.11** reads the chat template to know whether a model thinks, and whether that
+  can be switched off.
+- **0.7.10** CANCEL LOAD (button, Ctrl+C, HUSH) for any model load.
+- **0.7.9** prefers the moved folder copy over a stale LM Studio listing.
+- **0.7.8** quitting never freezes the window. Stop and cleanup run in the background.
+- **0.7.7** credits Cate-Tech on the boot screen, `/about`, the stat card and `/copy`.
+  `/copy bench`.
+- **0.7.6** real load errors are shown, LAUNCH STRATA cancels autostart, and the bench
+  wording is clearer.
+- **0.7.5** the SHELL button becomes CLOSE SHELL while a shell is open.
+- **0.7.4** default chat memory is 32k with one slot, instead of filling the card.
+- **0.7.3** reads model headers without decoding the tokenizer (12 s down to 0.05 s per
+  model).
+- **0.7.2** `/start` stops repeating the same step, and the doctor footer wraps on words.
+- **0.7.1** models that share one vision file move without a false failure.
+
+## 0.7.0 (2026-11-04): standing on its own
+
+- The models folder comes first. Import from LM Studio and Alpaca (move, link, copy,
+  undo), the guided `/start`, `/doctor`, `/compare`, `/card`.
+
+## 0.6.0 to 0.6.2 (2026-11-04): its own engine
+
+- **0.6.0** Phosphor runs your models folder with llama.cpp itself. CH3 STATS and CH4
+  EXPERTS (where a model's bytes live).
+- **0.6.1** integrated GPUs are shown honestly on STATS and `--check`.
+- **0.6.2** GPU sizes everywhere, CH4 notes wrap, LM Studio model files are found.
+
+## 0.5.0 to 0.5.2 (2026-11-02): lighter, and for newcomers
+
+- **0.5.0** CPU use cut five to seven times. LM Studio through its REST API.
+  `/commands` with Tab, a glossary, `/fit`, `/bench`, `/read`.
+- **0.5.1** models stop arguing with things you never said.
+- **0.5.2** copy, paste, scrollback and raw exchange records.
+
+## 0.4.0 (2026-11-02): other models
+
+- The MODEL picker with the LM Studio library, profiles and personalities.
+
+## 0.3.0 (2026-11-01): the conversation on the CRT
+
+- CH2: the conversation as a terminal session with a working prompt.
+
+## 0.2.0 to 0.2.2 (2026-11-01): lookups and always an answer
+
+- **0.2.0** web lookups, the voice display, hardware awareness.
+- **0.2.1** speech is never dropped while Whisper loads.
+- **0.2.2** always get an answer: thinking gets its own budget.
+
+## 0.1.0 (2026-11-01): a voice front-end for Strata
+
+- A real terminal drawn as a CRT, Whisper for your speech, Piper for the voice, and
+  turn detection by room level.

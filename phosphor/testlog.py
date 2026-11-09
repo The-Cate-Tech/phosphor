@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """The test log: which machines and distributions a Phosphor version was tried on,
 and how it went. /testlog ok (or fail, with a note) writes a line; the STATS page
 reminds you when this machine and OS have no line yet. The file is yours to paste

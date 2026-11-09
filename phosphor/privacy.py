@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Scrub text meant for sharing: no home folder, user name or computer name in it.
 
 Logs and screens copied for a bug report or a post carry paths like

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Model profiles: Strata, your own models folder, LM Studio's library, and anything
 else that speaks the OpenAI API.
 

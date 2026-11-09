@@ -11,7 +11,7 @@ say so in the `/testlog` note.
       and `llama.cpp devices` match the machine.
 - [ ] The app opens from the menu. The boot screen names the right CPU, RAM and GPU.
 
-## The four channels
+## The five channels
 
 - [ ] **CH1 ENGINE**: llama-server's log while a folder model loads; LAUNCH STRATA starts
       Strata (only shown where installed). $ SHELL gives a prompt.
@@ -26,6 +26,34 @@ say so in the `/testlog` note.
 - [ ] No model anywhere: the boot screen says "none yet", CH2 shows `/start`, MODEL opens
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
+
+## New in 0.12
+
+- [ ] `./install.sh` over 0.11: it says your config was unedited and replaced it (or,
+      if you edited it, says Lessac is in it). It fetches Kokoro (326 MB) and prints
+      "checked" for both files.
+- [ ] First start: CH2 says "NEW IN PHOSPHOR 0.12". An old install still on Lessac gets
+      the one-line licence note, once.
+- [ ] `/voice`: Kokoro af_heart, its licence and where it was read.
+- [ ] `/voice test`: write down the real-time factor on this machine. Under 0.5 is
+      comfortable. Does it sound natural? Any clipped starts or ends of sentences?
+- [ ] Ask something with a long answer: does speech keep up between sentences?
+- [ ] `/voice kokoro am_michael`, then `/voice kokoro bf_emma`: each fetches 0.5 MB once,
+      then switches. `/voice small`, `/voice full`, `/voice piper`, `/voice espeak`,
+      `/voice kokoro` again. Restart: the last choice comes back.
+- [ ] Numbers and abbreviations ("3:45 pm", "RTX 4070", "Dr. Smith"): espeak-ng's
+      reading of them is what Kokoro says. Note any that come out wrong.
+- [ ] Alt+5 / `/vram` with a model loaded: llama-server's MB match `nvidia-smi`'s for its
+      pid; weights + KV + compute + the rest add up to it; the bar's free matches
+      `nvidia-smi`'s.
+- [ ] Open Resolve or a game, then MODEL > PICK FOR ME: the line at the top names it
+      and the picks get smaller. Close it: they come back.
+- [ ] Workstation with two cards (4070 Ti Super + 4060): both cards listed, the engine's split
+      on the right one (`/gpu 1`, then CH5).
+- [ ] `/licence` reads right. `phosphor --check` shows the voice and its licence.
+- [ ] `scripts/build-appimage.sh`: the AppImage and `Phosphor-0.12.0-sources.tar` both
+      appear. `--appimage-extract` shows `usr/share/doc/phosphor/` with LICENSE,
+      THIRD-PARTY.md, SOURCES.txt and the licences.
 
 ## New in 0.11
 

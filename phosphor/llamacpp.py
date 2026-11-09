@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Phosphor's own engine: llama.cpp's `llama-server`, run on .gguf files from your
 models folder.
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Pictures from an image generator already running on this computer.
 
 Phosphor doesn't draw pictures itself. When one of these answers, the model gets a

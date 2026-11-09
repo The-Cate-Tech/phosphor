@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """End-of-turn detection: decides when you started talking and when you stopped.
 
 Energy-based with an adaptive noise floor, so it needs no extra model. It tracks

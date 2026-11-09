@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Importing models from LM Studio and Ollama/Alpaca into the Phosphor folder."""
 
 import json

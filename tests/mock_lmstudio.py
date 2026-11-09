@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """A stand-in for LM Studio's server: its REST API (/api/v1/models, load, unload)
 and the OpenAI-compatible endpoints Phosphor chats through.
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/doctor's reasoning, on made-up machines (no GPU needed)."""
 
 from phosphor import doctor, hardware, placement

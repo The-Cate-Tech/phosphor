@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Pictures from a local image server: finding one, the three APIs, ComfyUI workflows,
 HUSH stopping a picture, the tool's AUTO/ON/OFF, and saving with the prompt inside."""
 

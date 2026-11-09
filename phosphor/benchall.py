@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Bench every model in your folders in one go, and export the table.
 
   /bench all [full]           in the app: loads each folder model in turn, benches it,

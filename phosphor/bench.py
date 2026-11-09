@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/bench: measure the current model and keep a leaderboard of your models.
 
 Two modes. `/bench` is one generation run: the same prompt every time, greedy

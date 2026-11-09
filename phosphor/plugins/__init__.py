@@ -1,6 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Plugin registry for speech-to-text and text-to-speech backends.
 
-Built-in: faster-whisper (STT), piper and espeak (TTS), none (TTS off).
+Built-in: faster-whisper (STT); kokoro, piper and espeak (TTS); none (TTS off).
 Your own: drop a .py file in ~/.config/phosphor/plugins/ that defines
 `register(registry)` and calls registry.add_stt(name, factory) or
 registry.add_tts(name, factory). A factory takes the config dict and returns an
@@ -48,17 +50,37 @@ class Registry:
         return self.stt[name](cfg)
 
     def make_tts(self, cfg: dict):
+        """The voice the config asks for. When Kokoro or Piper hasn't been downloaded,
+        the next one that is ready speaks instead (Kokoro, then Piper, then espeak-ng),
+        so an upgrade or a skipped download never leaves Phosphor mute. The stand-in
+        carries `fallback_note` saying so; the error is raised only when none can."""
         name = cfg["tts"]["backend"]
         if name not in self.tts:
             raise KeyError(f"Unknown TTS backend '{name}'. Known: {', '.join(self.tts)}")
-        return self.tts[name](cfg)
+        try:
+            return self.tts[name](cfg)
+        except FileNotFoundError as first:
+            for other in ("kokoro", "piper", "espeak"):
+                if other == name or other not in self.tts:
+                    continue
+                try:
+                    voice = self.tts[other](cfg)
+                except Exception:
+                    continue
+                try:
+                    voice.fallback_note = f"{first} Speaking with {other} until then."
+                except AttributeError:
+                    pass
+                return voice
+            raise
 
 
 def load_registry(user_dir: Path | None = None) -> Registry:
-    from . import stt_faster_whisper, tts_espeak, tts_piper
+    from . import stt_faster_whisper, tts_espeak, tts_kokoro, tts_piper
 
     reg = Registry()
     stt_faster_whisper.register(reg)
+    tts_kokoro.register(reg)
     tts_piper.register(reg)
     tts_espeak.register(reg)
     reg.add_tts("none", lambda cfg: None)

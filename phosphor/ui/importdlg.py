@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """IMPORT: bring the models LM Studio and Alpaca (Ollama) already have into your
 Phosphor folder. A list to tick, how to bring them (move, link or copy), what will
 happen in plain words, and an undo afterwards (/import undo)."""

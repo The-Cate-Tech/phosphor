@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """The one-line installer, run against a fake GitHub (a curl that serves local files):
 newest release found, checksum checked (and a wrong one refused), unpacked, install.sh
 run with the arguments."""

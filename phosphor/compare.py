@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """/compare: the same question to two (or three) models, one after the other, and the
 answers and speeds side by side.
 

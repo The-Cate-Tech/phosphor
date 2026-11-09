@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Draws a Strata-style dashboard with ANSI codes, to test the CRT terminal."""
 
 import shutil

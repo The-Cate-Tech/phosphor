@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """A button whose label shortens instead of being cut off when the panel is narrow (big
 fonts, a small screen, 125% scaling): "◑ LOOK: SYNTHWAVE" becomes "◑ SYNTHWAVE", then
 "◑ SYNTHW…". text() still returns the full label."""

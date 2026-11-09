@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
 """Looks (themes): CRT, MODERN, GLASS, SYNTHWAVE. Switching live, remembering, the first
 look for new and old users, the see-through window, the pages' colours and the card."""
 
