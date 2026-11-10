@@ -70,9 +70,26 @@ def _private_engine_archive(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(llamabuilds, "_check_path", lambda data_dir=None: d / "llama-check.json")
 
 
+@pytest.fixture(autouse=True)
+def _no_welcome_screen(monkeypatch, tmp_path, request):
+    """Every test window is a first start (its data folder is empty); the welcome screen
+    opens only in the tests that ask for it (mark: welcome). Its answer, the menu entry and
+    the command stay inside the test."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+    try:
+        from phosphor import desktop
+        from phosphor.ui import welcomedlg
+    except Exception:
+        return
+    monkeypatch.setattr(desktop, "WELCOME_PATH", tmp_path / "welcome.json")
+    monkeypatch.setattr(desktop, "command_path", lambda: tmp_path / "bin-home" / "phosphor")
+    monkeypatch.setattr(welcomedlg, "ENABLED", "welcome" in request.keywords)
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "no_strata: run as if Strata were not installed")
     config.addinivalue_line("markers", "fresh: a first start, with nothing picked before")
+    config.addinivalue_line("markers", "welcome: open the welcome screen on the first start")
     config.addinivalue_line("markers", "images: talks to a fake image server for real")
 
 

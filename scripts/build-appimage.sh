@@ -148,6 +148,9 @@ say "Launcher, menu entry and icon"
 mkdir -p "$APPDIR/usr/share/phosphor"
 cp "$SRC/scripts/get-llama.sh" "$APPDIR/usr/share/phosphor/"
 cp "$SRC/config.example.toml" "$APPDIR/usr/share/phosphor/"
+# the icons the welcome screen copies when you ask for a menu entry (/menu add)
+cp "$SRC/data/phosphor.svg" "$SRC/data/phosphor-256.png" "$SRC/data/phosphor-48.png" \
+    "$APPDIR/usr/share/phosphor/"
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
 # Phosphor's own Python, isolated from anything installed on this computer (-I).

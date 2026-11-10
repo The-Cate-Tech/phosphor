@@ -38,6 +38,8 @@ HELP = """## PHOSPHOR COMMANDS
   /get [name]        download a starter or a /pick model into your folder
   /import [move]     bring models over from LM Studio or Alpaca
   /folder [add|open] your models folders, or add one
+  /welcome           where your models are, and the app menu (the first-start screen)
+  /menu [add|remove] Phosphor in your app menu and the phosphor command (AppImage)
   /engines [names]   which engines MODEL shows: phosphor, lmstudio...
   /llama [update]    Phosphor's llama.cpp: which build, update, go back, archive, settings
   /task [name|off]   chat, write, code, study or story (the buttons under the input)
@@ -119,7 +121,8 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
             "/manifest", "/verify", "/link", "/remote",
-            "/setup", "/voice", "/vram", "/licence", "/license", "/unload", "/reload"]
+            "/setup", "/voice", "/vram", "/licence", "/license", "/unload", "/reload",
+            "/welcome", "/menu"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -208,6 +211,7 @@ class Commands:
             "/gpu": ["all", "cpu", "auto"] + [str(g.index) for g in self.win.hw.gpus],
             "/moe": ["0", "all"],
             "/folder": ["add", "remove", "open", "scan"],
+            "/menu": ["add", "remove"],
             "/get": [s.key for s in getmodel.STARTERS] + [e.key for e in catalog.ENTRIES],
             "/experts": ["on", "off"],
             "/testlog": ["ok", "fail", "list"],
@@ -645,6 +649,53 @@ class Commands:
 
     def cmd_reload(self, arg: str) -> None:
         self.win.reload_model()
+
+    def cmd_welcome(self, arg: str) -> None:
+        self.win.show_welcome()
+
+    def cmd_menu(self, arg: str) -> None:
+        """Phosphor in the app menu and the phosphor command: the AppImage's own entry and
+        link (install.sh writes its own, and this never touches those)."""
+        from .. import desktop
+        verb = arg.strip().lower()
+        app = desktop.appimage()
+        if verb == "remove":
+            done = desktop.remove()
+            self.say("; ".join(done) + "." if done else
+                     "Nothing to take out: the AppImage hasn't added itself to this computer.")
+            return
+        if verb == "add":
+            if app is None:
+                self.say("Only the AppImage adds itself here. install.sh already made the menu "
+                         "entry and the phosphor command; run ./install.sh again to restore "
+                         "them.")
+                return
+            try:
+                done = desktop.add_menu(app, __version__) + desktop.add_command(app)
+            except OSError as exc:
+                self.out(f"/menu: could not write it: {exc}", "error")
+                return
+            self.say("; ".join(done) + ". /menu remove takes them out again.")
+            return
+        st = desktop.status()
+
+        def where(exists, ours, points, path):
+            if not exists:
+                return "not there"
+            if ours:
+                return f"the AppImage's, starting {desktop.home_short(points)}" if points \
+                    else "the AppImage's"
+            return "install.sh's (or your own): Phosphor leaves it alone"
+        self.out("## PHOSPHOR ON THIS COMPUTER\n"
+                 f"  menu entry  {desktop.home_short(st.entry)}: "
+                 f"{where(st.entry_exists, st.entry_ours, st.entry_points_to, st.entry)}\n"
+                 f"  command     {desktop.home_short(st.command)}: "
+                 f"{where(st.command_exists, st.command_ours, st.command_points_to, st.command)}"
+                 + (f"\n  running     {desktop.home_short(app)}" if app else
+                    "\n  running     an installed Phosphor (install.sh), not the AppImage"))
+        if app is not None:
+            self.say("/menu add puts the AppImage in your menu and adds the phosphor command; "
+                     "/menu remove takes out only what it added.")
 
     def cmd_vram(self, arg: str) -> None:
         self.win.term.show_channel("vram")
