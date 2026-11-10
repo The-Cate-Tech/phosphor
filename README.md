@@ -20,13 +20,15 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.12.0-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.12.2-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.12.0-x86_64.AppImage && ./Phosphor-0.12.0-x86_64.AppImage
+chmod +x Phosphor-0.12.2-x86_64.AppImage && ./Phosphor-0.12.2-x86_64.AppImage
 ```
 
-It carries its own Python and Qt, and the licences and notices of everything inside (`--appimage-extract`, then `usr/share/doc/phosphor`). On its first start it asks once to fetch the engine (llama.cpp, about 40 MB) and the voice (Kokoro, 326 MB); Whisper fetches its model the first time you talk. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, and Phosphor in your app menu, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
+On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
+
+It carries its own Python and Qt, and the licences and notices of everything inside (`--appimage-extract`, then `usr/share/doc/phosphor`). On its first start it asks once to fetch the engine (llama.cpp, about 40 MB) and the voice (Kokoro, 326 MB); Whisper fetches its model the first time you talk. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
 
 **One line** (once the release is on GitHub; it checks the download against the release's `SHA256SUMS`, then runs `install.sh`):
 
@@ -149,6 +151,8 @@ Type these on CH2 (or in the text box). Tab completes them.
 | `/gpu [n, all, cpu]` | lists your graphics cards with their PCIe links and what llama.cpp sees, or moves a folder model to another card |
 | `/context [n]`, `/moe [n, all]` | context size, and how many layers keep their experts in system RAM, for a folder model |
 | `/folder [add, remove, open, scan]` | your models folders and what is in them |
+| `/welcome` | the first-start screen again: where your models are, and (AppImage) the app menu |
+| `/menu [add, remove]` | the AppImage's menu entry and `phosphor` command: what is there and whose, add them, take them out |
 | `/get [name]` | a small starter model, downloaded into your folder |
 | `/experts [on, off]` | shows CH4, or switches the experts tracking off |
 | `/testlog [ok, partial, fail, list]` | records that this version works (or not) on this machine and distribution |

@@ -15,7 +15,7 @@ from phosphor import bench, config, hardware, models  # noqa: E402
 from phosphor.models import Profile  # noqa: E402
 from phosphor.plugins import load_registry  # noqa: E402
 from phosphor.ui import window as window_mod  # noqa: E402
-from phosphor.ui.commands import HELP, TOUR  # noqa: E402
+from phosphor.ui.commands import HELP  # noqa: E402
 
 from mock_strata import serve  # noqa: E402
 

@@ -15,8 +15,8 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTextBrowser,
+    QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTextBrowser,
     QVBoxLayout, QWidget,
 )
 
@@ -1265,12 +1265,93 @@ class MainWindow(QMainWindow):
             except OSError:
                 pass
         QTimer.singleShot(1500, self._voice_licence_note)
+        from .. import desktop
+        app = desktop.appimage()
+        if app is not None:  # the menu entry and the link follow the AppImage if it moved
+            try:
+                moved = desktop.refresh(app, __version__)
+            except OSError:
+                moved = []
+            for line in moved:
+                self.term.chat_print("MENU: " + line + ".", "note")
         needs = self.commands.setup_needs()
-        if needs and os.environ.get("PHOSPHOR_APPIMAGE"):
-            QTimer.singleShot(600, lambda: self.offer_setup(needs))
-        elif needs and any(k == "engine" for k, _ in needs):
-            self.term.chat_print("The engine (llama.cpp) isn't here yet: /setup fetches it.",
-                                 "note")
+
+        def after_welcome() -> None:
+            if needs and os.environ.get("PHOSPHOR_APPIMAGE"):
+                QTimer.singleShot(300, lambda: self.offer_setup(needs))
+            elif needs and any(k == "engine" for k, _ in needs):
+                self.term.chat_print("The engine (llama.cpp) isn't here yet: /setup fetches "
+                                     "it.", "note")
+        from . import welcomedlg
+        if welcomedlg.ENABLED and (not seen or (app is not None and not desktop.asked())):
+            QTimer.singleShot(400, lambda: self.show_welcome(then=after_welcome))
+        else:
+            after_welcome()
+
+    # ---------------------------------------------------------------- the welcome screen
+    def show_welcome(self, then=None) -> None:
+        """Where are your models (and, on the AppImage, the menu entry). Not modal for the
+        whole app: it opens over the window and the answer arrives in _welcome_done."""
+        from .. import desktop
+        from .welcomedlg import WelcomeDialog
+        old = getattr(self, "_welcome", None)
+        if old is not None and old.isVisible():
+            old.raise_()
+            return
+        added = [f for f in models.load_state().get("folders") or []]
+        dlg = self._welcome = WelcomeDialog(self, llamacpp.DEFAULT_FOLDER, desktop.appimage(),
+                                            start_in=Path(added[0]) if added else None)
+        dlg.finished.connect(lambda result: self._welcome_done(dlg, result, then))
+        dlg.open()
+
+    def _welcome_done(self, dlg, result: int, then=None) -> None:
+        from .. import desktop
+        say = lambda text: self.term.chat_print(text, "note")  # noqa: E731
+        if result != QDialog.DialogCode.Accepted.value:
+            say("Nothing changed. /welcome asks again; /folder add PATH adds a models folder.")
+            desktop.mark_asked({"skipped": True}, __version__)
+        else:
+            choice = dlg.choice()
+            self.apply_welcome(choice)
+            desktop.mark_asked(choice, __version__)
+        self._welcome = None
+        if then is not None:
+            then()
+
+    def apply_welcome(self, choice: dict) -> None:
+        from .. import desktop
+        say = lambda text: self.term.chat_print(text, "note")  # noqa: E731
+        folder = choice.get("folder")
+        if folder:
+            p = Path(folder)
+            if p in self.model_folders():
+                say(f"MODELS: {p} is already one of your folders.")
+            else:
+                models.add_folder(p)
+                from .welcomedlg import count_models
+                n, size = count_models(p)
+                say(f"MODELS: added {p}: {n} model{'s' if n != 1 else ''} "
+                    f"({size / 1e9:.1f} GB). MODEL lists them once the scan is done.")
+            self._lm_models = None
+            self.folder_watch.refresh()
+            self.scan_models()
+        else:
+            llamacpp.ensure_default_folder()
+            say(f"MODELS: your models folder is {llamacpp.DEFAULT_FOLDER}. /folder open "
+                "shows it; /get fetches a small free model.")
+        app = desktop.appimage()
+        if app is None:
+            return
+        lines = []
+        try:
+            if choice.get("menu"):
+                lines += desktop.add_menu(app, __version__)
+            if choice.get("command"):
+                lines += desktop.add_command(app)
+        except OSError as exc:
+            lines.append(f"could not write it: {exc}")
+        for line in lines:
+            say("MENU: " + line + ".")
 
     def _voice_licence_note(self, tries: int = 6) -> None:
         """Say so, once per start, when the voice speaking was trained on recordings that

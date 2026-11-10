@@ -19,6 +19,28 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.12.2 (2026-11-10): where are your models?
+
+- **A welcome screen on the first start asks where your models are.** Choose the folder
+  that holds your .gguf files (it says how many models it found there, and folders below
+  it count), or say you have none yet and use `~/Phosphor/models`, shown with its full
+  path. Nothing is moved or copied. It also says where `/get` downloads and dropped
+  files go, and points out LM Studio or Ollama/Alpaca libraries `/import` can bring over.
+  NOT NOW changes nothing. `/welcome` brings the screen back any time.
+- **On the AppImage, the same screen offers a menu entry and a `phosphor` command.** Two
+  boxes, both unticked, each naming the file it writes
+  (`~/.local/share/applications/phosphor.desktop` with its icon, and a link at
+  `~/.local/bin/phosphor`). Nothing is written without a tick. AppImage users from
+  0.12.0 and 0.12.1 see the screen once, because they were never asked.
+- **The entry follows the AppImage.** Move the file, or start a newer version, and the
+  next start points the entry and the command at it. Starting an older AppImage once,
+  to compare, doesn't take them over. While the file is missing, the entry hides itself
+  instead of doing nothing (`TryExec`).
+- **`/menu`** shows what is in your menu and whose it is; `/menu add` and `/menu remove`
+  add or take out the AppImage's entry, icon and command, and only those. The entry and
+  launcher `install.sh` writes are never touched.
+- The README's AppImage instructions named 0.12.0; they name the current file now.
+
 ## 0.12.1 (2026-11-09): unload, and engines kept
 
 - **⏏ UNLOAD beside MODEL** takes the model out of memory: Phosphor's llama-server stops,

@@ -551,3 +551,31 @@ people with a decent processor, and a task manager for graphics memory.
   "everything needed to run without the internet" holds this too, and moving it to a
   NAS moves both. The archive keeps the release files; this keeps them ready to run.
   Only the user deletes; `PHOSPHOR_LLAMA_NOARCHIVE=1` still means keep nothing.
+
+## 0.12.2: where are your models?
+
+- **Ask where the models are, rather than set things up silently.** On a new computer
+  Dennis couldn't find the AppImage's models folder, and the AppImage had added nothing
+  to his menu. Two fixes were possible: set up a menu entry and the default folder on
+  the first start, or ask. Dennis chose asking. People who arrive with models (from LM
+  Studio, Ollama, a download folder, a NAS) shouldn't have to learn where Phosphor's own
+  folder is before Phosphor will see them, and newcomers get the default folder shown
+  with its full path, so it can be found.
+- **The folder is added, not made the main one.** `/get` downloads and dropped files
+  still go to `~/Phosphor/models`, and the screen says so. Making a chosen folder the
+  main one would mean editing `config.toml`, the user's file, and a first-start screen
+  shouldn't do that.
+- **The menu boxes start unticked.** Nothing is written outside Phosphor's own folders
+  without a yes. A ticked box is a choice made for you, and the screen is there to ask.
+  Each box names the exact file it writes, and `/menu remove` takes them out.
+- **The AppImage never touches what `install.sh` wrote.** Its entry carries
+  `X-Phosphor-AppImage=` and its command is a link to an `.AppImage` file. Anything else
+  at those paths is someone else's, so the boxes are disabled with a note saying so.
+- **The entry points at the file, and follows it.** An AppImage is one file you can
+  move, so the entry is refreshed on each start. A newer or same version takes it over,
+  and so does any version when the old file is gone, but an older one started once to
+  compare doesn't. `TryExec` hides the entry while the file is missing rather than
+  leave a menu item that does nothing.
+- **The screen opens beside the window, not over the whole app** (`open()`, not
+  `exec()`), so nothing waits on it, and the SET UP question comes after it, not on top
+  of it.

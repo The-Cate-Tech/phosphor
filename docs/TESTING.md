@@ -27,6 +27,20 @@ say so in the `/testlog` note.
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
 
+## New in 0.12.2
+
+- [ ] First start of the AppImage with `~/.local/share/phosphor` moved aside: the welcome
+      screen asks where your models are. CONTINUE stays grey until you answer.
+- [ ] Choose a folder of models (one with spaces in its name too): it counts them, and
+      after CONTINUE MODEL lists them.
+- [ ] Tick "Add Phosphor to the app menu": Phosphor appears in the menu (GNOME or KDE),
+      with its icon, and starts.
+- [ ] Move the AppImage to another folder and start it from there: CH2 says the menu
+      entry now starts the new place, and the menu entry works again.
+- [ ] `/menu remove`: the entry, icon and link are gone. On a computer with `install.sh`'s
+      Phosphor, `/menu` says the entry is install.sh's and `/menu remove` leaves it.
+- [ ] Upgrade from the 0.12.1 AppImage: the screen appears once, then not again.
+
 ## New in 0.12.1
 
 - [ ] With a model loaded, ⏏ UNLOAD: CH5 (or `nvidia-smi`) shows llama-server gone and
