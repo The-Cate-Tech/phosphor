@@ -313,7 +313,8 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(2000 if animate else 300, self._greet)
         # load the voice and Whisper in the background now, so the first time you
         # talk nothing has to wait (set stt.preload = false to load Whisper on demand)
-        self.engine.load_models(need_stt=bool(cfg["stt"].get("preload", True)))
+        self.engine.load_models(need_stt=bool(cfg["stt"].get("preload", True)),
+                                stt_cached_only=True)
         if cfg["voice"]["listen_on_start"]:
             self.voice_btn.setChecked(True)
         if launch:

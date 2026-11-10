@@ -579,3 +579,10 @@ people with a decent processor, and a task manager for graphics memory.
 - **The screen opens beside the window, not over the whole app** (`open()`, not
   `exec()`), so nothing waits on it, and the SET UP question comes after it, not on top
   of it.
+- **Starting never downloads; talking may.** Checking 0.12.2 on a clean home folder showed
+  the start itself reaching huggingface.co: the Whisper preload (on by default, so the
+  first word isn't kept waiting) let faster-whisper fetch a missing model. Phosphor's
+  rule is no network use you didn't ask for, and SET UP said Whisper waits until you
+  talk. The preload now checks the disk first (`local_files_only`), and a missing model
+  is fetched when you press F9 or switch on VOICE, which is asking for it. Once it's
+  downloaded, the preload works as before.

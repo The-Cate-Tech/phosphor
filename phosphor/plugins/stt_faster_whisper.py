@@ -10,6 +10,8 @@ back to the CPU instead of failing.
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from .. import hardware
@@ -62,6 +64,20 @@ class FasterWhisperSTT:
             condition_on_previous_text=False,
         )
         return " ".join(seg.text.strip() for seg in segments).strip()
+
+
+def is_cached(cfg: dict) -> bool:
+    """Is this Whisper model already on disk? Asks nothing of the network: a model that
+    isn't here is fetched the first time you talk, not when Phosphor starts."""
+    name = str(cfg["stt"]["model"])
+    if os.path.isdir(os.path.expanduser(name)):
+        return True  # a model folder of your own (WhisperModel takes a path too)
+    try:
+        from faster_whisper.utils import download_model
+        download_model(name, local_files_only=True)
+        return True
+    except Exception:
+        return False
 
 
 def register(reg) -> None:

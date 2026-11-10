@@ -40,6 +40,9 @@ say so in the `/testlog` note.
 - [ ] `/menu remove`: the entry, icon and link are gone. On a computer with `install.sh`'s
       Phosphor, `/menu` says the entry is install.sh's and `/menu remove` leaves it.
 - [ ] Upgrade from the 0.12.1 AppImage: the screen appears once, then not again.
+- [ ] Clean home folder, network watched (`ss -tp` or your firewall log): starting the
+      AppImage and answering the welcome screen reaches nothing. CH1 says Whisper's model
+      isn't downloaded yet; holding F9 fetches it then.
 
 ## New in 0.12.1
 

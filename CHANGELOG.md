@@ -39,6 +39,12 @@ Nothing yet.
 - **`/menu`** shows what is in your menu and whose it is; `/menu add` and `/menu remove`
   add or take out the AppImage's entry, icon and command, and only those. The entry and
   launcher `install.sh` writes are never touched.
+- **Starting Phosphor never downloads anything.** Found while checking this release on a
+  clean computer: the AppImage's first start fetched Whisper's model from Hugging Face,
+  because Whisper is preloaded at startup and faster-whisper downloads a model it
+  doesn't have. The SET UP screen promised it would wait until you talk. Now the preload
+  loads Whisper only if its model is already on disk, and says so when it isn't; F9 or
+  VOICE fetches it the first time. This had been so since 0.11.
 - The README's AppImage instructions named 0.12.0; they name the current file now.
 
 ## 0.12.1 (2026-11-09): unload, and engines kept
