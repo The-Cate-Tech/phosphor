@@ -201,6 +201,9 @@ def test_ch5_in_the_window(app, win):
     card = vram.Card(0, "NVIDIA GeForce RTX 4070 Ti SUPER", 16376, 3000,
                      [vram.Holder(321, "resolve", 2500.0, {"compute"})], "nvml")
     win.run_bg = lambda work, then=None: then([card]) if then else None
+    from phosphor.ui import window as window_mod
+    # a first start greets on CH2 a moment after opening: let it, then switch
+    assert pump(app, lambda: (window_mod.DATA_DIR / "welcomed").exists())
     win.eventFilter(win.term, QKeyEvent(QKeyEvent.KeyPress, Qt.Key_5, Qt.AltModifier))
     assert win.term.channel == "vram"
     assert pump(app, lambda: "resolve" in page(win, "vram"))

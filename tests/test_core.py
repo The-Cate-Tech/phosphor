@@ -478,3 +478,51 @@ def test_whisper_load_failure_is_reported_with_the_reason():
         assert _wait(lambda: eng.state == IDLE)
     finally:
         eng.shutdown()
+
+
+def test_starting_never_downloads_whisper_talking_does(monkeypatch):
+    """The preload at startup loads Whisper only when its model is on disk; the first
+    time you talk fetches it (what the SET UP screen promises)."""
+    from phosphor.plugins import stt_faster_whisper
+    made = []
+
+    class Reg:
+        def make_stt(self, cfg):
+            made.append("stt")
+            return FakeSTT()
+
+        def make_tts(self, cfg):
+            return FakeTTS()
+
+    cfg = config.load(config.CONFIG_DIR / "does-not-exist.toml")
+    cfg["tts"]["backend"] = "none"
+    infos = []
+    monkeypatch.setattr(stt_faster_whisper, "is_cached", lambda cfg: False)
+    eng = VoiceEngine(cfg, Reg(), Callbacks(info=infos.append), recorder_factory=FakeRecorder,
+                      player=FakePlayer())
+    try:
+        eng.load_models(need_stt=True, stt_cached_only=True)  # startup
+        assert _wait(lambda: any("first time you talk" in m for m in infos))
+        assert eng.stt is None and made == []
+        eng.ptt_press()  # talking: now it loads (and would download)
+        assert _wait(lambda: eng.stt is not None) and made == ["stt"]
+        eng.ptt_release()
+        monkeypatch.setattr(stt_faster_whisper, "is_cached", lambda cfg: True)
+        eng2 = VoiceEngine(cfg, Reg(), Callbacks(), recorder_factory=FakeRecorder,
+                           player=FakePlayer())
+        try:
+            eng2.load_models(need_stt=True, stt_cached_only=True)  # already downloaded
+            assert _wait(lambda: eng2.stt is not None)
+        finally:
+            eng2.shutdown()
+    finally:
+        eng.shutdown()
+
+
+def test_is_cached_asks_nothing_of_the_network(tmp_path, monkeypatch):
+    from phosphor.plugins import stt_faster_whisper
+    assert stt_faster_whisper.is_cached({"stt": {"model": "phosphor-test/not-a-whisper"}}) \
+        is False
+    folder = tmp_path / "my-whisper"
+    folder.mkdir()
+    assert stt_faster_whisper.is_cached({"stt": {"model": str(folder)}}) is True

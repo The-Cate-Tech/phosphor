@@ -192,15 +192,22 @@ class VoiceEngine:
         return LISTENING if self.listening else IDLE
 
     # ---------------------------------------------------------------- models
-    def load_models(self, need_stt: bool = True) -> None:
+    def load_models(self, need_stt: bool = True, stt_cached_only: bool = False) -> None:
         """Load Whisper and the voice in the background (they take a few seconds).
 
         Calls are serialized: a second call waits for the first, then loads
-        whatever is still missing.
+        whatever is still missing. stt_cached_only (the preload at startup) loads
+        Whisper only if its model is already on disk: starting Phosphor never
+        downloads anything; the first time you talk does.
         """
         def run():
             with self._load_lock:
                 want_stt = need_stt and self.stt is None
+                if want_stt and stt_cached_only and not self._whisper_cached():
+                    want_stt = False
+                    self.cb.info(f"Whisper's '{self.cfg['stt']['model']}' model isn't "
+                                 "downloaded yet: it is fetched from Hugging Face the first "
+                                 "time you talk (F9 or VOICE).")
                 want_tts = (self.tts is None and self.speak_replies
                             and self.cfg["tts"]["backend"] != "none")
                 if not (want_stt or want_tts):
@@ -232,6 +239,15 @@ class VoiceEngine:
                 if self._state == LOADING:
                     self._set_state(self._rest_state())
         threading.Thread(target=run, daemon=True).start()
+
+    def _whisper_cached(self) -> bool:
+        if self.cfg["stt"].get("backend") != "faster-whisper":
+            return True  # another speech engine: its own business
+        try:
+            from .plugins.stt_faster_whisper import is_cached
+        except Exception:
+            return True  # loading it will say what is wrong
+        return is_cached(self.cfg)
 
     # ---------------------------------------------------------------- mic
     def set_listening(self, on: bool) -> bool:
