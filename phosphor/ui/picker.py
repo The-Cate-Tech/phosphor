@@ -306,7 +306,8 @@ class ModelPicker(QDialog):
             self.hint.setText("LM Studio runs these (its server must be on). IMPORT moves "
                               "them into your Phosphor folder so Phosphor runs them itself.")
         elif tab == "strata":
-            self.hint.setText("Strata runs its own model: LAUNCH STRATA on CH1 starts it.")
+            self.hint.setText("Strata runs its own model. Pick it to start it (CH1 shows it); "
+                              "⏏ UNLOAD stops it.")
         else:
             self.hint.setText("")
         empty = tab == "phosphor" and not self._profiles
@@ -434,7 +435,7 @@ class ModelPicker(QDialog):
             return (f"<tr><td style='color:{theme.DIM};padding-right:8px'>{label}</td>"
                     f"<td style='color:{color}'>{html.escape(text)}</td></tr>")
         if p.source == "builtin":
-            body = row("engine", "Strata, started by LAUNCH STRATA") + row(
+            body = row("engine", "Strata: picking it here starts it") + row(
                 "how", "keeps a mixture-of-experts model's experts in system RAM, so a 35B "
                        "model runs on an 8 GB card") + row("memory", "managed by Strata")
             return f"<p style='color:{theme.GREEN}'><b>Strata</b></p><table>{body}</table>"

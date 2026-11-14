@@ -11,14 +11,15 @@ from __future__ import annotations
 
 import difflib
 import re
+import subprocess
 import textwrap
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
-from .. import __version__, brand, compare, doctor, firstrun, getmodel, hardware, importer, learn, \
-    llamacpp, models, testlog
+from .. import __version__, brand, compare, doctor, firstrun, getmodel, hardware, importer, \
+    journal, learn, llamacpp, models, testlog
 from .. import catalog, compat, llamabuilds, voices
 from .. import bench as benchmark
 from ..config import DATA_DIR
@@ -38,6 +39,7 @@ HELP = """## PHOSPHOR COMMANDS
   /get [name]        download a starter or a /pick model into your folder
   /import [move]     bring models over from LM Studio or Alpaca
   /folder [add|open] your models folders, or add one
+  /bug [what happened]  save a bug report to pass on (no conversation in it; sent nowhere)
   /welcome           where your models are, and the app menu (the first-start screen)
   /menu [add|remove] Phosphor in your app menu and the phosphor command (AppImage)
   /engines [names]   which engines MODEL shows: phosphor, lmstudio...
@@ -115,6 +117,12 @@ Things to try:
   $ /gpu                   your graphics cards and their PCIe links
 /help lists every command. Tab completes them."""
 
+# commands whose words after the name go in the journal (/bug): the ones about Phosphor
+# itself. /draw, /compare, /persona and the rest carry your own words, so only their
+# names are kept.
+JOURNAL_ARGS = {"/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
+                "/theme", "/vram", "/bench", "/link", "/get", "/import", "/doctor"}
+
 COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
@@ -122,7 +130,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
             "/manifest", "/verify", "/link", "/remote",
             "/setup", "/voice", "/vram", "/licence", "/license", "/unload", "/reload",
-            "/welcome", "/menu"]
+            "/welcome", "/menu", "/bug"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
          (0.8, "the usual balance"),
@@ -153,6 +161,8 @@ class Commands:
         return max(40, self.win.term.cols - 2)
 
     def out(self, text: str, style: str = "help") -> None:
+        if style == "error":
+            journal.add("error", text)
         self.win.term.chat_print(text, style)
 
     def say(self, text: str) -> None:
@@ -168,6 +178,11 @@ class Commands:
         if self.win.cfg["ui"].get("crt_follow", True):
             self.win.term.show_channel("chat")
         self.out(f"> {line}", "command")
+        # the journal (for /bug) keeps the command's name; what follows it only for the
+        # commands about Phosphor itself, never for ones that carry your words
+        journal.add("cmd", name + (" " + arg if arg and name in JOURNAL_ARGS else ""))
+        if arg and name not in JOURNAL_ARGS and name != "/bug":
+            journal.keep_out(arg)  # struck out of a report wherever a message repeats it
         handler = getattr(self, "cmd_" + name[1:].replace("-", "_"), None)
         if handler is None:
             close = difflib.get_close_matches(name, COMMANDS, n=1)
@@ -177,7 +192,12 @@ class Commands:
         try:
             handler(arg)
         except Exception as exc:  # a command must never take the window down
-            self.out(f"{name} failed: {type(exc).__name__}: {exc}", "error")
+            import traceback
+            text = traceback.format_exc().rstrip()
+            journal.add("crash", f"{name} failed: {text}")
+            journal.append_file(journal.CRASH_PATH, f"--- {journal.stamp()}  {name}\n{text}\n")
+            self.out(f"{name} failed: {type(exc).__name__}: {exc}   (/bug saves a report)",
+                     "error")
         return True
 
     def complete(self, buffer: str) -> tuple[str, list[str]]:
@@ -212,6 +232,7 @@ class Commands:
             "/moe": ["0", "all"],
             "/folder": ["add", "remove", "open", "scan"],
             "/menu": ["add", "remove"],
+            "/bug": ["open"],
             "/get": [s.key for s in getmodel.STARTERS] + [e.key for e in catalog.ENTRIES],
             "/experts": ["on", "off"],
             "/testlog": ["ok", "fail", "list"],
@@ -649,6 +670,43 @@ class Commands:
 
     def cmd_reload(self, arg: str) -> None:
         self.win.reload_model()
+
+    def cmd_bug(self, arg: str) -> None:
+        """Save a bug report (bugreport.py) and copy it. `/bug open` shows the folder."""
+        from .. import bugreport
+        if arg.strip().lower() == "open":
+            where = bugreport.folder()
+            where.mkdir(parents=True, exist_ok=True)
+            try:
+                subprocess.Popen(["xdg-open", str(where)], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
+            self.say(f"Your bug reports are in {where}.")
+            return
+        text = bugreport.build(self.win, arg)
+
+        def done(path):
+            if isinstance(path, Exception):
+                self.out(f"/bug: could not save the report: {path}", "error")
+                return
+            try:
+                from PySide6.QtWidgets import QApplication
+                QApplication.clipboard().setText(text)
+                copied = " It is on the clipboard too."
+            except Exception:
+                copied = ""
+            self.out(f"## BUG REPORT SAVED\n  {path}\n  {len(text.splitlines())} lines: "
+                     "Phosphor, your hardware, the engine and model, freezes, errors, "
+                     "Phosphor's own messages and the engine's log.")
+            self.say("Nothing was sent anywhere: paste it or attach the file to whoever is "
+                     "helping." + copied + " It has no conversation in it, and your home "
+                     "folder, user name, computer name, other computers' addresses and keys "
+                     "were removed, but read it before you share it. /bug open shows the "
+                     "folder."
+                     + ("" if arg.strip() else " Next time, say what happened: /bug the "
+                        "engine window froze when I pressed USE."))
+        self.win.run_bg(lambda: bugreport.save(text), done)
 
     def cmd_welcome(self, arg: str) -> None:
         self.win.show_welcome()
@@ -1791,13 +1849,27 @@ class Commands:
             self.out("Use /llama, /llama update, /llama use b12017, /llama use pinned, "
                      "/llama archive, /llama check on|off|now or /llama settings.", "error")
             return
-        self.out("## LLAMA.CPP   Phosphor's own engine\n" + "\n".join(self.llama_summary())
+        # read off the window's thread: the archive and your models may be on a drive
+        # that is asleep, or on a NAS, and the window must not wait for it to wake
+        profiles = list(self.win.known_profiles())
+
+        def show(lines):
+            if isinstance(lines, Exception):
+                self.out(f"/llama: could not read the builds: {lines}", "error")
+                return
+            self._llama_text(lines)
+        self.win.run_bg(lambda: self.llama_summary(profiles), show)
+
+    def _llama_text(self, lines: list[str]) -> None:
+        self.out("## LLAMA.CPP   Phosphor's own engine\n" + "\n".join(lines)
                  + "\nllama.cpp ships a new release almost every day; support for a new "
                  "model architecture arrives in one of them. Every release Phosphor downloads "
                  "is kept in your archive with its source code, so you can go back or rebuild "
                  "with no internet. /llama settings opens all of this in a window.", "help")
 
-    def llama_summary(self) -> list[str]:
+    def llama_summary(self, profiles=None) -> list[str]:
+        """Reads the disk (builds, archive, each model's status): call it off the window's
+        thread, with the profiles read on it."""
         exe = llamacpp.server_binary(self.win.cfg)
         builds = llamabuilds.installed()
         cur = next((b for b in builds if b.current), None)
@@ -1838,7 +1910,7 @@ class Commands:
                                         "off: Phosphor never asks the internet by itself "
                                         "(/llama check on)"))
         marks = {}
-        for p in self.win.known_profiles():
+        for p in (self.win.known_profiles() if profiles is None else profiles):
             v = compat.check_profile(p, exe)
             if v:
                 marks[v.short] = marks.get(v.short, 0) + 1
@@ -1959,8 +2031,7 @@ class Commands:
             lines.append(f"  {models.ENGINE_LABEL[k]:<10} {state:<4} {note}")
         self.out("## ENGINES\n" + "\n".join(lines))
         if words:
-            self.say("MODEL shows only these now. The LAUNCH STRATA button follows at the "
-                     "next start. /engines all shows everything again.")
+            self.say("MODEL shows only these now. /engines all shows everything again.")
             self.win._lm_models = None
             self.win.scan_models()
         else:

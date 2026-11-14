@@ -338,7 +338,7 @@ def builtin_profile(cfg: dict) -> Profile:
         name="Strata", url=s["url"], model=s.get("model", ""), kind="strata",
         source="builtin", temperature=float(s["temperature"]), max_tokens=int(s["max_tokens"]),
         tools=bool(cfg.get("tools", {}).get("enabled", True)), reasoning=True,
-        note="the default; LAUNCH STRATA starts this one")
+        note="picking it starts Strata; UNLOAD stops it")
 
 
 def config_profiles(cfg: dict) -> list[Profile]:

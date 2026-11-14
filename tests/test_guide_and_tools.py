@@ -178,7 +178,7 @@ def test_no_model_and_no_strata_means_the_guide(app, tmp_path, monkeypatch):
         w.show()
         assert w.no_model and w.engine_name() == "none"
         assert "none yet" in w.model_btn.text()
-        assert w.launch_btn.isHidden() and w.stop_btn.isHidden()
+        assert not hasattr(w, "launch_btn") and not hasattr(w, "stop_btn")
         boot = w.term.screen_text()
         assert "phosphor / llama.cpp" in boot and "none yet" in boot and "/start" in boot
         assert pump(app, lambda: "## START HERE" in printed(w), 5)  # first run
@@ -196,10 +196,9 @@ def test_shell_button_opens_a_shell_and_closes_it(app, win):
     win.shell_btn.click()
     assert pump(app, lambda: win.term.running, 10)
     assert win.shell_btn.text() == "✕ CLOSE SHELL" and win.shell_btn.isEnabled()
-    assert not win.launch_btn.isEnabled()
     win.shell_btn.click()
     assert pump(app, lambda: not win.term.running, 10)
-    assert win.shell_btn.text() == "$ SHELL" and win.launch_btn.isEnabled()
+    assert win.shell_btn.text() == "$ SHELL"
 
 
 def test_cate_tech_is_credited_in_the_boot_screen_about_card_and_copies(app, win, monkeypatch):

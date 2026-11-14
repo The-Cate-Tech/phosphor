@@ -157,7 +157,7 @@ def check(cfg: dict) -> int:
         f"CPU, {hardware.cpu_threads(hw, cfg['stt']['cpu_threads'])} threads"
     line(True, "whisper runs on", where + ("" if cuda or not hw.gpus or len(hw.gpus) < 2
                                            else "  (install.sh --gpu-whisper to use a spare GPU)"))
-    print(f"\nLAUNCH STRATA will run:\n  {config.strata_command(cfg, hw)}")
+    print(f"\nPicking Strata under MODEL will run:\n  {config.strata_command(cfg, hw)}")
     tools_on = [k for k in ("web_search", "wikipedia", "vatican", "read_page")
                 if cfg["tools"]["enabled"] and cfg["tools"].get(k, True)]
     print(f"Web tools: {', '.join(tools_on) if tools_on else 'off'}")
@@ -421,8 +421,11 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Phosphor")
     app.setDesktopFileName("phosphor")
+    from . import journal
+    journal.install_hooks()  # errors nothing caught go to crashes.log, for /bug
     win = MainWindow(cfg, load_registry(config.CONFIG_DIR / "plugins"), launch=args.launch)
     win.show()
+    win.watch_for_stalls()  # freezes of a second or more go to stalls.log, for /bug
     return app.exec()
 
 

@@ -17,7 +17,37 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 ## Unreleased
 
-Nothing yet.
+Nothing yet. The plan for a picture channel (CH6) is in
+[docs/CH6-DESIGN.md](docs/CH6-DESIGN.md): written first, built after it is agreed.
+
+## 0.12.3 (2026-11-14): bug reports, and Strata under MODEL
+
+- **⚑ BUG REPORT and `/bug`.** One press saves a report to `~/Phosphor/bug-reports` and
+  copies it: Phosphor's version, your hardware, the engine and model, settings, freezes,
+  errors, Phosphor's own messages and the engine's log. Phosphor sends it nowhere; you
+  pass it on. It holds no conversation, words you typed are struck out where a message
+  repeats them, and your home folder, user name, computer name, other computers'
+  addresses and keys are removed. `/bug what happened` puts your description at the top.
+- **Freezes are recorded.** Whenever the window stops responding for a second or more,
+  Phosphor writes down the exact line of code it was stuck on (`stalls.log`), at once,
+  so even a freeze that never ends is on disk afterwards. Errors nothing caught go to
+  `crashes.log`. Both go in the report.
+- **The ENGINE window no longer waits on a disk.** Each time it opened, and after every
+  job, it read your builds, sized the whole archive and checked every model's file on
+  the window's own thread. With the archive or your models on a hard drive that was
+  asleep, or on a NAS, all of Phosphor stopped until the drive answered. That reading
+  now happens on a background thread (so does `/llama`'s list). A second click while a
+  job runs does nothing, a ■ STOP button ends a download or switch, a newer refresh
+  always wins over an older one, and its log keeps the last 2000 lines.
+  *This is the likeliest cause of the freeze Dennis reported, fixed from reading the
+  code: it could not be reproduced without his drives. If it freezes again, the freeze
+  recorder now says exactly where.*
+- **LAUNCH STRATA and STOP STRATA are gone. Strata is a model like any other.** Pick it
+  under MODEL and Phosphor starts it on CH1 and waits until it answers; ⏏ UNLOAD stops
+  it (`strata launch --stop`) and ↻ RELOAD starts it again. `phosphor --launch` still
+  starts with Strata. The bottom row is now SHELL and BUG REPORT.
+- Test fixtures now stop a model that is still loading when a test ends, as the real
+  window does when it closes (a stand-in engine could outlive its test).
 
 ## 0.12.2 (2026-11-10): where are your models?
 

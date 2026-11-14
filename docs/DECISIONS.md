@@ -586,3 +586,40 @@ people with a decent processor, and a task manager for graphics memory.
   talk. The preload now checks the disk first (`local_files_only`), and a missing model
   is fetched when you press F9 or switch on VOICE, which is asking for it. Once it's
   downloaded, the preload works as before.
+
+## 0.12.3: bug reports, and Strata under MODEL
+
+- **A bug report is a file you pass on, never something Phosphor sends.** Dennis asked
+  for a "passthrough for bugs". Phosphor's rule is no network use you didn't ask for,
+  and a report holds a description of your computer, so it goes to a file and the
+  clipboard and stops there. A link that opens a pre-filled GitHub issue can come once
+  the repository exists; it would still be you who presses send.
+- **No conversation in a report, by construction.** The journal the report is built
+  from never receives questions or answers. Commands are kept by name; the words after
+  a command are kept only for commands about Phosphor itself (`/llama`, `/voice`...).
+  The first test of this found a hole: Phosphor's reply to `/persona a pirate` repeated
+  the words. So everything you type or say is also remembered, only in memory and only
+  so the report can strike it out wherever it reappears.
+- **Scrub more than `/copy` does.** A report goes to someone else, so besides the home
+  folder, user name and computer name it removes other computers' addresses (a tailnet
+  address identifies you), and anything key-shaped. Model file names are long and
+  mixed-case too, so "key-shaped" means it keeps switching between capitals, small
+  letters and digits, which a name doesn't.
+- **Record freezes from outside the frozen thread.** A frozen window can't report on
+  itself. A second thread watches a heartbeat from the window's thread and, after a
+  second of silence, reads where that thread is (`sys._current_frames`) and writes it to
+  disk straight away. This exists because the ENGINE window freeze could not be
+  reproduced here: with stand-in builds on a fast disk the window never stalled for
+  more than 56 ms. The next freeze on a real machine names its own line.
+- **The ENGINE window freeze: fixed by reading, not by reproducing.** The window's
+  refresh ran on the window's thread and touched the archive, every kept build and
+  every model file. Dennis keeps models and the engine archive on drives that sleep.
+  That fits the report, and the fix (read on another thread) is right either way, but
+  it is a likely cause, not a proven one, and the changelog says so.
+- **Strata under MODEL, no buttons of its own.** Two buttons existed only because Strata
+  is another program. But MODEL already listed Strata, and UNLOAD already existed, so
+  the buttons were a second way to do the same two things, shown only on computers with
+  Strata. Picking Strata now starts it and waits; UNLOAD stops it. If there is no stop
+  command, UNLOAD says so instead of pretending.
+- **BUG REPORT took the freed place on the bottom row**, beside SHELL, the way UNLOAD
+  sits beside MODEL. The panel stays at five rows.

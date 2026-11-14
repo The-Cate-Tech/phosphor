@@ -27,6 +27,22 @@ say so in the `/testlog` note.
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
 
+## New in 0.12.3
+
+- [ ] ENGINE window (`/llama settings`) with the archive on a drive that is asleep (or
+      the NAS): it opens at once and says "Reading your builds and archive...", then
+      fills in. USE, KEEP A COPY and UPDATE a few times in a row: the window keeps
+      answering, and ■ STOP ends a download.
+- [ ] If anything still freezes for a second or more: CH2 says so afterwards. Press
+      ⚑ BUG REPORT and send the file. The FREEZES section names the line.
+- [ ] `/bug the thing that happened`: the file is in `~/Phosphor/bug-reports`, it is on
+      the clipboard, and reading it you find no conversation, no user name, no computer
+      name and no tailnet address.
+- [ ] No LAUNCH STRATA or STOP STRATA button. MODEL > STRATA > pick it: CH1 shows Strata
+      starting, and the model answers when it is up. ⏏ UNLOAD stops it; ↻ RELOAD starts
+      it again. `phosphor --launch` starts with Strata.
+- [ ] Bottom row: SHELL (two columns) and ⚑ BUG REPORT, readable at your window size.
+
 ## New in 0.12.2
 
 - [ ] First start of the AppImage with `~/.local/share/phosphor` moved aside: the welcome

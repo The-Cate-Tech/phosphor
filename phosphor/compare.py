@@ -44,7 +44,7 @@ def ask_one(profile, prompt: str, cfg: dict, hw, say: Callable[[str], None],
         if profile.source == "builtin":
             ids = models.server_ids(profile.url)
             if ids is None:
-                out["error"] = "Strata isn't running (LAUNCH STRATA first)"
+                out["error"] = "Strata isn't running (pick it under MODEL first)"
                 return out
             model_id = models.resolve_model_id(profile, ids)
         else:

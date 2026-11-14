@@ -167,7 +167,8 @@ def load(path: Path | None = None) -> dict:
 
 
 def strata_command(cfg: dict, hw=None) -> str:
-    """The command LAUNCH STRATA runs: the config's, or one built for this machine."""
+    """The command that starts Strata (picking it under MODEL): the config's, or one
+    built for this machine."""
     cmd = cfg["strata"]["command"]
     if cmd and cmd != "auto":
         return cmd

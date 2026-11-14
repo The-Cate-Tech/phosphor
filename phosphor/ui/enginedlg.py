@@ -62,8 +62,13 @@ class EngineDialog(QDialog):
         self.folder_btn.setToolTip("Open ~/Phosphor/engines. Copy it to another drive or your "
                                    "NAS now and then, with ~/Phosphor/models.")
         self.folder_btn.clicked.connect(self._open_archive)
+        self.stop_btn = QPushButton("■ STOP", objectName="danger")
+        self.stop_btn.setToolTip("Stop the download or switch that is running. The build "
+                                 "you had stays in use.")
+        self.stop_btn.clicked.connect(self._stop)
+        self.stop_btn.hide()
         for b in (self.use_btn, self.keep_btn, self.update_btn, self.check_btn,
-                  self.folder_btn):
+                  self.folder_btn, self.stop_btn):
             row.addWidget(b)
         col.addLayout(row)
         self.daily = QCheckBox("Tell me when a newer llama.cpp is out (asks github.com once a "
@@ -71,7 +76,10 @@ class EngineDialog(QDialog):
         self.daily.setChecked(bool(llamabuilds.check_state().get("enabled")))
         self.daily.toggled.connect(lambda on: llamabuilds.set_check(on))
         col.addWidget(self.daily)
+        self._rows: list[dict] = []
+        self._gen = 0
         self.log = QTextBrowser()
+        self.log.document().setMaximumBlockCount(2000)  # a long job can't fill memory
         self.log.setPlaceholderText("What the engine jobs say appears here (and on CH2).")
         col.addWidget(self.log, 2)
         close = QPushButton("CLOSE")
@@ -106,8 +114,34 @@ class EngineDialog(QDialog):
         return sorted(out.values(), key=lambda r: llamabuilds.tag_number(r["tag"]), reverse=True)
 
     def refresh(self) -> None:
-        pin = llamabuilds.pinned()
-        self._rows = self.rows()
+        """Read what is on disk (builds, the archive, kept builds) on a background thread,
+        then show it. The window never waits on a disk: an archive on a drive that is
+        asleep, or on a NAS, used to stop the whole of Phosphor while it woke up."""
+        self._gen = getattr(self, "_gen", 0) + 1
+        gen = self._gen
+        if not getattr(self, "_rows", None):
+            self.summary.setText("Reading your builds and archive...")
+        self._set_buttons()
+
+        def gather():
+            rows = self.rows()
+            cur = next((r["tag"] for r in rows if r["current"]), "")
+            archived = {r["tag"] for r in rows if r["kept"]}
+            return rows, cur, archived, llamabuilds.pinned(), llamabuilds.archive_root()
+
+        def show(result) -> None:
+            if gen != self._gen:
+                return  # a newer refresh is on its way
+            if isinstance(result, Exception):
+                self.summary.setText(f"Could not read the builds: {result}")
+                return
+            self._show(*result)
+        self.win.run_bg(gather, show)
+
+    def _show(self, rows: list[dict], cur: str, archived: set, pin: str, root) -> None:
+        keep = self._selected()["tag"] if self._selected() else None
+        self._rows = rows
+        self.list.blockSignals(True)
         self.list.clear()
         for r in self._rows:
             bits = []
@@ -128,30 +162,36 @@ class EngineDialog(QDialog):
             if not r["installed"] and not r["kept"]:
                 item.setForeground(theme.color(theme.DIM))
             self.list.addItem(item)
-            if r["current"]:
+            if r["tag"] == keep or (keep is None and r["current"]):
                 self.list.setCurrentItem(item)
+        self.list.blockSignals(False)
         from pathlib import Path
-        root = str(llamabuilds.archive_root()).replace(str(Path.home()), "~", 1)
-        lines = self.win.commands.llama_summary()
-        self.summary.setText(f"Archive: {root}. Every release Phosphor downloads is kept "
+        shown = str(root).replace(str(Path.home()), "~", 1)
+        warn = (f"! {cur}, the build in use, isn't in your archive yet: KEEP A COPY keeps it "
+                "(and its source)" if cur and cur not in archived else "")
+        self.summary.setText(f"Archive: {shown}. Every release Phosphor downloads is kept "
                              "there with its source code, so you can switch back or build it "
-                             "yourself with no internet.\n"
-                             + next((ln.strip() for ln in lines if ln.strip().startswith("!")),
-                                    ""))
-        busy = getattr(self.win, "_llama_job", None) is not None
-        for b in (self.use_btn, self.keep_btn, self.update_btn):
-            b.setEnabled(not busy)
-        self._on_select(self.list.currentRow())
+                             "yourself with no internet.\n" + warn)
+        self._set_buttons()
 
-    def _selected(self) -> dict | None:
-        i = self.list.currentRow()
-        return self._rows[i] if 0 <= i < len(self._rows) else None
+    def _busy(self) -> bool:
+        return getattr(self.win, "_llama_job", None) is not None
 
-    def _on_select(self, _i: int) -> None:
+    def _set_buttons(self) -> None:
         r = self._selected()
-        busy = getattr(self.win, "_llama_job", None) is not None
+        busy = self._busy()
         self.use_btn.setEnabled(bool(r) and not r["current"] and not busy)
         self.keep_btn.setEnabled(bool(r) and not (r["kept"] and r["source"]) and not busy)
+        self.update_btn.setEnabled(not busy)
+        self.stop_btn.setVisible(busy)
+
+    def _selected(self) -> dict | None:
+        rows = getattr(self, "_rows", None) or []
+        i = self.list.currentRow()
+        return rows[i] if 0 <= i < len(rows) else None
+
+    def _on_select(self, _i: int) -> None:
+        self._set_buttons()
 
     # ------------------------------------------------------------------ actions
     def _line(self, text) -> None:
@@ -161,9 +201,18 @@ class EngineDialog(QDialog):
         self.log.append(str(text))
 
     def _run(self, tag: str, archive_only: bool = False) -> None:
+        if self._busy():  # one job at a time: a second click does nothing
+            return
         if self.win.commands.llama_job(tag, archive_only=archive_only, listener=self._line):
-            for b in (self.use_btn, self.keep_btn, self.update_btn):
-                b.setEnabled(False)
+            self.log.append(f"— {'keeping a copy of' if archive_only else 'switching to'} "
+                            f"{tag} —")
+            self._set_buttons()
+
+    def _stop(self) -> None:
+        job = getattr(self.win, "_llama_job", None)
+        if job is not None:
+            job.set()
+            self.log.append("stopping...")
 
     def _use(self) -> None:
         r = self._selected()
