@@ -7,7 +7,7 @@
 [strata]
 url = "http://127.0.0.1:8081"
 model = ""   # empty = use whatever model the server reports
-# What LAUNCH STRATA runs inside the CRT. "auto" builds it for this machine:
+# What picking Strata under MODEL runs inside the CRT. "auto" builds it for this machine:
 #   cards under 12 GB get the laptop-proven flags (--mtp off --context 8k),
 #   bigger cards let Strata choose, and a systemd-run RAM cap (total RAM - 4 GB)
 #   stops a model that doesn't fit instead of freezing the desktop.

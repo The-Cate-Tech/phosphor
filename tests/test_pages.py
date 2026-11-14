@@ -82,6 +82,12 @@ def win(app, tmp_path, monkeypatch, request):
     if "fresh" not in request.keywords:
         pump(app, lambda: w.server_online())
     yield w
+    # as the real closeEvent does: stop a model that is still loading, and an engine job,
+    # and wait for them, so no llama-server starts after the test is over
+    for job in (w._load_cancel, getattr(w, "_llama_job", None)):
+        if job is not None:
+            job.set()
+    pump(app, lambda: w._load_cancel is None and getattr(w, "_llama_job", None) is None, 10)
     w.closeEvent = lambda e: (w.engine.shutdown(), llamacpp.stop_current(), e.accept())
     w.close()
     srv.shutdown()

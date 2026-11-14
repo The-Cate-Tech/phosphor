@@ -54,8 +54,9 @@ def test_unload_frees_the_model_and_reload_brings_it_back(app, win):
 
 
 def test_unload_and_reload_commands_and_what_cannot_be_unloaded(app, win):
-    win._send_text("/unload")  # Strata, or nothing yet: nothing Phosphor holds
-    assert "nothing" in printed(win).lower() or "STOP STRATA" in printed(win)
+    win.cfg["strata"]["stop_command"] = ""  # Strata that Phosphor has no way to stop
+    win._send_text("/unload")
+    assert "no command to stop Strata" in " ".join(printed(win).split())
     assert win._unloaded is None
     win._send_text("/reload")
     assert "Nothing was unloaded" in printed(win)
@@ -226,6 +227,7 @@ def test_llama_lists_kept_builds(app, win, tmp_path, monkeypatch):
     kept.mkdir(parents=True)
     (kept / "llama-server").write_text("#!/bin/sh\n")
     win._send_text("/llama")
+    assert pump(app, lambda: "never deleted by Phosphor" in printed(win), 5)
     text = printed(win)
     assert "kept" in text and "b11000 (cuda-13.4)" in text and "/llama use b11000" in text
     assert "never deleted by Phosphor" in text

@@ -20,10 +20,10 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.12.2-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.12.3-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.12.2-x86_64.AppImage && ./Phosphor-0.12.2-x86_64.AppImage
+chmod +x Phosphor-0.12.3-x86_64.AppImage && ./Phosphor-0.12.3-x86_64.AppImage
 ```
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
@@ -76,13 +76,13 @@ If you never edited `config.toml`, it's replaced with the new one and the old fi
 |---|---|
 | **Any Ryzen** (or other x86-64 with AVX2) | Whisper uses every physical core between turns. Piper is limited to 2 threads so it doesn't slow Strata while it talks. The CPU temperature comes from the Ryzen sensor (`k10temp` Tctl). |
 | **AVX-512 Ryzen** (Zen 4 / Zen 5, e.g. 9900X) | Shown in the readout. Whisper's CPU engine uses it automatically. |
-| **NVIDIA card under 12 GB** (4060 laptop or desktop) | LAUNCH uses the laptop-proven flags: `--mtp off --context 8k`. |
-| **NVIDIA card 12 GB or more** (4070 Ti Super) | LAUNCH lets Strata pick context and keep its draft layer, which Strata measures as faster. |
+| **NVIDIA card under 12 GB** (4060 laptop or desktop) | Starting Strata uses the laptop-proven flags: `--mtp off --context 8k`. |
+| **NVIDIA card 12 GB or more** (4070 Ti Super) | Starting Strata lets it pick context and keep its draft layer, which Strata measures as faster. |
 | **Two NVIDIA cards** (4070 Ti Super + 4060) | With `--gpu-whisper`, Whisper moves to whichever card Strata isn't using, if it has 3 GB free. |
 | **AMD Radeon** (RX 5000 to 9000, and the 680M/780M/890M built into Ryzen chips) | Gauges read the card through the kernel (load, memory, temperature, power, PCIe link). Folder models run on it through llama.cpp's Vulkan build. |
 | **Intel graphics** | Not supported yet; models run on the CPU. Small models on 12th/13th gen integrated graphics are the test that decides (`docs/HARDWARE.md`). |
 | **No graphics card** | Everything still works on the CPU. `/get` picks a starter model small enough for it. |
-| **RAM** | LAUNCH caps Strata at total RAM minus 4 GB, so a model that doesn't fit gets stopped instead of freezing the desktop. |
+| **RAM** | Strata is started capped at total RAM minus 4 GB, so a model that doesn't fit gets stopped instead of freezing the desktop. |
 
 Gauges show load, memory, temperature and power for every NVIDIA and AMD card. On laptops, power often reads N/A from the driver. `docs/HARDWARE.md` lists every supported generation since 2019, what is read from each, and the machines and distributions still to test.
 
@@ -92,7 +92,7 @@ Strata itself needs NVIDIA driver 580+ for its CUDA 13 build. `--check` warns if
 
 Switch with the buttons on the bezel or **Alt+1** to **Alt+5**. A blinking amber light on the bezel means a hidden channel has something new.
 
-- **CH1 ENGINE** shows the engine at work: llama-server's log while Phosphor loads a model from your folder, Strata's monitor when you launch Strata, or a bash prompt from **$ SHELL**. Click it and type; your keys go straight to the program.
+- **CH1 ENGINE** shows the engine at work: llama-server's log while Phosphor loads a model from your folder, Strata's monitor when you pick Strata under MODEL, or a bash prompt from **$ SHELL**. Click it and type; your keys go straight to the program.
 - **CH2 CHAT** is the conversation laid out like a terminal session:
 
 ```
@@ -174,19 +174,28 @@ Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), an
 
 | Control | What it does |
 |---|---|
-| **▶ LAUNCH STRATA** | Starts Strata in the CRT with the command built for this machine (only shown when Strata is installed). Click the screen to type into it. |
 | **$ SHELL** | A normal bash prompt in the CRT |
-| **■ STOP STRATA** | `strata launch --stop` |
+| **⚑ BUG REPORT** | Something went wrong? Saves a report to `~/Phosphor/bug-reports` and copies it, for you to pass on. Phosphor sends it nowhere (below). Also `/bug what happened`. |
 | **◎ VOICE** | Hands-free mode. It listens, ends your turn after a pause, answers, then listens again. |
 | **● TALK [F9]** / hold **F9** | Push-to-talk: hold it while you speak. SPEAK and BARGE-IN sit beside it |
 | **✕ HUSH** | Cuts off the answer, including generation, lookups and speech |
 | **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
 | **⟲ FORGET** | Clears conversation memory |
-| **⌬ MODEL** | Switch models. Your Phosphor folder comes first; LM Studio and Strata get their own tabs when installed. GET STARTER and IMPORT are here too (below). |
-| **⏏ UNLOAD** / **↻ RELOAD** | Takes the model out of memory, so its graphics memory and RAM are free for a game, Resolve or another program, and brings it back. Works for your folder models and LM Studio's; Strata frees its own with STOP STRATA. Also `/unload` and `/reload`, and `POST /v1/models/unload` over Phosphor Link. |
+| **⌬ MODEL** | Switch models. Your Phosphor folder comes first; LM Studio and Strata get their own tabs when installed. Picking Strata starts it in the CRT (CH1), with the command built for this machine. GET STARTER and IMPORT are here too (below). |
+| **⏏ UNLOAD** / **↻ RELOAD** | Takes the model out of memory, so its graphics memory and RAM are free for a game, Resolve or another program, and brings it back. Works for your folder models, LM Studio's and Strata (it runs `strata launch --stop`). Also `/unload` and `/reload`, and `POST /v1/models/unload` over Phosphor Link. |
 | SPEAK / BARGE-IN | Read answers aloud; interrupt the AI by talking over it |
 | **⚒ TOOLS** | What the model may use: AUTO, ON or OFF per tool |
 | CHAT · WRITE · CODE · STUDY · STORY | The job at hand: instructions, temperature, length and thinking in one press |
+
+### When something goes wrong: `/bug`
+
+**⚑ BUG REPORT** (or `/bug the engine window froze when I pressed USE`) writes one text file to `~/Phosphor/bug-reports` and copies it to the clipboard. **Phosphor sends it nowhere**: you paste it or attach it yourself, to whoever is helping. `/bug open` shows the folder.
+
+What is in it: Phosphor's version and how it was installed, your hardware, the engine and model, your settings, every time the window stopped responding for a second or more (with the exact line of code it was stuck on), errors nothing caught, Phosphor's own messages and command names, and the last lines of the engine's log.
+
+What is never in it: your conversation. No question, no answer, nothing you dictated. Where one of Phosphor's own messages repeats words you typed (a personality's name, a picture's description), they are struck out as `[your words]`. Your home folder, user name, computer name, the addresses of other computers and anything shaped like a key are removed too. Read it before you share it all the same.
+
+Freezes and crashes are written to `stalls.log` and `crashes.log` in `~/.local/share/phosphor` the moment they happen, so a freeze you had to end by force is still there for the next `/bug`.
 
 On a short screen (a 1080p laptop at 125% or 150%, or 1366×768) the scopes and the transcript give way first; buttons keep their size and shorten their labels ("◑ LOOK: SYNTHWAVE" becomes "◑ SYNTHWAVE") rather than being cut off, and on a screen shorter still the panel scrolls.
 

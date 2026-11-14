@@ -254,7 +254,8 @@ def diagnose(d: dict) -> list[Finding]:
         out.append(Finding(
             "fix", "Strata is still running",
             "It holds graphics memory and CPU while another model answers.",
-            "■ STOP STRATA, or pick the model again with 'free GPU memory first' ticked."))
+            "⏏ UNLOAD while Strata is the model, or pick the model again with 'free GPU "
+            "memory first' ticked."))
 
     # ---- the answer itself
     gen = last.get("gen_tok_s") or last.get("tok_s")

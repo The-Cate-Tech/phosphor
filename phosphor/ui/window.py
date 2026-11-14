@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from .. import __version__, brand, firstrun, gguf_info, hardware, learn, llamacpp, models, placement, \
     testlog
 from .. import bench as benchmark
+from .. import journal
 from ..config import DATA_DIR, strata_command
 from ..engine import Callbacks, VoiceEngine
 from ..llm import StrataClient
@@ -102,7 +103,7 @@ def boot_engine_lines(cfg: dict, profile) -> dict:
                 "hint2": f"Then type on CH2, or hold {B}[F9]{R} and talk."}
     if profile.source == "builtin" or profile.kind == "strata":
         return {"engine": f"strata @ {cfg['strata']['url']}", "model": "Strata's own",
-                "hint1": f"Press {B}[LAUNCH STRATA]{R} to bring the model online,",
+                "hint1": f"Press {B}[MODEL]{R} and pick Strata to start it,",
                 "hint2": f"or {B}[SHELL]{R} for a command line."}
     who = "LM Studio" if profile.is_lmstudio else "server"
     return {"engine": f"{who} @ {profile.url}", "model": name,
@@ -317,7 +318,7 @@ class MainWindow(QMainWindow):
                                 stt_cached_only=True)
         if cfg["voice"]["listen_on_start"]:
             self.voice_btn.setChecked(True)
-        if launch:
+        if launch:  # phosphor --launch: start with Strata
             QTimer.singleShot(1500 if animate else 100, self._launch)
         elif getattr(self, "_autostart", None) is not None:
             prof = self._autostart
@@ -424,12 +425,8 @@ class MainWindow(QMainWindow):
         grid.setSpacing(6)
         for c in range(3):
             grid.setColumnStretch(c, 1)
-        self.launch_btn = FitButton("▶ LAUNCH STRATA", short="▶ STRATA")
-        self.launch_btn.clicked.connect(self._launch)
         self.shell_btn = QPushButton("$ SHELL")
         self.shell_btn.clicked.connect(self._shell)
-        self.stop_btn = FitButton("■ STOP STRATA", short="■ STRATA", objectName="danger")
-        self.stop_btn.clicked.connect(self._stop_strata)
         self.voice_btn = QPushButton("◎ VOICE", checkable=True)
         self.voice_btn.toggled.connect(self._toggle_voice)
         self.ptt_btn = FitButton("● TALK  [F9]", short="● TALK")
@@ -485,8 +482,8 @@ class MainWindow(QMainWindow):
         self.look_btn.clicked.connect(lambda: self.set_look(theme.next_name()))
         self._show_look()
         # five rows: talking, the answer, the model (and UNLOAD), what it may use and how it
-        # looks,
-        # then CH1's own (the shell, and Strata where it is installed)
+        # looks, then CH1's shell. Strata has no buttons of its own: MODEL starts it like
+        # any other model, and UNLOAD stops it.
         grid.addWidget(self.voice_btn, 0, 0)
         grid.addWidget(self.ptt_btn, 0, 1)
         grid.addWidget(checks, 0, 2)
@@ -498,19 +495,18 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.tools_btn, 3, 0)
         grid.addWidget(self.card_btn, 3, 1)
         grid.addWidget(self.look_btn, 3, 2)
-        from . import picker
-        if picker.strata_installed() and "strata" in models.sources(self.cfg):
-            grid.addWidget(self.shell_btn, 4, 0)
-            grid.addWidget(self.launch_btn, 4, 1)
-            grid.addWidget(self.stop_btn, 4, 2)
-        else:
-            grid.addWidget(self.shell_btn, 4, 0, 1, 3)
-            self.launch_btn.hide()
-            self.stop_btn.hide()
+        self.bug_btn = FitButton("⚑ BUG REPORT", short="⚑ BUG")
+        self.bug_btn.setToolTip(
+            "Something went wrong? This saves a report (what Phosphor is, your hardware, "
+            "errors, freezes, the engine's log; no conversation) to ~/Phosphor/bug-reports "
+            "and copies it, for you to pass on. Phosphor sends it nowhere. (/bug)")
+        self.bug_btn.clicked.connect(lambda: self.commands.cmd_bug(""))
+        grid.addWidget(self.shell_btn, 4, 0, 1, 2)
+        grid.addWidget(self.bug_btn, 4, 2)
         for b in (self.voice_btn, self.ptt_btn, self.hush_btn, self.effort_btn,
                   self.forget_btn, self.model_btn, self.unload_btn, self.tools_btn,
                   self.card_btn,
-                  self.look_btn, self.shell_btn, self.launch_btn, self.stop_btn,
+                  self.look_btn, self.shell_btn, self.bug_btn,
                   *self.task_btns.values()):
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # never squashed flat
         col.addLayout(grid)
@@ -548,28 +544,29 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- strata
     def _launch(self) -> None:
+        """Start with Strata (phosphor --launch): the same as picking it under MODEL."""
+        self.switch_model(models.builtin_profile(self.cfg))
+
+    def _start_strata_monitor(self) -> str:
+        """Run Strata's start command on CH1 (GUI thread). Returns '' when it is running
+        there, else why it can't be started. MODEL calls this when you pick Strata and it
+        isn't answering yet."""
+        if self.term.running and self._ch1_strata:
+            return ""  # already starting
+        from .picker import strata_installed
+        if (self.cfg["strata"].get("command") or "auto") == "auto" and not strata_installed():
+            return ("Strata isn't installed on this computer (there is no `strata` command), "
+                    "so there is nothing to start. The models in your folder don't need it.")
         if self.term.running:
-            return
+            return ("CH1 is busy with your shell. Close it (✕ CLOSE SHELL), then pick Strata "
+                    "again.")
         self._ch1_engine = False
         self._autostart = None  # you chose Strata: the folder model must not also start
-        prof = self.engine.profile
-        if prof is not None and prof.source != "builtin":
-            # LAUNCH STRATA means "talk to Strata": switch back to it, and free the GPU
-            builtin = models.builtin_profile(self.cfg)
-            self._apply_profile(builtin, builtin.model)
-            models.set_active(builtin)
-            self._note("Back to Strata. Conversation memory was cleared.", theme.GREEN)
-            lm, say = self.cfg["lmstudio"], self.bridge.info.emit
-
-            def free():
-                if llamacpp.stop_current():
-                    say("Stopped Phosphor's llama-server to free GPU memory.")
-                if models.server_ids(lm["url"]) is not None:
-                    models.unload_all(lm["url"], say, lm.get("api_key", ""))
-            threading.Thread(target=free, daemon=True).start()
+        self._ch1_shell = False
         self._ch1_strata = True
         self.term.run(strata_command(self.cfg, self.hw))
         self.term.setFocus()
+        return ""
 
     # ---------------------------------------------------------------- llama.cpp builds
     def open_engine_settings(self) -> None:
@@ -706,23 +703,8 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(4000, lambda: (self._ch1_strata and self.term.running
                                              and self.term.terminate()))
 
-    def _stop_strata(self) -> None:
-        cmd = self.cfg["strata"].get("stop_command")
-        self._note("Stopping Strata...", theme.DIM)
-
-        def run():
-            if cmd:
-                try:
-                    subprocess.run(["bash", "-lc", cmd], capture_output=True, timeout=30,
-                                   stdin=subprocess.DEVNULL)
-                except (OSError, subprocess.SubprocessError) as exc:
-                    self.bridge.error.emit(f"stop command failed: {exc}")
-        threading.Thread(target=run, daemon=True).start()
-        self._close_strata_monitor()
-
     def _update_buttons(self) -> None:
         running = self.term.running
-        self.launch_btn.setEnabled(not running)
         shell_open = running and self._ch1_shell
         self.shell_btn.setText("✕ CLOSE SHELL" if shell_open else "$ SHELL")
         self.shell_btn.setEnabled(not running or shell_open)
@@ -779,6 +761,7 @@ class MainWindow(QMainWindow):
             return
         if self.commands.handle(text):
             return
+        journal.keep_out(text)  # your words: never in a bug report, even repeated back
         if getattr(self, "_comparing", False):
             self._note("A /compare is running; Ctrl+C stops it.", theme.AMBER)
             return
@@ -798,7 +781,8 @@ class MainWindow(QMainWindow):
         if self._server_model is None:
             prof = self.engine.profile
             if prof is None or prof.source == "builtin":
-                self._note("Strata is offline. Press LAUNCH STRATA first.", theme.AMBER)
+                self._note("Strata isn't running. Press MODEL and pick Strata to start it.",
+                           theme.AMBER)
             else:
                 self._note(f"{prof.name} is not answering at {prof.url}. Press MODEL and pick it "
                            "again to start it.", theme.AMBER)
@@ -939,8 +923,9 @@ class MainWindow(QMainWindow):
 
     def unload_model(self, then=None, reason: str = "") -> bool:
         """Free the model's memory and remember it for RELOAD. Phosphor's own engine:
-        llama-server stops. LM Studio: its models are unloaded. Strata and other servers
-        hold their own memory, so this says how to free it there. `then(name or None)`
+        llama-server stops. LM Studio: its models are unloaded. Strata: its stop command
+        runs. Other servers hold their own memory, so this says how to free it there.
+        `then(name or None)`
         runs on the GUI thread when it is done. Returns whether anything is unloading."""
         prof = self.engine.profile
         if self._load_cancel is not None:  # loading: stop that instead
@@ -956,13 +941,21 @@ class MainWindow(QMainWindow):
                 then(None)
             return False
         why = ""
-        if prof is None or prof.source == "builtin" or prof.kind == "strata":
-            why = ("Strata holds its own model: STOP STRATA frees its memory."
-                   if self.stop_btn.isVisible() else "No model is loaded.")
+        if prof is None and not self.no_model:
+            prof = models.builtin_profile(self.cfg)  # no profile picked yet means Strata
+        is_strata = prof is not None and (prof.source == "builtin" or prof.kind == "strata")
+        stop_cmd = self.cfg["strata"].get("stop_command")
+        if prof is None:
+            why = "No model is loaded."
+        elif is_strata and self._server_model is None:
+            why = "Strata isn't running, so nothing is loaded."
+        elif is_strata and not stop_cmd:
+            why = ("Phosphor has no command to stop Strata ([strata] stop_command in "
+                   "config.toml is empty): stop it where you started it.")
         elif prof.kind == "link":
             why = (f"{prof.name} runs on the other computer, so nothing is loaded here. "
                    "Its own UNLOAD frees it there.")
-        elif not (prof.is_folder or prof.is_lmstudio):
+        elif not (prof.is_folder or prof.is_lmstudio or is_strata):
             why = (f"{prof.name} runs in another program ({prof.url}): unload it there. "
                    "Phosphor only talks to it.")
         elif prof.is_folder and (llamacpp.current is None or not llamacpp.current.running):
@@ -980,6 +973,13 @@ class MainWindow(QMainWindow):
         def work():
             if prof.is_folder:
                 llamacpp.stop_current()
+            elif is_strata:
+                done_ = subprocess.run(["bash", "-lc", stop_cmd], capture_output=True,
+                                       timeout=60, stdin=subprocess.DEVNULL, text=True)
+                if done_.returncode != 0:
+                    raise RuntimeError((done_.stderr or done_.stdout or "").strip()[-200:]
+                                       or f"the stop command ended with {done_.returncode}")
+                self.bridge.strata_stopped.emit()
             else:
                 models.unload_all(lm["url"], say, prof.api_key or lm.get("api_key", ""))
             return prof.name
@@ -989,6 +989,8 @@ class MainWindow(QMainWindow):
             self._poll_server()
             self._refresh_pages()
             if isinstance(result, Exception):
+                self._unloaded = None
+                self._show_unload()
                 self._note(f"Unloading {prof.name} failed: {result}", theme.AMBER)
             else:
                 self._note(f"Unloaded {prof.name}" + (f" {reason}" if reason else "")
@@ -1033,9 +1035,10 @@ class MainWindow(QMainWindow):
                     if free_memory and models.server_ids(lm["url"]) is not None:
                         models.unload_all(lm["url"], say, lm.get("api_key", ""))
                     ids = models.server_ids(profile.url)
-                    model_id = models.resolve_model_id(profile, ids) if ids else profile.model
                     if ids is None:
-                        say("Strata isn't running yet: press LAUNCH STRATA.")
+                        ids = self._start_strata_and_wait(profile, say, cancel)
+                    model_id = (models.resolve_model_id(profile, ids) if ids
+                                else profile.model if ids is not None else None)
                 else:
                     cmd = strata.get("stop_command")
                     if (free_memory and cmd and profile.kind != "link"
@@ -1058,6 +1061,39 @@ class MainWindow(QMainWindow):
                 model_id = None
             self.bridge.model_ready.emit(profile, model_id)
         threading.Thread(target=run, daemon=True).start()
+
+    def _start_strata_and_wait(self, profile, say, cancel) -> list | None:
+        """(worker thread) Start Strata on CH1 and wait until it answers. Returns its
+        model ids, or None when it didn't start (the reason is said)."""
+        asked, answer = threading.Event(), {}
+
+        def start():
+            answer["why"] = self._start_strata_monitor()
+            asked.set()
+        self.bridge.call.emit(start)
+        if not asked.wait(15):
+            say("Strata could not be started: Phosphor's window didn't answer.")
+            return None
+        if answer["why"]:
+            say(answer["why"])
+            return None
+        say("Starting Strata (CH1 shows it). The first start loads its model, which can "
+            "take a minute or two...")
+        limit = float(self.cfg["strata"].get("start_timeout", 600))
+        began = time.monotonic()
+        while time.monotonic() - began < limit:
+            if cancel.is_set():
+                return None
+            ids = models.server_ids(profile.url)
+            if ids is not None:
+                return ids
+            if time.monotonic() - began > 3 and not self.term.running:
+                say("Strata stopped before it was ready: CH1 shows what it said. Is Strata "
+                    "installed?")
+                return None
+            time.sleep(0.5)
+        say(f"Strata didn't answer at {profile.url} within {limit:.0f} s.")
+        return None
 
     def _on_model_ready(self, profile, model_id) -> None:
         try:
@@ -1562,13 +1598,35 @@ class MainWindow(QMainWindow):
         self.log.setTextCursor(cur)
         self.log.ensureCursorVisible()
 
+    def watch_for_stalls(self) -> None:
+        """Record every time this window stops responding for a second or more, with the
+        line of code it was stuck on (journal.StallWatch). /bug puts them in its report.
+        Started by phosphor's main(); the window's own thread beats four times a second."""
+        if getattr(self, "stall_watch", None) is not None:
+            return
+        told = {"at": 0.0}
+
+        def stalled(rec):  # on the watching thread: say it once the window is back
+            if rec["seconds"] < 2 or time.monotonic() - told["at"] < 60:
+                return
+            told["at"] = time.monotonic()
+            self.bridge.call.emit(lambda: self._note(
+                f"Phosphor stopped responding for {rec['seconds']:.0f} s just now. ⚑ BUG "
+                "REPORT (or /bug) saves what it was doing, so it can be fixed.", theme.AMBER))
+        self.stall_watch = journal.StallWatch(on_stall=stalled).start()
+        self._beat_timer = QTimer(self)
+        self._beat_timer.timeout.connect(self.stall_watch.beat)
+        self._beat_timer.start(250)
+
     def _note(self, msg: str, color: str) -> None:
+        journal.add("error" if color == theme.RED else "note", msg)
         self._append(("\n" if self.log.document().characterCount() > 1 else "") + f"// {msg}\n",
                      color, italic=True)
         self._section = None
         self.term.chat_event("note", msg, color == theme.RED)
 
     def _on_user_text(self, text: str) -> None:
+        journal.keep_out(text)  # spoken words too
         self._turn_chars = {"thought": 0, "answer": 0}
         self._stats["questions"] += 1
         self.session.append(("user", text))
