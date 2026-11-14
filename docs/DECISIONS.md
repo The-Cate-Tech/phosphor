@@ -602,7 +602,8 @@ people with a decent processor, and a task manager for graphics memory.
   so the report can strike it out wherever it reappears.
 - **Scrub more than `/copy` does.** A report goes to someone else, so besides the home
   folder, user name and computer name it removes other computers' addresses (a tailnet
-  address identifies you), and anything key-shaped. Model file names are long and
+  address identifies you), another account's folder name (a shared models folder would
+  name a family member), and anything key-shaped. Model file names are long and
   mixed-case too, so "key-shaped" means it keeps switching between capitals, small
   letters and digits, which a name doesn't.
 - **Record freezes from outside the frozen thread.** A frozen window can't report on
