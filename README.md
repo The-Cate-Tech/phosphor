@@ -193,7 +193,7 @@ Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), an
 
 What is in it: Phosphor's version and how it was installed, your hardware, the engine and model, your settings, every time the window stopped responding for a second or more (with the exact line of code it was stuck on), errors nothing caught, Phosphor's own messages and command names, and the last lines of the engine's log.
 
-What is never in it: your conversation. No question, no answer, nothing you dictated. Where one of Phosphor's own messages repeats words you typed (a personality's name, a picture's description), they are struck out as `[your words]`. Your home folder, user name, computer name, the addresses of other computers and anything shaped like a key are removed too. Read it before you share it all the same.
+What is never in it: your conversation. No question, no answer, nothing you dictated. Where one of Phosphor's own messages repeats words you typed (a personality's name, a picture's description), they are struck out as `[your words]`. Your home folder, user name, computer name, other accounts' folder names, the addresses of other computers and anything shaped like a key are removed too. Read it before you share it all the same.
 
 Freezes and crashes are written to `stalls.log` and `crashes.log` in `~/.local/share/phosphor` the moment they happen, so a freeze you had to end by force is still there for the next `/bug`.
 

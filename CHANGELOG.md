@@ -26,8 +26,8 @@ Nothing yet. The plan for a picture channel (CH6) is in
   copies it: Phosphor's version, your hardware, the engine and model, settings, freezes,
   errors, Phosphor's own messages and the engine's log. Phosphor sends it nowhere; you
   pass it on. It holds no conversation, words you typed are struck out where a message
-  repeats them, and your home folder, user name, computer name, other computers'
-  addresses and keys are removed. `/bug what happened` puts your description at the top.
+  repeats them, and your home folder, user name, computer name, other accounts' folder
+  names, other computers' addresses and keys are removed. `/bug what happened` puts your description at the top.
 - **Freezes are recorded.** Whenever the window stops responding for a second or more,
   Phosphor writes down the exact line of code it was stuck on (`stalls.log`), at once,
   so even a freeze that never ends is on disk afterwards. Errors nothing caught go to

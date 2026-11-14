@@ -5,8 +5,8 @@
 The report is for you to pass on yourself (paste it, attach it). Phosphor sends it
 nowhere. It carries no conversation: only Phosphor's own messages, the names of commands,
 errors, freezes and the engine's log. Before it is saved it is scrubbed: no home folder,
-user name or computer name (phosphor.privacy), no address of another computer, and no
-long token or key.
+user name or computer name (phosphor.privacy), no other account's folder name, no address
+of another computer, and no long token or key.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ _IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.
 _IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\w:])")
 _TOKEN = re.compile(r"(?<![\w/.-])[A-Za-z0-9_\-]{40,}(?![\w/.-])")
 _LOCAL = ("127.", "0.0.0.0", "localhost")
+_OTHER_HOME = re.compile(r"/(home|Users)/(?!\[someone\])[^/\s\"':]+")
 
 
 def folder() -> Path:
@@ -34,6 +35,9 @@ def folder() -> Path:
 def scrub(text: str) -> str:
     """privacy.scrub, and then: other computers' addresses and anything key-shaped."""
     text = privacy.scrub(text)
+    # your own home is ~ by now; another account's folder (a shared models folder, say)
+    # would name that person
+    text = _OTHER_HOME.sub(lambda m: f"/{m.group(1)}/[someone]", text)
 
     def host(m):
         h = m.group(2)

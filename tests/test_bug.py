@@ -102,8 +102,12 @@ def test_the_report_is_scrubbed():
            f"server http://192.168.1.44:8080/v1 and http://nas.lan:1234 and "
            f"http://127.0.0.1:8080/v1 and http://localhost:1234\n"
            f"peer 100.101.102.103 fe80:0:0:0:1c2d:3e4f:5a6b:7c8d version 0.12.3\n"
-           f"Authorization: Bearer {key}\n")
+           f"Authorization: Bearer {key}\n"
+           "also /home/otheruser/models/Shared-Q4_K_M.gguf and /home/otheruser\n")
     out = bugreport.scrub(raw)
+    # another account's folder would name that person
+    assert "otheruser" not in out and "/home/[someone]/models/Shared-Q4_K_M.gguf" in out
+    assert bugreport.scrub(out) == out  # scrubbing twice changes nothing
     assert home not in out and "~/Phosphor/models/" in out
     assert "DeepSeek-R1-Distill-Qwen-32B-abliterated-Q4_K_M.gguf" in out  # a name stays
     assert "192.168.1.44" not in out and "nas.lan" not in out and "100.101.102.103" not in out
