@@ -7,7 +7,7 @@ import pytest
 from phosphor import config, tools
 from phosphor.engine import IDLE, Callbacks, VoiceEngine
 from phosphor.llm import StrataClient
-from phosphor.textproc import TagSplitter
+from phosphor.textproc import TOOL_SEP, TagSplitter
 
 import mock_strata
 import mock_web
@@ -68,7 +68,7 @@ def test_tag_splitter_routes_tool_calls():
     joined = {}
     for kind, t in out:
         joined[kind] = joined.get(kind, "") + t
-    assert joined == {"answer": "Let me check.Done.", "tool": '{"name": "x"}'}
+    assert joined == {"answer": "Let me check.Done.", "tool": '{"name": "x"}' + TOOL_SEP}
 
 
 # ------------------------------------------------------------------ safety
@@ -103,7 +103,7 @@ def test_web_search(web):
 
 
 def test_web_search_reports_block(web):
-    with pytest.raises(tools.ToolError, match="unavailable"):
+    with pytest.raises(tools.ToolError, match="being refused"):
         tools.ddg_search("blocked query")
 
 

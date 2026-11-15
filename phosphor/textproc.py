@@ -12,12 +12,17 @@ _SENTENCE_END = re.compile(r"([.!?;:])(\s+)|(\n\s*\n)")
 THINK_TAGS = {"<think>": "</think>", "<thinking>": "</thinking>",
               "<reasoning>": "</reasoning>", "[THINK]": "[/THINK]", "\u25c1think\u25b7": "\u25c1/think\u25b7"}
 THINK_CLOSERS = tuple(THINK_TAGS.values())
+# a tool call written out as text: the usual tags, and LFM2's
+TOOL_TAGS = {"<tool_call>": "</tool_call>", "<|tool_call_start|>": "<|tool_call_end|>"}
+TOOL_SEP = "\x1e"  # between one written-out tool call and the next
 
 
 class TagSplitter:
     """Separates tagged regions in a token stream: thinking (<think>, <thinking>,
-    <reasoning>, [THINK] ...) becomes 'thought', <tool_call>...</tool_call> becomes
-    'tool', everything else 'answer'.
+    <reasoning>, [THINK] ...) becomes 'thought', <tool_call>...</tool_call> and
+    <|tool_call_start|>...<|tool_call_end|> (LFM2) become 'tool', everything else
+    'answer'. Each tool region is followed by ('tool', TOOL_SEP), so two calls in a row
+    can be told apart.
 
     Tags can arrive split across chunks ("<thi" + "nk>"), so a short tail is held
     back until it can be classified.
@@ -33,7 +38,7 @@ class TagSplitter:
 
     def __init__(self, implicit: bool = False) -> None:
         self.TAGS = {**{k: (v, "thought") for k, v in THINK_TAGS.items()},
-                     "<tool_call>": ("</tool_call>", "tool")}
+                     **{k: (v, "tool") for k, v in TOOL_TAGS.items()}}
         self._close: str | None = None  # closing tag we are inside of
         self._kind = "answer"
         self._buf = ""
@@ -87,6 +92,8 @@ class TagSplitter:
                 idx = self._buf.find(self._close)
                 if idx >= 0:
                     self._emit(out, self._buf[:idx])
+                    if self._kind == "tool":
+                        out.append(("tool", TOOL_SEP))
                     self._buf = self._buf[idx + len(self._close):]
                     self._strip_lead = self._kind == "thought"
                     self._close, self._kind = None, "answer"

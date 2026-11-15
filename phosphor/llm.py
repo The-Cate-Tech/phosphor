@@ -9,6 +9,7 @@ model's raw text through instead, <think> and <tool_call> tags are handled too.
 
 from __future__ import annotations
 
+import ast
 import http.client
 import json
 import socket
@@ -18,7 +19,10 @@ import urllib.error
 import urllib.request
 from typing import Iterator
 
-from .textproc import TagSplitter
+from .textproc import TOOL_SEP, TagSplitter
+
+
+POSITIONAL = "__positional__"  # arguments a written-out tool call gave without names
 
 
 class ToolsUnsupported(Exception):
@@ -112,7 +116,7 @@ class StrataClient:
         as it arrived (for /raw and /copy raw).
 
         A tool call is {'id', 'name', 'arguments'} with arguments as a JSON string
-        (native tool calls) or a dict (parsed from <tool_call> text). Closing the
+        (native tool calls) or a dict (parsed from a tool call written out as text). Closing the
         generator early closes the connection, which tells the server to stop.
         """
         model = self.model or self.ping() or "local"
@@ -190,9 +194,8 @@ class StrataClient:
                 yield ("tool_call", {"id": call["id"] or f"call_{n}", "name": call["name"],
                                      "arguments": call["arguments"]})
         if st["tool_text"] and not st["stopped"]:
-            for blob in "".join(st["tool_text"]).split("</tool_call>"):
-                parsed = _parse_tool_text(blob)
-                if parsed:
+            for blob in "".join(st["tool_text"]).split(TOOL_SEP):
+                for parsed in parse_tool_text(blob):
                     n += 1
                     yield ("tool_call", {"id": f"call_{n}", **parsed})
 
@@ -322,8 +325,14 @@ def _iter_lines(resp, cancel):
         raise
 
 
-def _parse_tool_text(blob: str) -> dict | None:
-    """Parse a raw <tool_call> body: {"name": ..., "arguments": {...}}."""
+def parse_tool_text(blob: str) -> list[dict]:
+    """The tool calls in one written-out region: JSON ({"name": ..., "arguments": {...}})
+    or the Python-like list LFM2 writes ([read_page(url='https://...')])."""
+    one = _parse_tool_json(blob)
+    return [one] if one else _parse_tool_calls(blob)
+
+
+def _parse_tool_json(blob: str) -> dict | None:
     blob = blob.strip()
     if not blob:
         return None
@@ -334,7 +343,48 @@ def _parse_tool_text(blob: str) -> dict | None:
         obj = json.loads(blob[start:end + 1])
     except ValueError:
         return None
+    if not isinstance(obj, dict):
+        return None
     name = obj.get("name")
     if not name:
         return None
     return {"name": name, "arguments": obj.get("arguments") or obj.get("parameters") or {}}
+
+
+_WORDS = {"true": True, "false": False, "null": None, "none": None}
+
+
+def _value(node):
+    """A literal from a written-out call. Never runs anything: names other than
+    true/false/null are kept as their text."""
+    if isinstance(node, ast.Name):
+        return _WORDS.get(node.id.lower(), node.id)
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, SyntaxError, TypeError):
+        return ast.unparse(node)
+
+
+def _parse_tool_calls(blob: str) -> list[dict]:
+    """[name(arg='x', n=2), other(...)] -> calls. Arguments given without a name are
+    kept in order under POSITIONAL; Toolbox.call fits them to the tool's parameters."""
+    blob = blob.strip()
+    if not blob or "(" not in blob:
+        return []
+    try:
+        tree = ast.parse(blob, mode="eval").body
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return []
+    nodes = tree.elts if isinstance(tree, (ast.List, ast.Tuple)) else [tree]
+    out = []
+    for node in nodes:
+        if not isinstance(node, ast.Call):
+            continue
+        if not isinstance(node.func, ast.Name):  # a plain tool name, nothing dotted
+            continue
+        name = node.func.id
+        args = {kw.arg: _value(kw.value) for kw in node.keywords if kw.arg}
+        if node.args:
+            args[POSITIONAL] = [_value(a) for a in node.args]
+        out.append({"name": name, "arguments": args})
+    return out
