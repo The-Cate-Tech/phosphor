@@ -27,6 +27,21 @@ say so in the `/testlog` note.
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
 
+## New in 0.12.4
+
+1. **Lookups end in an answer.** With web search on and an LFM2 model, ask three things
+   that need a search (yesterday's news, a wiki fact, a list). Each must end in an
+   answer. If the model uses all its lookups you see "Lookup limit reached; answering
+   from what it found." You must never see `<|tool_call_start|>` on screen.
+2. **Search refusals.** Ask several search questions quickly. Searches are two seconds
+   apart now. If "web search is being refused" still appears, note how many searches
+   came before it: that is the number DuckDuckGo tolerates from your address.
+3. **The mic trace.** Hold F9 and talk: the green trace (top left) must move, also with
+   the input level turned low in Settings > Sound. Mute the input: after three seconds
+   Phosphor says the mic is delivering pure silence.
+4. **A mic that stops.** With VOICE on, run `pkill pw-cat` in a terminal: Phosphor says
+   the recorder stopped, VOICE switches off, and pressing VOICE starts it again.
+
 ## New in 0.12.3
 
 - [ ] ENGINE window (`/llama settings`) with the archive on a drive that is asleep (or

@@ -60,6 +60,7 @@ class Bridge(QObject):
     doc_ready = Signal(object, str)  # a file read for /read, or the error
     bench_done = Signal(object)
     strata_stopped = Signal()
+    mic_stopped = Signal()
     engine_line = Signal(str)  # a line of llama-server's log, for CH1
     picture = Signal(object)  # images.Picture from the image tool or /image
     call = Signal(object)  # run this callable on the GUI thread
@@ -213,6 +214,7 @@ class MainWindow(QMainWindow):
             turn_done=b.turn_done.emit, error=b.error.emit, info=b.info.emit,
             tool_call=b.tool_call.emit, tool_result=b.tool_result.emit,
             speech_frame=b.speech_frame.emit, bench_done=b.bench_done.emit,
+            mic_stopped=b.mic_stopped.emit,
         )
         self.client = StrataClient(cfg["strata"]["url"], cfg["strata"].get("model", ""))
         self.engine = VoiceEngine(cfg, registry, cb, client=self.client)
@@ -258,6 +260,7 @@ class MainWindow(QMainWindow):
         b.state.connect(self._on_state)
         b.level.connect(self.scope.set_level)
         b.frame.connect(self.scope.push)
+        b.mic_stopped.connect(self._mic_stopped)
         b.user_text.connect(self._on_user_text)
         b.thought.connect(lambda t: self._write("thought", t))
         b.answer.connect(lambda t: self._write("answer", t))
@@ -742,6 +745,12 @@ class MainWindow(QMainWindow):
             self.voice_btn.blockSignals(True)
             self.voice_btn.setChecked(False)
             self.voice_btn.blockSignals(False)
+
+    def _mic_stopped(self) -> None:
+        """The recorder ended by itself: VOICE shows off, as it now is."""
+        self.voice_btn.blockSignals(True)
+        self.voice_btn.setChecked(False)
+        self.voice_btn.blockSignals(False)
 
     def _toggle_speak(self, on: bool) -> None:
         self.engine.speak_replies = on

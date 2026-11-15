@@ -56,6 +56,27 @@ def _tool_chunks(style: str, req: dict):
             yield {"content": text[i:i + 7]}
 
 
+LFM2_CALL = "<|tool_call_start|>[read_page(url='https://example.org/next')]<|tool_call_end|>"
+
+
+def _lfm2_chunks(style: str, req: dict):
+    """What LFM2 did on Dennis's workstation (0.12.3): offered tools, it always asks
+    for another lookup; no longer offered them, it writes the call out as text. It
+    answers only when the last message tells it the lookups are used up ("lfm2"), or
+    never ("lfm2stubborn")."""
+    last = req["messages"][-1]
+    if req.get("tools"):
+        yield {"tool_calls": [{"index": 0, "id": f"call_{len(req['messages'])}",
+                               "type": "function", "function": {
+                                   "name": "web_search",
+                                   "arguments": json.dumps({"query": "elements of harmony"})}}]}
+        return
+    told = last.get("role") == "user" and "lookup" in (last.get("content") or "")
+    text = TOOL_ANSWER if told and style == "lfm2" else LFM2_CALL
+    for i in range(0, len(text), 6):
+        yield {"content": text[i:i + 6]}
+
+
 OVERTHINK_ANSWER = "Here is the short answer you asked for."
 
 
@@ -134,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
                 source = _overthink_chunks(req)
             elif self.style in ("tool", "tooltext"):
                 source = _tool_chunks(self.style, req)
+            elif self.style in ("lfm2", "lfm2stubborn"):
+                source = _lfm2_chunks(self.style, req)
             elif self.style in ("fabricate", "orphan"):
                 text = FABRICATED if self.style == "fabricate" else ORPHAN
                 source = ({"content": text[i:i + 5]} for i in range(0, len(text), 5))

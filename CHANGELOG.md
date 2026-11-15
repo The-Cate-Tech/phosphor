@@ -20,6 +20,49 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 Nothing yet. The plan for a picture channel (CH6) is in
 [docs/CH6-DESIGN.md](docs/CH6-DESIGN.md): written first, built after it is agreed.
 
+## 0.12.4 (2026-11-14): lookups always end in an answer; the mic says when it stops
+
+Found by Dennis on his workstation with an LFM2 model and web search on: four questions
+in a row ended on the raw text `<|tool_call_start|>[read_page(...)]<|tool_call_end|>`
+and no answer.
+
+- **A question with lookups always ends in an answer.** A question may use three rounds
+  of lookups (`[tools] max_rounds`). After the third, Phosphor used to stop offering the
+  tools and ask once more. Some models (LFM2 here) then write their next tool call out
+  as text, and that text was shown as the reply. Now, when the lookups are used up, the
+  model is told so in plain words and told to answer from what it has, and a line says
+  "Lookup limit reached; answering from what it found." If it asks for a lookup anyway,
+  that lookup isn't run and it is told once more; if it still won't answer, Phosphor
+  says so ("kept asking for more lookups instead of answering") rather than showing
+  nothing or raw text.
+- **Tool calls written out as text are understood, never shown.** LFM2's
+  `<|tool_call_start|>[name(arg='...')]<|tool_call_end|>` is read the same as the
+  `<tool_call>{...}</tool_call>` shape was. The text is parsed, never run as code.
+- **A lookup that fails doesn't use up the limit.** A refused search or a page that
+  answers 403 used to count as one of the three. Rounds in which every lookup failed
+  are now free, up to as many again (six rounds at most with the default).
+- **Web search is spaced out.** DuckDuckGo answers a burst of searches with HTTP 202 and
+  no results, and a model at 180 tokens a second can ask for several in a few seconds.
+  Searches now go one at a time, two seconds apart; a refused one is tried once more
+  after four seconds; the same search within ten minutes is answered from memory. When
+  it is still refused, the model is told not to search again and what to do instead.
+- **Pages that turn programs away** (HTTP 403, 406, 429: Fandom wikis, Wikiwand) are
+  tried once more the way a browser asks. If that fails too, the model is told to read
+  a different link.
+- **The microphone trace fits a quiet microphone.** With a low input level the green
+  trace was a flat line although Phosphor heard you fine: it was drawn at a fixed
+  magnification. It now fits what the mic delivers (up to 200 times); the LED meter
+  beside it still shows the true level, and hiss stays flat.
+- **The microphone says so when it stops.** If the recording program ended by itself
+  (the input device went away, the sound server restarted), the mic went dead without a
+  word. Now Phosphor says why, VOICE switches off, and VOICE or F9 starts it again. A
+  mic that delivers pure silence for three seconds (muted, or the wrong input device)
+  is pointed out once. Both are in `/bug`.
+
+Not tested against the real DuckDuckGo, Fandom, or a real quiet microphone: the sandbox
+this was built in has neither a network route to them nor a microphone. The lookup fix
+was tested against a stand-in server that behaves the way the transcript shows.
+
 ## 0.12.3 (2026-11-14): bug reports, and Strata under MODEL
 
 - **⚑ BUG REPORT and `/bug`.** One press saves a report to `~/Phosphor/bug-reports` and

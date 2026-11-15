@@ -126,3 +126,14 @@ def _private_voices(monkeypatch, tmp_path_factory):
     home = tmp_path_factory.mktemp("voices")
     monkeypatch.setattr(voices, "VOICES_DIR", home)
     monkeypatch.setattr(voices, "_choice_path", lambda: home / "voice.json")
+
+
+@pytest.fixture(autouse=True)
+def _quick_searches(monkeypatch):
+    """No waiting between web searches in tests, and nothing remembered from one test
+    to the next."""
+    from phosphor import tools
+    monkeypatch.setattr(tools, "SEARCH_GAP", 0.0)
+    monkeypatch.setattr(tools, "SEARCH_RETRY", 0.0)
+    monkeypatch.setattr(tools, "_search_last", 0.0)
+    tools._search_seen.clear()

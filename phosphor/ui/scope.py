@@ -26,6 +26,8 @@ class Oscilloscope(QWidget):
         self._samples = np.zeros(480, dtype=np.float32)
         self._level = 0.0
         self._threshold = 0.0
+        self._peak = 0.0
+        self._gain = self.GAIN
         self._trail: QImage | None = None
         self._last_push = 0.0
         # animates only while the mic is delivering audio, then fades out and rests
@@ -34,6 +36,15 @@ class Oscilloscope(QWidget):
     def push(self, frame: np.ndarray) -> None:
         self._samples = frame.astype(np.float32) / 32768.0
         self._last_push = time.monotonic()
+        # A quiet microphone (a low input level, a far-away mic) used to draw a flat
+        # line even though it was heard fine. The trace is magnified to fit what the
+        # mic delivers; the LED meter beside it stays the true level.
+        peak = float(np.max(np.abs(self._samples))) if self._samples.size else 0.0
+        self._peak = max(peak, self._peak * 0.97)
+        want = self.GAIN
+        if self._peak > self.FLOOR:
+            want = min(self.GAIN_MAX, max(self.GAIN, 0.7 / self._peak))
+        self._gain += (want - self._gain) * 0.25
         if not self._timer.isActive():
             self._timer.start()
 
@@ -51,14 +62,16 @@ class Oscilloscope(QWidget):
         self._threshold = threshold
 
     POINTS = 120  # trace resolution; antialiased strokes cost per segment
-    GAIN = 3.0
+    GAIN = 3.0       # for a normal microphone level
+    GAIN_MAX = 200.0 # the most a quiet one is magnified
+    FLOOR = 0.003    # below this it is silence (or hiss), which is left flat
     METER_W = 26
 
     def _trace(self, tw: float, th: float) -> QPolygonF:
         n = len(self._samples)
         idx = np.linspace(0, max(0, n - 1), self.POINTS).astype(int)
         xs = 4 + (tw - 8) * np.arange(self.POINTS) / (self.POINTS - 1)
-        ys = th / 2 - np.clip(self._samples[idx] * self.GAIN, -1.0, 1.0) * (th / 2 - 4)
+        ys = th / 2 - np.clip(self._samples[idx] * self._gain, -1.0, 1.0) * (th / 2 - 4)
         return QPolygonF(list(map(QPointF, xs.tolist(), ys.tolist())))
 
     def _grid_pixmap(self, sw: int, h: int) -> QPixmap:
@@ -123,7 +136,7 @@ class Oscilloscope(QWidget):
         p.drawPixmap(0, 0, self._grid)
         mid = h / 2
         if self._threshold:
-            ty = self._threshold * self.GAIN * (h / 2 - 8)
+            ty = min(1.0, self._threshold * self._gain) * (h / 2 - 8)
             p.setPen(QPen(theme.color(theme.AMBER, 110), 1, Qt.DashLine))
             p.drawLine(QPointF(0, mid - ty), QPointF(sw, mid - ty))
             p.drawLine(QPointF(0, mid + ty), QPointF(sw, mid + ty))

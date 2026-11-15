@@ -25,6 +25,7 @@ from typing import Callable
 import numpy as np
 
 from . import bench as benchmark
+from . import journal
 from .audio import Player, Recorder
 from .llm import StopUnsupported, StrataClient, ToolsUnsupported
 from .models import persona_prompt
@@ -67,6 +68,13 @@ def tool_prompt(names) -> str:
 
 TOOL_PROMPT = tool_prompt(LOOKUPS)  # the lookups, as older code and tests know them
 # extra room for reasoning on top of the answer budget (strata.max_tokens)
+# Sent (and not kept in the conversation) when the lookups for a question are used up.
+ANSWER_NOW = ("That was the last lookup allowed for this question. Do not call any more "
+              "tools. Answer my question now, in plain words, from the results above. If "
+              "they don't settle it, say what you found and what is still unknown.")
+ANSWER_NOW_AGAIN = ("No more lookups are possible, and a tool call will not be run. Write "
+                    "your answer to my question now as ordinary text, using the results "
+                    "you already have.")
 THINK_BUDGET = {"none": 0, "low": 1500, "medium": 3000, "high": 4500}
 
 
@@ -103,6 +111,7 @@ class Callbacks:
     error: Callable[[str], None] = lambda msg: None
     info: Callable[[str], None] = lambda msg: None
     tool_call: Callable[[str, dict], None] = lambda name, args: None
+    mic_stopped: Callable[[], None] = lambda: None  # the recorder ended by itself
     tool_result: Callable[[str, str], None] = lambda name, result: None
     speech_frame: Callable[[np.ndarray], None] = lambda f: None
     bench_done: Callable[[dict], None] = lambda result: None
@@ -169,6 +178,7 @@ class VoiceEngine:
 
         self._recorder_factory = recorder_factory
         self._recorder = None
+        self._silent_frames = 0
         self.player = player or Player(v["playback_cmd"],
                                        on_frame=lambda f: self.cb.speech_frame(f))
         self._jobs: queue.Queue = queue.Queue()
@@ -272,11 +282,30 @@ class VoiceEngine:
         if self._recorder is not None:
             return True
         rec = self._recorder_factory(self._on_frame, self.cfg["voice"]["record_cmd"])
+        rec.on_stop = lambda why, rec=rec: self._mic_stopped(rec, why)
         if not rec.start():
             self.cb.error(rec.error or "Microphone failed to start.")
+            journal.add("error", "mic: " + (rec.error or "failed to start"))
             return False
         self._recorder = rec
+        self._silent_frames = 0
+        journal.add("note", "mic: started " + " ".join(getattr(rec, "command", [])[:1]))
         return True
+
+    def _mic_stopped(self, rec, why: str) -> None:
+        """The recording program ended by itself. Say so (it used to go dead silently),
+        and forget it, so VOICE or F9 starts a new one."""
+        if self._recorder is not rec:
+            return
+        self._recorder = None
+        self._ptt_frames = None
+        was_listening, self.listening = self.listening, False
+        journal.add("error", "mic: " + why)
+        self.cb.error(why + " Press VOICE or hold F9 to start it again; /bug has the detail.")
+        self.cb.mic_stopped()
+        if was_listening or self._state in (LISTENING, HEARING):
+            self.endpointer.reset()
+            self._set_state(IDLE)
 
     def ptt_press(self) -> None:
         if not self._ensure_mic():
@@ -297,9 +326,22 @@ class VoiceEngine:
                 return
         self._set_state(self._rest_state())
 
+    SILENT_FRAMES = 100  # 3 seconds of nothing but zeros
+
     def _on_frame(self, frame: np.ndarray) -> None:
         self.cb.frame(frame)
         self.cb.level(frame_rms(frame), self.endpointer.threshold)
+        if frame.any():
+            self._silent_frames = 0
+        elif self._silent_frames >= 0:
+            self._silent_frames += 1
+            if self._silent_frames >= self.SILENT_FRAMES:
+                self._silent_frames = -1  # said once per start of the mic
+                msg = ("The microphone is delivering pure silence: it is muted, or the "
+                       "system's input device isn't the one you are speaking into "
+                       "(Settings > Sound > Input).")
+                journal.add("note", "mic: " + msg)
+                self.cb.info(msg)
         if self._ptt_frames is not None:
             self._ptt_frames.append(frame)
             return
@@ -553,9 +595,21 @@ class VoiceEngine:
                 for sentence in answer_chunker.feed(piece):
                     self._speech.put((turn, sentence, False))
 
-        round_no = 0
-        while round_no <= self.max_tool_rounds:
-            offer = use_tools and round_no < self.max_tool_rounds
+        # Lookups have a budget (max_rounds). A round in which every lookup failed (a
+        # site refused, a search was rate-limited) doesn't spend it, up to as many again.
+        # When it is spent the model is told so and must answer: a model that is simply
+        # no longer offered tools often writes its next tool call out as text instead.
+        round_no = spent = 0
+        pressed = 0  # times it was told to answer and asked for a lookup anyway
+        wanted_more = False
+        while True:
+            last = (spent >= self.max_tool_rounds
+                    or round_no >= 2 * self.max_tool_rounds)
+            offer = use_tools and not last
+            send = messages
+            if last and round_no:
+                send = messages + [{"role": "user", "content":
+                                    ANSWER_NOW_AGAIN if pressed else ANSWER_NOW}]
             round_text.clear()
             calls: list[dict] = []
             stats = {}
@@ -568,7 +622,7 @@ class VoiceEngine:
                 if not thinks and self.profile is not None and self.profile.thinks:
                     budget = THINK_BUDGET["medium"]  # it thinks and can't be told not to
                 stream = self.client.stream_chat(
-                    messages, cancel=cancel,
+                    send, cancel=cancel,
                     max_tokens=int(s["max_tokens"]) + budget,
                     temperature=float(s["temperature"]),
                     tools=self.toolbox.specs() if offer else None,
@@ -637,6 +691,19 @@ class VoiceEngine:
                         say_answer(rest)
             if not self._current(turn):
                 break
+            if last and calls:
+                # told to answer, it asked for another lookup: that one is not run
+                asked = ", ".join(c["name"] for c in calls)
+                note(f"The lookup limit was reached and the model asked for another "
+                     f"({asked}) instead of answering; it was not run.")
+                calls = []
+                if not "".join(round_text).strip():
+                    wanted_more = True
+                    if pressed < 1:
+                        pressed += 1
+                        self._set_state(THINKING)
+                        continue
+                    break
             if not calls and not "".join(round_text).strip():
                 # the reply ended with no answer: usually the thinking used up every token.
                 # Ask once more with thinking switched off so there is always an answer.
@@ -667,6 +734,7 @@ class VoiceEngine:
             }
             messages.append(call_msg)
             tool_msgs.append(call_msg)
+            results: list[str] = []
             for call in calls:
                 if not self._current(turn):
                     break
@@ -681,6 +749,7 @@ class VoiceEngine:
                     self._speech.put((turn, self.toolbox.cue(call["name"]), False))
                 self._set_state(SEARCHING)
                 result = self.toolbox.call(call["name"], args, cancel=cancel)
+                results.append(result)
                 self.cb.tool_result(call["name"], result)
                 tool_msg = {"role": "tool", "tool_call_id": call["id"],
                             "name": call["name"], "content": result}
@@ -688,6 +757,15 @@ class VoiceEngine:
                 tool_msgs.append(tool_msg)
             self._set_state(THINKING)
             round_no += 1
+            if not all(r.startswith("Error:") for r in results):
+                spent += 1
+            if (spent >= self.max_tool_rounds or round_no >= 2 * self.max_tool_rounds):
+                failed = round_no - spent
+                note(f"Lookup limit reached ({spent} round(s) that worked"
+                     + (f", {failed} that failed" if failed else "")
+                     + "); the model was told to answer from what it has.")
+                self.cb.info("Lookup limit reached; answering from what it found. "
+                             "([tools] max_rounds in the settings file changes the limit.)")
             if answer_parts and not "".join(answer_parts).endswith((" ", "\n")):
                 answer_parts.append(" ")
 
@@ -706,8 +784,13 @@ class VoiceEngine:
             if speak:
                 self._last_spoken = answer
         else:
-            self.cb.error("No answer came back from the model. Try asking again"
-                          + (", or set THINK to NONE." if thinks else "."))
+            if wanted_more:
+                self.cb.error("The model kept asking for more lookups instead of "
+                              "answering, so there is no answer. Ask again, or ask it to "
+                              "answer from what it already found.")
+            else:
+                self.cb.error("No answer came back from the model. Try asking again"
+                              + (", or set THINK to NONE." if thinks else "."))
             # no made-up reply in the history: models read it as something they said
             if self.history and self.history[-1]["role"] == "user":
                 self.history.pop()

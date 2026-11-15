@@ -20,6 +20,8 @@ import ipaddress
 import json
 import re
 import socket
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,6 +31,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
+from .llm import POSITIONAL
 
 # Plain on purpose: no links and no names, so a search doesn't say who is asking.
 USER_AGENT = f"Phosphor/{__version__} (local voice assistant)"
@@ -254,8 +257,16 @@ def parse_ddg(html: str) -> list[Result]:
     return p.results
 
 
-def ddg_search(query: str, n: int = 6, timeout: float = 12.0) -> list[Result]:
-    errors = []
+SEARCH_GAP = 2.0     # seconds between searches: a burst of them is what gets refused
+SEARCH_RETRY = 4.0   # wait this long once, then try again, when a search is refused
+SEARCH_KEEP = 600.0  # the same search within ten minutes is answered from memory
+_search_lock = threading.Lock()
+_search_last = 0.0
+_search_seen: dict[str, tuple[float, list]] = {}
+
+
+def _ddg_once(query: str, n: int, timeout: float) -> tuple[list[Result], list[str]]:
+    errors: list[str] = []
     for endpoint in (DDG_HTML, DDG_LITE):
         try:
             _, html = fetch(endpoint, data={"q": query, "kl": "us-en"}, timeout=timeout,
@@ -265,12 +276,41 @@ def ddg_search(query: str, n: int = 6, timeout: float = 12.0) -> list[Result]:
             continue
         results = parse_ddg(html)
         if results:
-            return results[:n]
+            return results[:n], []
         if "anomaly" in html.lower() or "captcha" in html.lower():
             errors.append("DuckDuckGo asked for a captcha")
-    if errors:
-        raise ToolError("web search unavailable right now: " + "; ".join(errors))
-    return []
+    return [], errors
+
+
+def ddg_search(query: str, n: int = 6, timeout: float = 12.0) -> list[Result]:
+    """Search, politely: one search at a time, SEARCH_GAP apart (a model can ask for
+    several a second, and DuckDuckGo answers a burst with HTTP 202 and no results);
+    one more try after a pause when refused; repeats answered from memory."""
+    global _search_last
+    key = " ".join(query.lower().split())
+    with _search_lock:
+        hit = _search_seen.get(key)
+        if hit and time.monotonic() - hit[0] < SEARCH_KEEP:
+            return hit[1][:n]
+        errors: list[str] = []
+        for attempt in (0, 1):
+            wait = (SEARCH_RETRY if attempt else SEARCH_GAP) - (time.monotonic() - _search_last)
+            if _search_last and wait > 0:
+                time.sleep(wait)
+            results, errors = _ddg_once(query, n, timeout)
+            _search_last = time.monotonic()
+            if results:
+                if len(_search_seen) >= 60:
+                    _search_seen.pop(next(iter(_search_seen)))
+                _search_seen[key] = (time.monotonic(), results)
+                return results
+            if not errors:
+                return []
+        raise ToolError(
+            "web search is being refused right now (" + "; ".join(dict.fromkeys(errors))
+            + "). DuckDuckGo limits how often one computer may search. Do not search "
+            "again for this question: use wikipedia, or read_page on a link you already "
+            "have, or answer from what you know and say that the search failed.")
 
 
 def _format_results(results: list[Result], limit: int) -> str:
@@ -336,7 +376,16 @@ def vatican_documents(query: str, limit: int = 2500, timeout: float = 12.0) -> s
 
 
 def read_page(url: str, focus: str = "", limit: int = 2500, timeout: float = 12.0) -> str:
-    final, html = fetch(url, timeout=timeout)
+    try:
+        final, html = fetch(url, timeout=timeout)
+    except ToolError as exc:
+        if not any(f"HTTP {code}" in str(exc) for code in (403, 406, 429)):
+            raise
+        try:  # some sites turn away anything that doesn't say it is a browser
+            final, html = fetch(url, timeout=timeout, browser=True)
+        except ToolError:
+            raise ToolError(f"{exc}: that site doesn't let programs read it. Don't try "
+                            "it again; read a different link from the results.") from exc
     title, text = html_to_text(html)
     body = best_passages(text, focus, limit=limit - 200) if focus else _clip(text, limit - 200)
     return f"{title or final}\n{final}\n\n{body}"
@@ -582,6 +631,12 @@ class Toolbox:
                 return f"Error: the arguments for {name} were not valid JSON."
         if not isinstance(arguments, dict):
             return f"Error: the arguments for {name} must be an object."
+        loose = arguments.get(POSITIONAL)
+        if isinstance(loose, list):  # read_page('https://...'): fit them in order
+            arguments = {k: v for k, v in arguments.items() if k != POSITIONAL}
+            names = list(tool.parameters.get("properties", {}))
+            for key, value in zip([k for k in names if k not in arguments], loose):
+                arguments[key] = value
         args = {k: str(v) for k, v in arguments.items()
                 if k in tool.parameters.get("properties", {})}
         missing = [k for k in tool.parameters.get("required", []) if not args.get(k)]

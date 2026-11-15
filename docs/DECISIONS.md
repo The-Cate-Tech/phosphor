@@ -624,3 +624,53 @@ people with a decent processor, and a task manager for graphics memory.
   command, UNLOAD says so instead of pretending.
 - **BUG REPORT took the freed place on the bottom row**, beside SHELL, the way UNLOAD
   sits beside MODEL. The panel stays at five rows.
+
+## 0.12.4: lookups always end in an answer; the mic says when it stops
+
+**What was reported.** Dennis, on his workstation (LFM2-based model, web search on): four
+questions in a row ended on the raw text
+`<|tool_call_start|>[read_page(...)]<|tool_call_end|>` and no answer; and the microphone
+wave didn't move.
+
+**The cause of the first, read from his transcript.** Every failed turn had exactly three
+lookups before the raw text. `max_rounds` is 3. In the round after the last lookup
+Phosphor sent the request without the tool list, expecting an answer. llama-server only
+turns LFM2's tool-call tokens into a tool call when tools are in the request; without
+them the same tokens arrive as ordinary text, and Phosphor showed that text as the
+reply. The model wasn't wrong to want another lookup: nothing had told it the lookups
+were over, and several of its three had been refused (HTTP 202 from DuckDuckGo, 403 from
+Fandom).
+
+**Decisions.**
+
+- *Tell the model, don't just take the tools away.* The last request carries one extra
+  user message (ANSWER_NOW). It is sent with that request only and never enters the
+  conversation, so it can't confuse a later turn. A user message, not a system message:
+  some chat templates refuse a system message after the first.
+- *A written-out call in the last round is not run.* Running it would make the limit
+  meaningless. The model is told once more; then Phosphor gives up with a message that
+  says what happened. One retry, because each costs a full generation.
+- *Failed lookups are free, within a bound.* A budget spent on refusals isn't the
+  model's fault or the user's. Bounded at twice the limit so a model can't loop on a
+  site that always refuses.
+- *The default limit stays 3.* The transcript shows the limit wasn't too low: with the
+  refusals not counted and an answer forced, three is enough for search, read, read.
+  Changing it would also have changed config.example.toml for a guess.
+- *Parse LFM2's shape with `ast`, never `eval`.* Only literal values and plain names
+  are accepted; anything dotted or computed is dropped.
+- *Space searches rather than add a second search engine.* A second engine is a new
+  place for your questions to go, which is a privacy decision for Dennis, not a bug
+  fix. Two seconds between searches is a guess at DuckDuckGo's tolerance; it isn't
+  documented.
+- *Ask as a browser only after being refused.* Phosphor's plain User-Agent stays the
+  first try. The retry uses the same generic Firefox string the DuckDuckGo requests
+  already use, which names no person and no computer.
+
+**The microphone.** The trace works here whenever frames arrive (tested in a real
+offscreen window), and nothing in the audio code changed since 0.12.0, so the cause on
+his workstation isn't proven. Two causes fit "Phosphor hears me but the wave is flat":
+a quiet input level (the trace had a fixed magnification of 3, so a mic at half a
+percent of full scale moved it about one pixel), and a recorder that had stopped (which
+was silent). Both are fixed, and both now leave a line in `/bug`, so if the wave is
+still flat the report will say which it is, or that it is neither.
+

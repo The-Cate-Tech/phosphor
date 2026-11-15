@@ -9,9 +9,11 @@ install. Raw 16-bit mono PCM goes through stdin/stdout.
 from __future__ import annotations
 
 import functools
+import os
 import shlex
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from typing import Callable
@@ -63,11 +65,17 @@ def playback_command(rate: int, setting: str = "auto") -> list[str] | None:
 
 
 class Recorder:
-    """Reads the mic in 30 ms frames on a background thread."""
+    """Reads the mic in 30 ms frames on a background thread. If the recording program
+    ends by itself (no microphone, the sound server went away), on_stop(why) is called
+    once; before 0.12.4 the mic went dead without a word."""
 
-    def __init__(self, on_frame: Callable[[np.ndarray], None], setting: str = "auto") -> None:
+    def __init__(self, on_frame: Callable[[np.ndarray], None], setting: str = "auto",
+                 on_stop: Callable[[str], None] | None = None) -> None:
         self.on_frame = on_frame
+        self.on_stop = on_stop
         self.setting = setting
+        self.command: list[str] = []
+        self.frames = 0
         self._proc: subprocess.Popen | None = None
         self._thread: threading.Thread | None = None
         self.error: str | None = None
@@ -77,27 +85,55 @@ class Recorder:
         if not cmd:
             self.error = "No recorder found (need pw-cat, parecord or arecord)."
             return False
+        self.command = cmd
         try:
-            self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            # what it complains about goes to a scratch file (a pipe nobody reads fills up
+            # and stops a talkative recorder), read only if it stops by itself
+            self._errs = tempfile.TemporaryFile()
+            self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=self._errs)
         except OSError as exc:
             self.error = f"Could not start recorder: {exc}"
             return False
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(self._proc,), daemon=True)
         self._thread.start()
         return True
 
-    def _run(self) -> None:
+    def _run(self, proc: subprocess.Popen) -> None:
         nbytes = FRAME_SAMPLES * 2
-        stream = self._proc.stdout
+        stream = proc.stdout
         buf = b""
-        while self._proc and self._proc.poll() is None:
+        while self._proc is proc and proc.poll() is None:
             chunk = stream.read(nbytes - len(buf))
             if not chunk:
                 break
             buf += chunk
             if len(buf) == nbytes:
+                self.frames += 1
                 self.on_frame(np.frombuffer(buf, dtype=np.int16).copy())
                 buf = b""
+        if self._proc is not proc:
+            return  # stop() ended it: nothing to report
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        said = ""
+        try:
+            size = self._errs.seek(0, os.SEEK_END)
+            self._errs.seek(max(0, size - 4000))
+            said = self._errs.read().decode("utf-8", "replace").strip()
+            self._errs.close()
+        except (OSError, ValueError, AttributeError):
+            pass
+        last = said.splitlines()[-1].strip() if said else ""
+        why = (f"The microphone recorder ({self.command[0]}) stopped"
+               + (f" after {self.frames * 0.03:.0f} s" if self.frames else
+                  " before any sound arrived")
+               + (f": {last}" if last else f" (exit code {proc.returncode})") + ".")
+        self.error = why
+        self._proc = None
+        if self.on_stop is not None:
+            self.on_stop(why)
 
     def stop(self) -> None:
         proc, self._proc = self._proc, None
