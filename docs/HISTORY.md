@@ -92,3 +92,10 @@ going through an outside proposal (from Grok) item by item and keeping what fit;
 search on your own computer; and a stats image that shows the whole machine. The same day
 Phosphor moved to GitHub with its whole history, every version tagged with its notes, and
 an AppImage that GitHub builds from the tagged source in public.
+
+**0.16.1**, an hour later, was the first release made the new way: tagged on Dennis's
+computer, built and published by GitHub. It fixed the one problem the hardware test had
+left: on a computer with two NVIDIA cards, Whisper (on the spare card) failed at the first
+thing you said, because NVIDIA's CUDA libraries weren't installed. Phosphor now checks for
+them, falls back to the processor without losing your words, and installs them itself on
+two-card machines. Tested on the reference workstation: the mic works on the RTX 3050.

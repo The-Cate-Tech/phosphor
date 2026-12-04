@@ -135,7 +135,7 @@ Fill a cell with the `/testlog` result: **ok**, **partial** (with a note) or **f
 | | Rocky 10.3 | Fedora | Bazzite | CachyOS | Mint 22 |
 |---|---|---|---|---|---|
 | A15 Thin (7735HS + 4060 Laptop) | not yet | not yet | not yet | not yet | not yet |
-| Reference workstation (5900X + 4070 Ti SUPER + 3050) | partial: chat, two-card split, CH6 pictures (0.15.4); offline packs not yet | not yet | not yet | not yet | not yet |
+| Reference workstation (5900X + 4070 Ti SUPER + 3050) | partial: chat, two-card split, CH6 pictures (0.15.4), Whisper on the 3050 (0.16.1); offline packs not yet | not yet | not yet | not yet | not yet |
 | 8700G (780M) | not yet | not yet | not yet | not yet | not yet |
 | 9900X (+ 4060) | not yet | | | | |
 | Intel 12th gen iGPU (gate) | | not yet | | | not yet |
