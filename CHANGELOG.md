@@ -19,6 +19,20 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.16.1 (2026-12-04): the mic works on two-card machines
+
+- **Whisper no longer fails with "libcublas.so.12 is not found".** On a computer with two
+  NVIDIA cards, Phosphor puts Whisper on the spare card, but the driver alone doesn't
+  carry NVIDIA's CUDA libraries, and those are only loaded at the first transcription: the
+  first thing you said failed. Now Phosphor checks the libraries load before choosing the
+  card; and if the card still fails mid-use, Whisper moves to the processor, says why,
+  and transcribes what you just said there, so nothing is lost.
+- **install.sh fetches those libraries by itself** on a machine with two or more NVIDIA
+  cards, where Whisper runs on the spare one (about 1.5 GB; `--no-gpu-whisper` skips it).
+  One card: nothing changes.
+- The AppImage is built on GitHub with Qt's system libraries in place (the first build
+  stopped there).
+
 ## 0.16.0 (2026-12-04): a Simple view, your own search engine, a fuller stats image
 
 - **Simple view: Phosphor as a plain chat window.** Message bubbles, a box to type in, and

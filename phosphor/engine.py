@@ -234,6 +234,10 @@ class VoiceEngine:
                         self.stt_error = None
                         where = getattr(self.stt, "where", "")
                         self.cb.info("Whisper ready" + (f" on {where}." if where else "."))
+                        why = getattr(self.stt, "fallback_reason", "")
+                        if why and "CPU" in where:
+                            self.cb.info(f"Whisper is on the processor, not the graphics card: "
+                                         f"{why[:160]}")
                     except Exception as exc:
                         self.stt_error = f"{type(exc).__name__}: {exc}"
                         self._stt_failed = True
@@ -504,7 +508,14 @@ class VoiceEngine:
                     if self.stt is None and not self._wait_for_whisper(turn):
                         self._set_state(self._rest_state())
                         continue
+                    on_card = getattr(self.stt, "on_cuda", False)
                     text = self.stt.transcribe(payload)
+                    if on_card and not getattr(self.stt, "on_cuda", False):
+                        self.cb.info("Whisper couldn't use the graphics card ("
+                                     + str(getattr(self.stt, "fallback_reason", ""))[:140]
+                                     + "), so it moved to the processor; what you said "
+                                     "was still heard. ./install.sh --gpu-whisper adds "
+                                     "the card's libraries.")
                     if not text or not self._current(turn):
                         self._set_state(self._rest_state())
                         continue
