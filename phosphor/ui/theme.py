@@ -193,7 +193,7 @@ _SYNTHWAVE.update({
 THEMES = {"crt": _CRT, "modern": _MODERN, "glass": _GLASS, "synthwave": _SYNTHWAVE}
 ORDER = ["crt", "modern", "glass", "synthwave"]
 DEFAULT_NEW = "modern"  # what a brand-new user sees first
-DEFAULT_UPGRADE = "crt"  # what someone who used Phosphor before 0.8 keeps
+DEFAULT_UPGRADE = "modern"  # 0.15: MODERN for everyone who never chose (a saved choice stays)
 
 CURRENT = "crt"
 
@@ -388,6 +388,10 @@ QLabel#plate {{
 QLabel#status {{ color: {css(DIM)}; font-size: 11px; }}{_buttons()}
 QPushButton#danger:checked, QPushButton#danger:pressed {{ color: {css(RED)}; }}
 QPushButton#taskButton {{ padding-left: 2px; padding-right: 2px; }}
+QPushButton#glassButton {{
+    font-size: 11px; padding: 3px 9px; min-height: 0px; background: {css(PANEL_FACE)};
+    border: 1px solid {css(PANEL_EDGE)}; border-radius: {radius if flat else 3}px;
+}}
 QScrollArea#panelScroll, QWidget#panel {{ background: transparent; border: none; }}
 QPushButton:disabled {{ color: {css(DISABLED)}; }}
 QCheckBox {{ color: {css(LABEL)}; spacing: 8px; font-size: 11px; }}

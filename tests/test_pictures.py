@@ -594,3 +594,43 @@ def test_a_load_phosphor_stopped_is_not_a_failure(tmp_path, monkeypatch):
     assert loadfail.get(str(model), "b12017") is None  # recorded by 0.14.0: ignored now
     loadfail.record(str(model), "b12017", "unknown model architecture: 'x'", crashed=False)
     assert loadfail.get(str(model), "b12017") is not None
+
+
+# ------------------------------------------------------------------ 0.15.0
+
+def test_ch6_saves_a_copy_where_you_choose(app, win, tmp_path):
+    from phosphor import images
+    win.cfg["images"] = {"folder": str(tmp_path / "pics")}
+    where = images.folder(win.cfg)
+    where.mkdir(parents=True, exist_ok=True)
+    pic = where / "phosphor-20261204-a-fox.png"
+    pic.write_bytes(PNG)
+    (where / "phosphor-20261204-a-fox.png.json").write_text('{"prompt": "a fox"}')
+    win.term.show_channel("pictures")
+    win.pictures.show(pic)
+    win.pictures._place_buttons()
+    b = win.pictures.save_btn
+    assert not b.isHidden() and b.isEnabled() and b.text() == "⤓ SAVE AS…"
+    target = tmp_path / "Downloads" / "fox"
+    target.parent.mkdir()
+    win.pictures.ask_save_path = lambda start, suffix: str(target)
+    b.click()
+    assert (tmp_path / "Downloads" / "fox.png").read_bytes() == PNG  # the extension added
+    assert (tmp_path / "Downloads" / "fox.png.json").exists()  # and what made it
+    win.term.show_channel("chat")
+    assert b.isHidden() and win.pictures.folder_btn.isHidden()
+
+
+def test_whisper_lists_and_switches_the_kept_models(app, win, monkeypatch, tmp_path):
+    from phosphor import whisper_models as wm
+    from test_unload import printed
+    monkeypatch.setattr(wm, "DATA_DIR", tmp_path)
+    for n in ("tiny.en", "large-v3-turbo"):
+        (tmp_path / "whisper" / n).mkdir(parents=True)
+        (tmp_path / "whisper" / n / "model.bin").write_bytes(b"x")
+    win._send_text("/whisper")
+    assert "large-v3-turbo" in printed(win) and "tiny.en" in printed(win)
+    win._send_text("/whisper large-v3-turbo")
+    assert win.cfg["stt"]["model"] == "large-v3-turbo" and wm.chosen({}, tmp_path) == \
+        "large-v3-turbo"
+    assert "kept by Phosphor (offline)" in printed(win)

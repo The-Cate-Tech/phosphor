@@ -69,6 +69,7 @@ HELP = """## PHOSPHOR COMMANDS
   /experts [on|off]  CH4, where the model's bytes live
   /vram              CH5: every MB of graphics memory, and who holds it
   /pictures          CH6: draw pictures and videos with a picture model
+  /whisper [name]    which speech-to-text model listens (the ones you have, offline)
   /testlog [ok|fail] record that this version works on this machine
   /decode [name]     explain a model name: 8B, A3B, Q4_K_M...
   /explain [term]    the glossary: token, context, quantization...
@@ -133,7 +134,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
             "/manifest", "/verify", "/link", "/remote",
-            "/setup", "/voice", "/vram", "/pictures", "/licence", "/license", "/unload", "/reload",
+            "/setup", "/voice", "/vram", "/pictures", "/whisper", "/licence", "/license", "/unload", "/reload",
             "/welcome", "/menu", "/bug"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
@@ -766,6 +767,34 @@ class Commands:
         self.say("CH5 VRAM: each card's memory, who holds it, and inside Phosphor's engine "
                  "the model, its context and its buffers. Alt+5 any time; Alt+2 comes back. "
                  "PICK FOR ME leaves out what other programs hold.")
+
+    def cmd_whisper(self, arg: str) -> None:
+        """/whisper lists the Whisper models Phosphor keeps; /whisper NAME switches."""
+        from .. import whisper_models as wm
+        have = wm.installed()
+        cur = str(self.win.cfg["stt"]["model"])
+        name = arg.strip()
+        if not name:
+            lines = ["## WHISPER (speech to text)"]
+            for n in have:
+                about, mb = wm.ABOUT.get(n, ("", 0))
+                lines.append(f"  {'●' if n == cur else ' '} {n:<16} {mb / 1000:4.1f} GB  {about}")
+            if not have:
+                lines.append("  none kept by Phosphor yet: the offline packs bring them "
+                             f"(now: '{cur}', from faster-whisper's own cache)")
+            lines.append("/whisper NAME switches; it loads the next time you talk.")
+            self.out("\n".join(lines), "help")
+            return
+        if name not in have and name not in wm.ABOUT:
+            self.out(f"No Whisper model '{name}'. /whisper lists the ones you have.", "error")
+            return
+        wm.choose(name)
+        self.win.cfg["stt"]["model"] = name
+        eng = self.win.engine
+        eng.stt = None  # the next turn loads the new one
+        where = "kept by Phosphor (offline)" if name in have else \
+            "not kept by Phosphor: faster-whisper fetches it the first time"
+        self.say(f"Whisper is now '{name}', {where}. It loads the next time you talk.")
 
     def cmd_pictures(self, arg: str) -> None:
         self.win.term.show_channel("pictures")

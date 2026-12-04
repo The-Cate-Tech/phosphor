@@ -34,12 +34,14 @@ def test_every_look_is_complete_and_its_own():
     assert theme.apply("nonsense") == "crt"
 
 
-def test_the_first_look_new_users_get_modern_old_users_keep_crt(tmp_path):
+def test_the_first_look_is_modern_for_everyone_who_never_chose(tmp_path):
     fresh, old = tmp_path / "fresh", tmp_path / "old"
     fresh.mkdir()
     old.mkdir()
     (old / "models.json").write_text("{}")
     assert theme.resolve({}, path=fresh / "look.json", data_dir=fresh) == "modern"
+    assert theme.resolve({}, path=old / "look.json", data_dir=old) == "modern"  # 0.15
+    theme.save("crt", old / "look.json")  # a look someone chose stays
     assert theme.resolve({}, path=old / "look.json", data_dir=old) == "crt"
     # the answer is remembered, so it never changes by itself
     (fresh / "bench.csv").write_text("")

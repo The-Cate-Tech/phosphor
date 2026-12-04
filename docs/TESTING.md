@@ -249,6 +249,19 @@ say so in the `/testlog` note.
 - [ ] The DeepSeek model that was loading during the failed update has no ✗ in MODEL.
 - [ ] Close Phosphor: `pgrep sd-server` shows nothing left running.
 
+## Offline (0.15.0)
+
+- [ ] Unplug the network (or `nmcli networking off`). Unpack the release and every
+      `phosphor-0.15.0-offline-*.tar` in one folder; `./install.sh`. It says "Offline
+      packs found", joins the big files, checks every file, and finishes with no error.
+- [ ] `phosphor`: MODERN look. `/whisper` lists all eleven models; `/whisper medium.en`,
+      then talk: it hears you, with no network.
+- [ ] MODEL lists gemma-4-E4B-heretic; it loads and answers; ▶ BENCH.
+- [ ] ⚙ ENGINE shows b12774 IN USE: CUDA 13.5 (NVIDIA).
+- [ ] CH6: a picture with Z-Image (the parts are already there: no download question);
+      ⤓ SAVE AS… saves a copy into Downloads.
+- [ ] `nmcli networking on` again.
+
 ## After
 
 - [ ] Close the app; `pgrep llama-server` shows nothing left running.

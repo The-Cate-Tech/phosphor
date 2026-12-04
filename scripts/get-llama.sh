@@ -38,7 +38,7 @@
 # how). Nothing in the archive is ever deleted by Phosphor.
 set -euo pipefail
 
-PINNED="b12017"  # tested with this Phosphor
+PINNED="b12774"  # tested with this Phosphor (llama.cpp v1.1.0)
 DATA="${PHOSPHOR_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/phosphor}"
 WANT="${1:-auto}"
 ROOT="$DATA/llama.cpp"
@@ -127,13 +127,13 @@ choose() {
     if [ "$cap" -lt 75 ] && [ "$drv" -ge 580 ]; then drv=579; fi
     case "$WANT" in
         cuda)
-            if [ "$drv" -ge 580 ]; then echo cuda-13.4
+            if [ "$drv" -ge 580 ]; then echo cuda-13.5
             elif [ "$drv" -ge 570 ] && [ "$ARCH" = x64 ]; then echo cuda-12.8
             else echo "cuda wanted, but the NVIDIA driver is ${drv:-missing} (570+ needed); using vulkan" >&2; echo vulkan
             fi ;;
         vulkan|rocm|cpu) echo "$WANT" ;;
         auto)
-            if [ "$drv" -ge 580 ]; then echo cuda-13.4
+            if [ "$drv" -ge 580 ]; then echo cuda-13.5
             elif [ "$drv" -ge 570 ] && [ "$ARCH" = x64 ]; then echo cuda-12.8
             elif have_vulkan; then echo vulkan
             else echo cpu
@@ -162,7 +162,7 @@ remote_has() {  # is this file in the release? (your archive, else a HEAD reques
     fi
 }
 
-cuda_label() {  # cuda-13.4 -> the CUDA 13 build this release really carries
+cuda_label() {  # cuda-13.5 -> the CUDA 13 build this release really carries
     # Releases move to newer CUDA minors (v1.1.0 ships cuda-13.5, not 13.4); a driver
     # that runs one 13.x runs them all, so take the newest 13.x (or 12.x) on offer.
     local want="$1" major minor label

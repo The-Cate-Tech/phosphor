@@ -29,7 +29,9 @@ class FasterWhisperSTT:
     def __init__(self, cfg: dict) -> None:
         from faster_whisper import WhisperModel  # imported lazily: it is heavy
 
+        from .. import whisper_models
         s = cfg["stt"]
+        model = whisper_models.path_for(str(s["model"]))  # Phosphor's own copy first
         self.language = s.get("language") or None
         hw = hardware.detect()
         setting = str(s.get("device", "auto"))
@@ -39,7 +41,7 @@ class FasterWhisperSTT:
         self.model = None
         if device == "cuda":
             try:
-                self.model = WhisperModel(s["model"], device="cuda", device_index=index,
+                self.model = WhisperModel(model, device="cuda", device_index=index,
                                           compute_type=s.get("cuda_compute_type", "float16"))
                 name = next((g.short for g in hw.gpus if g.index == index), f"GPU {index}")
                 self.where = f"{name} (GPU {index})"
@@ -47,7 +49,7 @@ class FasterWhisperSTT:
                 self.fallback_reason = str(exc)
                 self.model = None
         if self.model is None:
-            self.model = WhisperModel(s["model"], device="cpu",
+            self.model = WhisperModel(model, device="cpu",
                                       compute_type=s.get("compute_type", "int8"),
                                       cpu_threads=threads)
             self.where = f"CPU, {threads} threads"
@@ -69,7 +71,8 @@ class FasterWhisperSTT:
 def is_cached(cfg: dict) -> bool:
     """Is this Whisper model already on disk? Asks nothing of the network: a model that
     isn't here is fetched the first time you talk, not when Phosphor starts."""
-    name = str(cfg["stt"]["model"])
+    from .. import whisper_models
+    name = whisper_models.path_for(str(cfg["stt"]["model"]))
     if os.path.isdir(os.path.expanduser(name)):
         return True  # a model folder of your own (WhisperModel takes a path too)
     try:

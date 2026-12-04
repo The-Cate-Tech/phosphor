@@ -20,10 +20,10 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.14.3-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.15.0-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.14.3-x86_64.AppImage && ./Phosphor-0.14.3-x86_64.AppImage
+chmod +x Phosphor-0.15.0-x86_64.AppImage && ./Phosphor-0.15.0-x86_64.AppImage
 ```
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
@@ -41,6 +41,35 @@ curl -fsSL https://raw.githubusercontent.com/cate-tech/phosphor/main/scripts/get
 ```bash
 tar xzf phosphor.tar.gz && cd phosphor && ./install.sh
 ```
+
+**With no internet at all: the offline packs.** Make them once on any computer that is online (the release's own folder, about 40 GB for all of them; name packs to make fewer):
+
+```bash
+cd phosphor-0.15.0 && scripts/make-offline-packs.sh ~/Phosphor/offline-packs
+```
+
+It fetches every file from its publisher, checks each against the publisher's SHA-256, and cuts the result into `phosphor-0.15.0-offline-*.tar` parts under 2 GB each (for USB sticks, FAT32 disks and GitHub's limit), with a `SHA256SUMS-offline-0.15.0` for the parts. Stopped halfway, it picks up where it was. Keep that folder: it's your whole Phosphor, intact, for any computer.
+
+On the computer without internet, put the parts beside `phosphor-0.15.0.tar.gz`, unpack them all there, and install. Nothing is downloaded:
+
+```bash
+sha256sum -c SHA256SUMS-offline-0.15.0 && tar xzf phosphor-0.15.0.tar.gz && for f in phosphor-0.15.0-offline-*.tar; do tar xf "$f"; done && cd phosphor-0.15.0 && ./install.sh
+```
+
+| Pack | What it holds | Size |
+|---|---|---|
+| wheels | every Python package, for Python 3.12 and 3.13, and Whisper's GPU libraries (`--gpu-whisper`) | 1.9 GB |
+| core | Kokoro (every variant, every voice), the Piper voice, Whisper tiny.en, base.en, small.en | 2.2 GB |
+| whisper | every other Whisper model: tiny, base, small, medium, medium.en, large-v3, large-v3-turbo, distil-large-v3 | 10 GB |
+| engines | llama.cpp b12774 (v1.1.0): CUDA 13.5 and 12.8 with NVIDIA's runtime, Vulkan, ROCm, CPU, and its source; stable-diffusion.cpp: Vulkan, CPU, and its source | 2.1 GB |
+| starter | a first chat model: Gemma 4 E4B heretic (refusals removed), Q4_K_M (5.3 GB), with its vision file (1 GB) | 6.3 GB |
+| pictures | the text encoders and VAEs for Z-Image, Qwen Image 2.1 and MiniMax-H3 | 16 GB |
+
+Any subset works: what a pack doesn't bring is simply left for later (Phosphor asks before it downloads anything). Files bigger than a part come in pieces and are joined and checked against each pack's `MANIFEST-*.tsv` (SHA-256) by `install.sh`; `scripts/offline-join.sh` checks a set by hand. Packs install by moving their files into place, so the space isn't used twice; keep the `.tar` parts to install again on another computer.
+
+`scripts/make-offline-packs.sh` runs `scripts/offline_packs.py` (`fetch PACK DEST`, then `parts DEST OUT PACK VERSION`) for each pack; `offline_packs.py list` says what each holds.
+
+Licences in the packs: everything may be shared except as noted. NVIDIA's CUDA runtime (engines) comes from llama.cpp's own release and may be passed on with the software that uses it, under NVIDIA's terms. Qwen Image 2.1's VAE is research-only (non-commercial), and MiniMax-H3's VAEs carry MiniMax's community licence (pictures pack). Keep the pictures pack to your own computers unless you have read those terms.
 
 The installer works in your home folder, with no root needed. It:
 
@@ -430,7 +459,7 @@ MODEL says what each model makes: *text → text* for chat models, *text → ima
 
 Every picture is saved to `~/Pictures/Phosphor` as a PNG with the prompt inside it, and a `.json` beside it with everything that made it (model, size, steps, cfg, seed, seconds), so any picture can be made again. Videos are saved as **WebM** (VP8 video: open and royalty-free, as stable-diffusion.cpp writes it), and play in any browser, VLC or mpv. Videos with sound come from stable-diffusion.cpp as AVI (MJPEG and PCM); with `ffmpeg` installed Phosphor turns them into WebM with VP9 and Opus, and without it keeps the AVI. In the glass they play silently, on a loop; Ctrl+O plays one with sound. To convert one for an editor, `ffmpeg -i in.webm -c:v libvpx-vp9 -crf 30 -b:v 0 out.webm` (VP9) or `-c:v libsvtav1` (AV1).
 
-On CH6, with nothing typed: **← →** browse, **Delete** moves the shown one to the trash (after asking), **F5** draws it again with a new seed, **Ctrl+O** opens it, **Ctrl+F** opens the folder, **Esc** or **HUSH** stops a drawing. Commands typed on CH6: `/size 1024x768`, `/steps 30`, `/cfg 4`, `/seed 42` (`/seed random`), `/neg blurry`, `/frames 49` and `/fps 16` for video, `/preview on` (a rough picture every step while it draws), `/stop` (stop the engine and free its memory), `/folder`, `/help`.
+On CH6, **⤓ SAVE AS…** (top right of the glass, or **Ctrl+S**) saves a copy of the picture or video shown wherever you choose, with its settings file; **▤ FOLDER** opens the folder they're all kept in. With nothing typed: **← →** browse, **Delete** moves the shown one to the trash (after asking), **F5** draws it again with a new seed, **Ctrl+O** opens it, **Ctrl+F** opens the folder, **Esc** or **HUSH** stops a drawing. Commands typed on CH6: `/size 1024x768`, `/steps 30`, `/cfg 4`, `/seed 42` (`/seed random`), `/neg blurry`, `/frames 49` and `/fps 16` for video, `/preview on` (a rough picture every step while it draws), `/stop` (stop the engine and free its memory), `/folder`, `/help`.
 
 Settings, all optional, under `[pictures]` in `config.toml`: `free_chat = false` (don't unload the chat model first), `port = 8199`, `preview = true` (preview while drawing, from the start), `command = "/path/to/sd-server"` (your own build, e.g. a CUDA one you compiled). Pictures go where `[images] folder` says.
 

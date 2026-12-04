@@ -641,6 +641,34 @@ _QUANT = re.compile(r"(?:^|[-_.])((?:IQ|Q)\d(?:_[0-9A-Z]+)*|F16|BF16|F32|MXFP4)(
 _PARAMS = re.compile(r"(?:^|[-_.])(\d+(?:\.\d+)?[BM])(?:$|[-_.])", re.I)
 
 
+def projector_for(model: Path) -> Path | None:
+    """The vision file (mmproj) that belongs to this model, or None. Only a sure match:
+    one named for the model (gemma-4-E4B-it-mmproj-BF16.gguf beside gemma-4-E4B-it-...,
+    MODEL.mmproj-Q8_0.gguf beside MODEL.Q4_K_M.gguf), or the only one in a folder that
+    holds only this model. A wrong projector stops the model from loading at all."""
+    try:
+        folder = model.parent
+        projs = [p for p in folder.glob("*.gguf") if "mmproj" in p.name.lower()]
+        if not projs:
+            return None
+        name = model.name.lower()
+        named = []
+        for p in projs:
+            stem = p.name.lower().split("mmproj", 1)[0]
+            if len(stem) >= 8 and name.startswith(stem):
+                named.append((len(stem), p))
+        if named:
+            return max(named)[1]
+        others = [p for p in folder.glob("*.gguf")
+                  if "mmproj" not in p.name.lower() and not _SHARD.search(p.name)
+                  or (_SHARD.search(p.name) and _SHARD.search(p.name).group(1) == "00001")]
+        if len(projs) == 1 and len(others) == 1 and others[0] == model:
+            return projs[0]
+    except OSError:
+        pass
+    return None
+
+
 def scan_disk(roots: list[Path], url: str = LMSTUDIO_URL) -> list[Profile]:
     """Find chat models by looking for .gguf files (vision projectors and extra shards skipped)."""
     out: dict[str, Profile] = {}
@@ -730,6 +758,7 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 new_quants=", ".join(gguf_info.NEW_GGML_TYPES.get(t, f"type {t}")
                                      for t in info.new_types),
                 family_hint=info.family_hint, loops=info.loops,
+                vision=not not_chat and projector_for(gguf) is not None,
                 mtp_heads=info.mtp_layers,
             ).with_style("plain")
     return list(out.values())
@@ -1122,6 +1151,10 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
                                      getattr(hw, "gpus", []) or [], say, need_mb=need_mb,
                                      engine_running=cur_srv is not None and cur_srv.running)
     extra = list(extra)
+    proj = projector_for(Path(profile.path)) if profile.is_folder else None
+    if proj is not None and not {"--mmproj", "-mm"} & set(extra):
+        extra += ["--mmproj", str(proj)]
+        say(f"Vision: {proj.name} (it can see pictures).")
     if "," in device and "-ts" not in extra and "--tensor-split" not in extra:
         ts = llamacpp.tensor_split(device, exe, need_mb,
                                    engine_running=cur_srv is not None and cur_srv.running)

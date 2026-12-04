@@ -81,6 +81,9 @@ ask, checked against Hugging Face's SHA-256.
 | Piper `en_US-libritts_r-medium`, the light voice | MIT | LibriTTS-R (CC BY 4.0) | https://huggingface.co/rhasspy/piper-voices |
 | Whisper `small.en` (CTranslate2 conversion), speech to text | MIT | OpenAI's Whisper | https://huggingface.co/Systran/faster-whisper-small.en |
 | The `/get` and PICK FOR ME language models | Apache-2.0, each listed in `phosphor/catalog.py` with its source | their publishers' | each entry's Hugging Face repository |
+| The starter model in the offline packs: Gemma 4 E4B heretic (refusals removed by llmfan46), Q4_K_M, and Gemma 4 E4B's vision projector | Apache-2.0 | Google (Gemma 4); llmfan46 | https://huggingface.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF |
+| Whisper models in the offline packs (CTranslate2 conversions) | MIT | OpenAI (Whisper); SYSTRAN; Mobius Labs (large-v3-turbo) | https://huggingface.co/Systran |
+| NVIDIA CUDA runtime libraries in the offline packs (from llama.cpp's own release) | NVIDIA's CUDA EULA: redistributable with the software that uses them | NVIDIA | https://docs.nvidia.com/cuda/eula/ |
 | Parts a picture model you brought needs (CH6), offered only when it is missing, with its licence in the question: Qwen3 4B, Qwen3-VL 8B and Qwen2.5-VL 7B text encoders, UMT5-XXL, the FLUX, Qwen Image and Wan 2.2 VAEs | Apache-2.0 | their publishers' | `phosphor/pictures.py` names each repository |
 | ClipProj for Qwen3-VL 8B (`mmh3-8b-ClipProj-v3.1.safetensors`), offered for a MiniMax-H3 model | MIT | NicoLab28 | https://huggingface.co/NicoLab28/ClipProj-MiniMax-H3 |
 | MiniMax-H3's video and audio VAEs, offered only for a MiniMax-H3 model you already have (Sulphur-3 is one) | **MiniMax-H3 Community License: free use with restrictions** (said in the question) | MiniMax | https://huggingface.co/Comfy-Org/MiniMax-H3 |
