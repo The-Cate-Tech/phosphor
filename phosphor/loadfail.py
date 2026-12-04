@@ -80,6 +80,8 @@ def get(model: str, build: str, path: Path | None = None) -> dict | None:
         return None
     if entry.get("build") != (build or "?") or entry.get("size") != _size(model):
         return None  # a new llama.cpp or a different file: worth trying again
+    if "killed by signal 15" in entry.get("why", "") or "killed by signal 9" in entry.get("why", ""):
+        return None  # before 0.14.0 a load Phosphor stopped itself was taken for a failure
     return entry
 
 

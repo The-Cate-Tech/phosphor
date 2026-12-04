@@ -163,7 +163,7 @@ PACKAGES = {"libgomp.so.1": "libgomp", "libvulkan.so.1": "vulkan-loader"}
 
 @dataclass(frozen=True)
 class Part:
-    role: str  # llm | vae | t5xxl
+    role: str  # llm | vae | t5xxl | connector | audio_vae (FLAGS has sd-server's flag)
     title: str
     repo: str
     filename: str
@@ -191,6 +191,10 @@ class Part:
         return self.license.lower() in ("apache-2.0", "mit", "bsd-3-clause")
 
 
+FLAGS = {"llm": "--llm", "vae": "--vae", "t5xxl": "--t5xxl", "audio_vae": "--audio-vae",
+         "connector": "--embeddings-connectors"}
+
+
 @dataclass(frozen=True)
 class Family:
     key: str  # sd.cpp's recipe name
@@ -200,6 +204,12 @@ class Family:
     defaults: dict = field(default_factory=dict)
     tested: bool = True
     note: str = ""
+    does: str = ""  # what goes in and what comes out, for MODEL and CH6
+    audio: bool = False  # the video comes with its own soundtrack
+    frames: tuple = ()  # (offset, step): the frame counts it accepts are offset + k*step
+    licence: str = ""  # the diffusion model's own licence family, when it is known
+    # (role, file-name pattern, roles it makes unneeded): a better part that may be on disk
+    prefer: tuple = ()
 
 
 _QWEN3_4B = Part(
@@ -239,37 +249,76 @@ _WAN22_VAE = Part(
     "split_files/vae/wan2.2_vae.safetensors", 1410, "Apache-2.0", "e40321bd36b97099",
     r"wan[-_ ]?2\.?2[-_ ]?vae", "turns Wan's result into video frames")
 
+_CLIPPROJ_8B = Part(
+    "connector", "ClipProj for Qwen3-VL 8B (v3.1), the prompt bridge", "NicoLab28/ClipProj-MiniMax-H3",
+    "mmh3-8b-ClipProj-v3.1.safetensors", 42, "MIT", "df0661849d0fd51d",
+    r"mmh3[-_]8b[-_]clipproj", "lets the small Qwen3-VL 8B stand in for MiniMax-H3's 32B "
+    "text encoder (a community projection: close to the 32B's results, not identical)",
+    avoid="")
+_H3_VAE = Part(
+    "vae", "MiniMax-H3 video VAE (FP16)", "Comfy-Org/MiniMax-H3",
+    "vae/minimax_h3_video_vae_fp16.safetensors", 5210, "MiniMax-H3 Community License",
+    "7c1f131492e7", r"minimax[-_]?h3[-_]video[-_]vae",
+    "turns MiniMax-H3's result into video frames. MiniMax's community licence: free to "
+    "use, with restrictions on some uses and regions; read it on the model's page",
+    avoid="")
+_H3_AUDIO_VAE = Part(
+    "audio_vae", "MiniMax-H3 audio VAE (FP32)", "Comfy-Org/MiniMax-H3",
+    "vae/minimax_h3_audio_vae_fp32.safetensors", 605, "MiniMax-H3 Community License",
+    "8e505d95dd15", r"minimax[-_]?h3[-_]audio[-_]vae",
+    "makes the 32 kHz stereo soundtrack. Same licence as the video VAE", avoid="")
+
 # The SHA-256 prefixes above are what Hugging Face listed when this was written; the
 # download itself is checked against the full SHA-256 Hugging Face reports (getmodel).
 
 FAMILIES = {
     "z-image": Family("z-image", "Z-Image", "image", (_QWEN3_4B, _FLUX_AE),
                       {"steps": 20, "cfg": 4.0, "width": 1024, "height": 1024,
-                       "sampler": "euler"}),
+                       "sampler": "euler"}, does="text → image"),
     "z-image-turbo": Family("z-image-turbo", "Z-Image Turbo", "image", (_QWEN3_4B, _FLUX_AE),
                             {"steps": 9, "cfg": 1.0, "width": 1024, "height": 1024,
-                             "sampler": "euler"}),
+                             "sampler": "euler"}, does="text → image"),
     "qwen-image-21": Family("qwen-image-21", "Qwen Image 2.1", "image",
                             (_QWEN3VL_8B, _QWEN21_VAE),
                             {"steps": 20, "cfg": 1.0, "width": 1024, "height": 1024,
-                             "sampler": "euler"}),
+                             "sampler": "euler"}, does="text → image"),
     "qwen-image": Family("qwen-image", "Qwen Image", "image", (_QWEN25VL_7B, _QWEN_VAE),
                          {"steps": 20, "cfg": 4.0, "width": 1024, "height": 1024,
-                          "sampler": "euler", "flow_shift": 3.0}),
+                          "sampler": "euler", "flow_shift": 3.0}, does="text → image"),
     "wan22-ti2v-5b": Family("wan22-ti2v-5b", "Wan 2.2 TI2V 5B", "video", (_UMT5, _WAN22_VAE),
                             {"steps": 20, "cfg": 5.0, "width": 832, "height": 480,
                              "sampler": "euler", "flow_shift": 5.0, "frames": 33, "fps": 16},
-                            tested=False,
-                            note="video: not yet tried on a real card here"),
+                            tested=False, note="video: not yet tried on a real card here",
+                            does="text → video (silent); image → video too"),
+    "minimax-h3-fl2va": Family(
+        "minimax-h3-fl2va", "MiniMax-H3", "video", (_QWEN3VL_8B, _CLIPPROJ_8B, _H3_VAE,
+                                                    _H3_AUDIO_VAE),
+        {"steps": 20, "cfg": 1.0, "width": 864, "height": 480, "sampler": "euler",
+         "frames": 56, "fps": 24},
+        tested=False, note="video with sound: not yet tried on a real card here",
+        does="text → video with sound; image → video too (first and last frame)",
+        audio=True, frames=(5, 17), licence="MiniMax-H3 Community License",
+        prefer=(("llm", r"qwen[-_ ]?3[-_ ]?vl[-_ ]?32b.*(minimax|h3)", ("connector",)),)),
 }
 
+# What CH6 can't run yet, said plainly in MODEL instead of a bare "not a chat model"
+VIDEO_ARCHS = ("wan", "ltx", "ltxv", "hunyuan", "hunyuan_video", "mochi", "cosmos",
+               "minimax", "cogvideo", "skyreels")
+IMAGE_ARCHS = ("flux", "sd1", "sd2", "sdxl", "sd3", "qwen_image", "lumina2", "hidream",
+               "chroma", "aura", "pixart", "kolors", "cosmos_predict2")
 
-def family_of(arch: str, filename: str) -> Family | None:
-    """Which family a picture or video model belongs to, from its header's architecture
-    and its file name. None: not one Phosphor knows how to run."""
+
+def family_of(arch: str, filename: str, hint: str = "") -> Family | None:
+    """Which family a picture or video model belongs to, from its header's architecture,
+    what its tensors say (`hint`, from gguf_info: files packed for ComfyUI often carry a
+    wrong architecture, Sulphur-3 says "wan") and its file name. None: not one Phosphor
+    knows how to run."""
     a = (arch or "").lower()
     n = Path(filename or "").name.lower()
     turbo = "turbo" in n
+    if hint == "minimax_h3" or a.startswith("minimax") or re.search(
+            r"minimax[-_ ]?h3|sulphur[-_ ]?3|hyperflow[-_ ]?h3", n):
+        return FAMILIES["minimax-h3-fl2va"]
     if a in ("qwen_image21", "qwen_image_21", "qwen-image-21") or re.search(
             r"qwen[-_ ]?image[-_ ]?2\.?1", n):
         return FAMILIES["qwen-image-21"]
@@ -336,12 +385,47 @@ class Plan:
         return "\n".join(lines)
 
 
-def plan_for(model: Path, arch: str, folders: list[Path]) -> Plan | None:
-    fam = family_of(arch, model.name)
+def what_kind(arch: str, filename: str, hint: str = "") -> str:
+    """'text → image', 'text → video with sound'... for any picture or video model, and
+    a guess from the architecture for the families CH6 doesn't run yet."""
+    fam = family_of(arch, filename, hint)
+    if fam is not None:
+        return fam.does
+    a = (arch or "").lower()
+    if a.startswith(VIDEO_ARCHS):
+        return "text → video (or image → video)"
+    if a.startswith(IMAGE_ARCHS) or a.startswith("sd"):
+        return "text → image"
+    return "pictures or video"
+
+
+def why_not(arch: str, filename: str) -> str:
+    """Why CH6 can't run a picture or video model it recognised the kind of."""
+    a = (arch or "").lower()
+    n = Path(filename or "").name.lower()
+    if a.startswith("wan") and re.search(r"14b|a14b|high|low", n):
+        return ("Wan's 14B models come as a high-noise and a low-noise pair that run "
+                "together; CH6 doesn't pair them yet.")
+    if a.startswith("wan"):
+        return ("CH6 runs Wan 2.2 TI2V 5B; this Wan model isn't one it knows. A name with "
+                "'ti2v' or '5b' in it is how it tells.")
+    return "CH6 doesn't run this family yet."
+
+
+def plan_for(model: Path, arch: str, folders: list[Path], hint: str = "") -> Plan | None:
+    fam = family_of(arch, model.name, hint)
     if fam is None:
         return None
     plan = Plan(model=model, family=fam)
+    skip_roles: set = set()
+    for role, pattern, drops in fam.prefer:
+        better = find_part(Part(role, "", "", "", 0, "", "", pattern), folders, skip=str(model))
+        if better is not None:
+            plan.found[role] = better
+            skip_roles |= {role, *drops}
     for part in fam.parts:
+        if part.role in skip_roles:
+            continue
         got = find_part(part, folders, skip=str(model))
         if got is None:
             plan.missing.append(part)
@@ -354,6 +438,149 @@ def download_part(part: Part, folders: list[Path], progress=None, cancel=None) -
     from . import getmodel
     return getmodel.download(part, parts_folder(folders), progress=progress, cancel=cancel,
                              local_name=part.local_name)
+
+
+# ------------------------------------------------------------------ ComfyUI-packed files
+
+ORIG_SHAPE = "comfy.gguf.orig_shape."
+_FLOAT_TYPES = (0, 1, 30)  # F32, F16, BF16: any shape holds them
+
+
+def _header(path: Path):
+    """Walk a GGUF header without the gguf package: (kv list of (key, raw bytes, value or
+    None), tensor list of dicts, data start, alignment, version)."""
+    import mmap
+    import struct
+    with open(path, "rb") as fh:
+        mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+    try:
+        if mm[:4] != b"GGUF":
+            raise ValueError("not a GGUF file")
+        version, n_t, n_kv = struct.unpack_from("<IQQ", mm, 4)
+        scalar = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?",
+                  10: "<Q", 11: "<q", 12: "<d"}
+
+        def string(p):
+            (n,) = struct.unpack_from("<Q", mm, p)
+            return bytes(mm[p + 8:p + 8 + n]).decode("utf-8", "replace"), p + 8 + n
+
+        def value(t, p):
+            if t in scalar:
+                return struct.unpack_from(scalar[t], mm, p)[0], p + struct.calcsize(scalar[t])
+            if t == 8:
+                return string(p)
+            if t == 9:
+                et, n = struct.unpack_from("<IQ", mm, p)
+                p += 12
+                out = []
+                for _ in range(n):
+                    v, p = value(et, p)
+                    out.append(v)
+                return out, p
+            raise ValueError(f"unknown value type {t}")
+        pos, kvs = 24, []
+        for _ in range(n_kv):
+            start = pos
+            key, pos = string(pos)
+            (t,) = struct.unpack_from("<I", mm, pos)
+            v, pos = value(t, pos + 4)
+            keep = v if (key.startswith(ORIG_SHAPE) or key == "general.alignment") else None
+            kvs.append((key, bytes(mm[start:pos]), keep))
+        tensors = []
+        for _ in range(n_t):
+            start = pos
+            name, pos = string(pos)
+            (nd,) = struct.unpack_from("<I", mm, pos)
+            dims = list(struct.unpack_from(f"<{nd}Q", mm, pos + 4))
+            ty, off = struct.unpack_from("<IQ", mm, pos + 4 + 8 * nd)
+            pos += 4 + 8 * nd + 12
+            tensors.append({"name": name, "dims": dims, "type": ty, "offset": off,
+                            "raw": bytes(mm[start:pos])})
+        align = next((int(v) for k, _, v in kvs if k == "general.alignment" and v), 32)
+        data_start = -(-pos // align) * align
+        return kvs, tensors, data_start, align, version
+    finally:
+        mm.close()
+
+
+def comfy_folded(path: Path) -> int:
+    """How many tensors a file packed for ComfyUI stores flattened, with their real shape
+    in comfy.gguf.orig_shape.* (ComfyUI-GGUF reads that; stable-diffusion.cpp doesn't).
+    0 for an ordinary file, or one that can't be read."""
+    try:
+        kvs, *_ = _header(path)
+    except (OSError, ValueError):
+        return 0
+    return sum(k.startswith(ORIG_SHAPE) for k, _, _ in kvs)
+
+
+def unfold_comfy(path: Path, backup: Path) -> int:
+    """Give every flattened tensor its real shape again, in the header only: the weights
+    are not touched, and the header keeps its exact length (a padding entry fills what
+    the shape keys took), so the file is rewritten in its first few kilobytes. The
+    original header is saved to `backup` first; writing it back over the start of the
+    file undoes this (`dd if=BACKUP of=FILE conv=notrunc`). ComfyUI reads the result
+    too. Returns how many tensors were fixed. Raises ValueError when it can't be done
+    exactly (a folded quantised tensor whose rows don't fit its blocks)."""
+    import struct
+
+    import gguf
+    kvs, tensors, data_start, align, version = _header(path)
+    shapes = {k[len(ORIG_SHAPE):]: list(v) for k, _, v in kvs if k.startswith(ORIG_SHAPE)}
+    if not shapes:
+        return 0
+    out_t = []
+    for t in tensors:
+        want = shapes.get(t["name"])
+        if want is None:
+            out_t.append(t["raw"])
+            continue
+        dims = [int(d) for d in reversed(want)]  # ComfyUI keeps torch's order; GGUF's is reversed
+        have = 1
+        for d in t["dims"]:
+            have *= d
+        need = 1
+        for d in dims:
+            need *= d
+        if have != need:
+            raise ValueError(f"{t['name']}: {t['dims']} doesn't hold {want}")
+        if t["type"] not in _FLOAT_TYPES:
+            block = gguf.GGML_QUANT_SIZES[gguf.GGMLQuantizationType(t["type"])][0]
+            if dims[0] % block:
+                raise ValueError(f"{t['name']}: rows of {dims[0]} don't fit its quant blocks")
+        name = t["name"].encode()
+        out_t.append(struct.pack("<Q", len(name)) + name + struct.pack("<I", len(dims))
+                     + struct.pack(f"<{len(dims)}Q", *dims)
+                     + struct.pack("<IQ", t["type"], t["offset"]))
+    kept = [raw for k, raw, _ in kvs if not k.startswith(ORIG_SHAPE)]
+    body = b"".join(kept)
+    infos = b"".join(out_t)
+    key = b"phosphor.padding"
+    fixed = 24 + len(body) + len(infos) + 8 + len(key) + 4 + 8
+    room = data_start - fixed
+    if room < 0:
+        raise ValueError("the fixed header would be longer than the original")
+    pad = struct.pack("<Q", len(key)) + key + struct.pack("<I", 8) + struct.pack("<Q", room) \
+        + b" " * room
+    head = (b"GGUF" + struct.pack("<IQQ", version, len(tensors), len(kept) + 1)
+            + body + pad + infos)
+    assert len(head) == data_start, (len(head), data_start)
+    with open(path, "rb") as fh:
+        original = fh.read(data_start)
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    with open(backup, "wb") as fh:
+        fh.write(original)
+        fh.flush()
+        os.fsync(fh.fileno())
+    with open(path, "r+b") as fh:
+        fh.write(head)
+        fh.flush()
+        os.fsync(fh.fileno())
+    return len(shapes)
+
+
+def comfy_backup_path(model: Path) -> Path:
+    return model.with_name(model.name + ".comfy-header")
 
 
 # ------------------------------------------------------------------ where it runs
@@ -398,10 +625,8 @@ def pick_device(devices: list[tuple[str, str]], gpus: list) -> tuple[str, str]:
 def command(exe: Path, plan: Plan, port: int, device: str = "", threads: int = 0) -> list[str]:
     args = [str(exe), "--listen-ip", "127.0.0.1", "--listen-port", str(port),
             "--diffusion-model", str(plan.model)]
-    for part in plan.family.parts:
-        got = plan.found.get(part.role)
-        if got is not None:
-            args += [f"--{part.role}", str(got)]
+    for role, got in plan.found.items():
+        args += [FLAGS[role], str(got)]
     if device:
         args += ["--backend", device]
     if threads:
@@ -565,8 +790,15 @@ def request(fam: Family, ask: Ask) -> dict:
         body.update(preview=ask.preview, preview_interval=1)
     if fam.kind == "video":
         body.pop("batch_count")
-        body.update(video_frames=int(ask.frames or d.get("frames", 33)),
-                    fps=int(ask.fps or d.get("fps", 16)), output_format="webm")
+        frames = int(ask.frames or d.get("frames", 33))
+        if fam.frames:  # MiniMax-H3 takes 5, 22, 39, 56...: round up to the next one
+            off, step = fam.frames
+            frames = off + max(0, -(-(frames - off) // step)) * step
+        # a soundtrack only fits stable-diffusion.cpp's own AVI writer (MJPEG and PCM);
+        # its WebM writer needs FFmpeg for audio. Phosphor turns the AVI into WebM after.
+        body.update(video_frames=frames, fps=int(d.get("fps", 16) if fam.audio
+                                                 else ask.fps or d.get("fps", 16)),
+                    output_format="avi" if fam.audio else "webm")
     else:
         body["output_format"] = "png"
     return body
@@ -605,7 +837,7 @@ def run(engine: Engine, ask: Ask, where: Path, progress=None,
     res = st.get("result") or {}
     if fam.kind == "video":
         b64 = res.get("b64_json", "")
-        ext = ".webm"
+        ext = "." + str(body.get("output_format") or "webm")
     else:
         imgs = res.get("images") or [{}]
         b64 = imgs[0].get("b64_json", "")
@@ -627,9 +859,38 @@ def run(engine: Engine, ask: Ask, where: Path, progress=None,
         settings["seed"] = info["seed"]
     if fam.kind == "video":
         settings.update(frames=res.get("frame_count") or body.get("video_frames"),
-                        fps=res.get("fps") or body.get("fps"), codec="VP8 in WebM")
+                        fps=res.get("fps") or body.get("fps"),
+                        codec="MJPEG and PCM sound in AVI" if ext == ".avi" else "VP8 in WebM")
+        if ext == ".avi":
+            webm = to_webm(data)
+            if webm is not None:
+                data, ext = webm, ".webm"
+                settings["codec"] = "VP9 and Opus sound in WebM"
     path = save(data, ext, ask.prompt, where, settings)
     return Result(path, fam.kind, secs, settings)
+
+
+def to_webm(avi: bytes, timeout: float = 900.0) -> bytes | None:
+    """AVI (MJPEG and PCM: big, but every player reads it) to WebM with VP9 video and
+    Opus sound, both open and royalty-free, with the system's ffmpeg. None when there is
+    no ffmpeg or it fails: the AVI is kept then."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="phosphor-video-") as tmp:
+        src, dst = Path(tmp) / "in.avi", Path(tmp) / "out.webm"
+        src.write_bytes(avi)
+        try:
+            r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i",
+                                str(src), "-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0",
+                                "-row-mt", "1", "-c:a", "libopus", "-b:a", "160k", str(dst)],
+                               capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0 or not dst.is_file() or dst.stat().st_size == 0:
+            return None
+        return dst.read_bytes()
 
 
 def save(data: bytes, ext: str, prompt: str, where: Path, settings: dict) -> Path:
@@ -656,8 +917,8 @@ def save(data: bytes, ext: str, prompt: str, where: Path, settings: dict) -> Pat
 
 # ------------------------------------------------------------------ the gallery
 
-MEDIA = (".png", ".jpg", ".jpeg", ".webp", ".webm", ".mp4", ".mkv", ".gif")
-VIDEO = (".webm", ".mp4", ".mkv")
+MEDIA = (".png", ".jpg", ".jpeg", ".webp", ".webm", ".mp4", ".mkv", ".avi", ".gif")
+VIDEO = (".webm", ".mp4", ".mkv", ".avi")
 
 
 def gallery(where: Path, limit: int = 500) -> list[Path]:

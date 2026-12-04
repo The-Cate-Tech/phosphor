@@ -82,3 +82,39 @@ def test_the_picker_and_model_list_mark_a_model_that_crashed(tmp_path, monkeypat
     dlg.list.setCurrentRow(0)
     text = dlg.details.toPlainText()
     assert "crashed llama-server on llama.cpp b12017" in text and "double-click to try it" in text
+
+
+def test_a_load_stopped_by_an_engine_update_is_not_held_against_the_model(tmp_path, fake_server,
+                                                                          monkeypatch):
+    """Dennis's /llama update stopped a model that was loading; the load then said "this
+    build can't run this model" and MODEL marked it failed. Stopping isn't failing."""
+    import threading
+    import time
+
+    import make_gguf
+    from phosphor import hardware
+    b = tmp_path / "b12017-cuda-13.4"
+    b.mkdir()
+    exe = b / "llama-server"
+    exe.write_text(open(fake_server).read())
+    exe.chmod(0o755)
+    monkeypatch.setenv("FAKE_LLAMA_SLOW", "20")
+    model = tmp_path / "DeepSeek-Q8_0.gguf"
+    make_gguf.write_tiny(model)
+    prof = models.Profile(name="DeepSeek-Q8_0", kind="llamacpp", source="folder",
+                          path=str(model), model="ds")
+    cfg = {"llamacpp": {"command": str(exe), "port": 18563}}
+    said = []
+
+    def update_job():
+        end = time.time() + 10
+        while time.time() < end and not (llamacpp.current and llamacpp.current.running):
+            time.sleep(0.05)
+        time.sleep(0.5)
+        llamacpp.stop_current()  # what the engine update does first
+    threading.Thread(target=update_job, daemon=True).start()
+    assert models.prepare(prof, said.append, cfg=cfg, hw=hardware.Hardware(physical_cores=2),
+                          load_timeout=30) is None
+    assert models.load_failure(prof, cfg) is None
+    assert llamacpp.last_failed is None or "Nothing is wrong with the model" in \
+        llamacpp.last_failed.last_error()

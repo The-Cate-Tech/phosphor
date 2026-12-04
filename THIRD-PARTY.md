@@ -82,6 +82,8 @@ ask, checked against Hugging Face's SHA-256.
 | Whisper `small.en` (CTranslate2 conversion), speech to text | MIT | OpenAI's Whisper | https://huggingface.co/Systran/faster-whisper-small.en |
 | The `/get` and PICK FOR ME language models | Apache-2.0, each listed in `phosphor/catalog.py` with its source | their publishers' | each entry's Hugging Face repository |
 | Parts a picture model you brought needs (CH6), offered only when it is missing, with its licence in the question: Qwen3 4B, Qwen3-VL 8B and Qwen2.5-VL 7B text encoders, UMT5-XXL, the FLUX, Qwen Image and Wan 2.2 VAEs | Apache-2.0 | their publishers' | `phosphor/pictures.py` names each repository |
+| ClipProj for Qwen3-VL 8B (`mmh3-8b-ClipProj-v3.1.safetensors`), offered for a MiniMax-H3 model | MIT | NicoLab28 | https://huggingface.co/NicoLab28/ClipProj-MiniMax-H3 |
+| MiniMax-H3's video and audio VAEs, offered only for a MiniMax-H3 model you already have (Sulphur-3 is one) | **MiniMax-H3 Community License: free use with restrictions** (said in the question) | MiniMax | https://huggingface.co/Comfy-Org/MiniMax-H3 |
 | Qwen Image 2.1's VAE, offered only for a Qwen Image 2.1 model you already have | **Qwen's research licence: non-commercial use only** (said in the question before it is fetched) | Qwen's | https://huggingface.co/Comfy-Org/Qwen-Image-2.1 |
 
 **Credit asked for by CC BY:** LibriTTS-R: Y. Koizumi, H. Zen, S. Karita, Y. Ding,

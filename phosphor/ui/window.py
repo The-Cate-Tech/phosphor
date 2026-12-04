@@ -1253,9 +1253,10 @@ class MainWindow(QMainWindow):
 
     def switch_model(self, profile, free_memory: bool = True) -> None:
         from .. import pictures
+        hint = getattr(profile, "family_hint", "")
         if (profile.is_folder and profile.not_chat
-                and pictures.family_of(profile.arch, profile.path) is not None):
-            self.pictures.open_model(profile.path, profile.arch)  # a picture model: CH6
+                and pictures.family_of(profile.arch, profile.path, hint) is not None):
+            self.pictures.open_model(profile.path, profile.arch, hint)  # a picture model: CH6
             return
         lm = self.cfg["lmstudio"]
         if profile.is_lmstudio and not profile.api_key:

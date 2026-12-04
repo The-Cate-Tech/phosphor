@@ -330,6 +330,8 @@ class ModelPicker(QDialog):
             picture = verdict is not None and verdict.kind == "picture"
             mark = (f"   ▣ {verdict.short}" if picture else f"   ✗ {verdict.short}" if verdict
                     else "")
+            if _looped(p):
+                mark = "   ↻ looped" + mark
             item = QListWidgetItem(f"{here}{star}{tag}{p.name}{size}{mark}")
             if picture:
                 item.setToolTip(verdict.why)
@@ -469,6 +471,13 @@ class ModelPicker(QDialog):
             rows += row("engine", f"Phosphor's llama-server ({llamacpp.backend_of(exe)} build)"
                         if exe else "llama-server is not installed: run install.sh again",
                         theme.LABEL if exe else theme.RED)
+            rows += row("makes", makes(p))
+            if _looped(p):
+                rows += row("design", "looped: it runs its layers "
+                            + (f"{p.loops} times" if p.loops else "several times")
+                            + " for every token, so it reasons more than its size suggests, "
+                            "and is slower per token than a plain model of the same size. "
+                            "It needs a llama.cpp that knows looped models (/llama update).")
             rows += row("file", home_short(p.path))
             if p.note:
                 rows += row("inside", p.note)
@@ -627,3 +636,21 @@ class ModelPicker(QDialog):
         models.forget_profile(p.name, self._state_path)
         self.status.setText(f"Removed the saved profile for {p.name}.")
         self._rebuild()
+
+
+def _looped(p) -> bool:
+    return bool(getattr(p, "loops", 0) or "loop" in (p.arch or "").lower())
+
+
+def makes(p) -> str:
+    """What goes in and what comes out: 'text → text', 'text → image', 'text → video with
+    sound'... so the list says which model is for what."""
+    from .. import pictures
+    if p.not_chat:
+        if "projector" in p.not_chat:
+            return "image → text, with the chat model it belongs to (not on its own)"
+        if "adapter" in p.not_chat:
+            return "changes another model (a LoRA adapter)"
+        return pictures.what_kind(p.arch, p.path, getattr(p, "family_hint", ""))
+    return "text → text" + (", and reads pictures (image → text)" if p.vision else "")
+
