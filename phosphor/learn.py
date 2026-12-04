@@ -402,6 +402,20 @@ class Fit:
     cards: int = 1  # graphics cards it is spread over
 
 
+def kv_cache_gb(size_gb: float, context: int, params_b: float = 0.0,
+                active_b: float = 0.0) -> float:
+    """The conversation memory (KV cache): about 0.015 GB per 1K tokens per billion
+    parameters for modern models (grouped-query attention); a mixture of experts behaves
+    like a smaller model here."""
+    params_b = params_b or size_gb / 0.6  # about 0.6 GB per billion at 4-bit
+    return 0.015 * min(params_b, 14 if active_b else params_b) * context / 1024
+
+
+def need_gb(size_gb: float, context: int, params_b: float = 0.0, active_b: float = 0.0) -> float:
+    """Graphics memory a model needs: its file, its conversation memory, working buffers."""
+    return size_gb + kv_cache_gb(size_gb, context, params_b, active_b) + 0.5
+
+
 def estimate_fit(size_gb: float, gpus: list, ram_gb: float, context: int = 4096,
                  params_b: float = 0.0, active_b: float = 0.0) -> Fit:
     """Rough memory and speed estimate for running a model of `size_gb` here.
@@ -411,9 +425,7 @@ def estimate_fit(size_gb: float, gpus: list, ram_gb: float, context: int = 4096,
     if size_gb <= 0:
         return Fit("unknown", 0, 0, None, "The model's size is unknown.")
     params_b = params_b or size_gb / 0.6  # about 0.6 GB per billion at 4-bit
-    # KV cache: about 0.015 GB per 1K tokens per billion parameters for modern models
-    # (grouped-query attention); a mixture of experts behaves like a smaller model here
-    kv_gb = 0.015 * min(params_b, 14 if active_b else params_b) * context / 1024
+    kv_gb = kv_cache_gb(size_gb, context, params_b, active_b)
     need = size_gb + kv_gb + 0.5  # + working buffers
     def usable(g) -> float:
         return max(0.0, g.vram_mb / 1024 * 0.95 - 0.3)  # the desktop uses some

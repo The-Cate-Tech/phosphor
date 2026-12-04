@@ -20,6 +20,40 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 Nothing yet. The plan for a picture channel (CH6) is in
 [docs/CH6-DESIGN.md](docs/CH6-DESIGN.md): written first, built after it is agreed.
 
+## 0.12.5 (2026-12-03): two graphics cards, the fastest first; the stats image follows the model
+
+Found by Dennis with an RTX 4070 Ti SUPER and an RTX 3050 in one machine: the stats
+image showed only the 3050, the model seemed to lean on the 3050, and the stats image
+kept showing the same benchmark after he switched models.
+
+- **"auto" now means the fastest card.** With two or more cards, a model that fits on
+  the fastest one (by memory speed, then size) runs there alone, and Phosphor says so:
+  "Graphics card: RTX 4070 Ti SUPER alone: the model (about 11.2 GB with its context)
+  fits on the fastest card." A model too big for it is split across every card with the
+  fastest first, so it takes the biggest share. Before, "auto" handed every card to
+  llama.cpp, which split even a model that fit on one, and the token then waited on the
+  slower card for its share every time. `/gpu` (or the card choice under MODEL) still
+  picks one card, all cards, or the CPU; "all cards" is now ordered fastest first too.
+- **The benchmark names the card that held the model**, not the busiest one. When a
+  model is split, the slower card is busier for its smaller share, so a run on the 4070
+  was reported as a run on the 3050. Every card that worked on the model is listed, and
+  a bug that skipped the first card in that list is fixed: when the busiest card was
+  second, the first card never appeared at all.
+- **The stats image lists every card the model ran on**: "RTX 4070 Ti SUPER 16 GB + RTX
+  3050 8 GB".
+- **A benchmark belongs to the model it measured.** Switching models, unloading, or
+  loading again on another card now forgets the last benchmark, so ⤓ STATS IMAGE runs a
+  fresh one for the model that is loaded instead of drawing the old model's numbers under
+  the new model's name. Every benchmark is still kept in bench.csv and on CH3's speed
+  board. The phone's /v1/bench/last answers "no benchmark yet" after a switch, for the
+  same reason.
+- **Vulkan's card numbers are matched by name.** Phosphor assumed Vulkan numbers cards in
+  PCI slot order. It doesn't have to (on Dennis's machine Vulkan0 is the 3050, in the
+  second slot), so CH4's speed estimate could use the wrong card's speed. It now uses the
+  name and memory llama-server reports for each device.
+
+Tested here against a stand-in llama-server and stand-in cards, not on two real cards.
+
 ## 0.12.4 (2026-11-14): lookups always end in an answer; the mic says when it stops
 
 Found by Dennis on his workstation with an LFM2 model and web search on: four questions

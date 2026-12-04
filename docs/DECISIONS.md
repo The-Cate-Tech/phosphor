@@ -674,3 +674,39 @@ percent of full scale moved it about one pixel), and a recorder that had stopped
 was silent). Both are fixed, and both now leave a line in `/bug`, so if the wave is
 still flat the report will say which it is, or that it is neither.
 
+## 0.12.5: two graphics cards, the fastest first
+
+**What was reported.** An RTX 4070 Ti SUPER and an RTX 3050 in one machine: the stats
+image named only the 3050; the model seemed to run mostly on the 3050; and the stats
+image showed the same benchmark after switching models, until Phosphor was restarted.
+
+**Causes, read in the code.**
+
+1. "auto" passed no device to llama-server, which then splits every model across every
+   card in proportion to free memory. In layer-split mode a token passes through each
+   card's layers in turn, so the 3050's share sets the pace and shows the higher load.
+2. The benchmark reported the busiest card, which in a split is the slower one; and the
+   loop that listed the other cards skipped the first entry of the list instead of the
+   card already reported, so the 4070 (first by bus) vanished.
+3. The last benchmark was kept until Phosphor closed, whatever model was loaded since.
+4. Vulkan device numbers were mapped to cards in PCI order, which Vulkan doesn't promise.
+
+**Decisions.**
+
+- *One card when the model fits.* Splitting a model that fits on the fast card makes
+  every token wait on the slow one. The fit test is the same estimate the picker already
+  shows (file + conversation memory + buffers), against the card's free memory as
+  llama-server reports it; while Phosphor's own model is about to be replaced, the card's
+  size is used instead, or a model switch would always look like it needs a split.
+- *Fastest means memory bandwidth*, from Phosphor's existing table, because generation
+  speed is bandwidth-bound; size breaks ties and ranks unknown cards.
+- *Say the choice.* One line names the card and why, with /gpu to change it: a choice
+  the user can't see is how this went unnoticed.
+- *A picked card is still obeyed.* "auto" changed; "GPU 1" and "all cards" mean what they
+  said (all cards is now ordered fastest first).
+- *The card reported is the one holding most of the model*, among cards that reached 10%
+  load; an idle desktop card is listed but not counted as used.
+- *Forget the benchmark on a switch, unload or reload*, not tag it and compare: anything
+  that reloads the model may change the card or the context, and a new quick benchmark
+  costs seconds.
+

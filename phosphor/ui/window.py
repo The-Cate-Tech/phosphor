@@ -616,6 +616,14 @@ class MainWindow(QMainWindow):
         threading.Thread(target=run, daemon=True).start()
 
     # ---------------------------------------------------------------- stats image
+    def forget_bench(self) -> None:
+        """The last benchmark measured a model that is no longer loaded (or not the same
+        way): the stats image, CH3 and the phone must not show its numbers beside the new
+        model's name. It stays in bench.csv and on CH3's speed board."""
+        self._last_bench = None
+        self._last_bench_text = ""
+        self._card_after_bench = False
+
     def save_stats_image(self) -> None:
         """⤓ STATS IMAGE: ask where, then save the last benchmark as a picture. With no
         benchmark yet, offer to run a quick one first and come back here when it ends."""
@@ -976,6 +984,7 @@ class MainWindow(QMainWindow):
             return False
         self.engine.cancel()
         self._unloaded = prof
+        self.forget_bench()
         self._show_unload()
         lm, say = self.cfg["lmstudio"], self.bridge.info.emit
 
@@ -1134,6 +1143,7 @@ class MainWindow(QMainWindow):
         self._unloaded = None
         self._show_unload()
         self._last_turn = {}
+        self.forget_bench()  # its numbers were another model's (or another card's)
         if profile.is_folder:
             QTimer.singleShot(0, lambda: self.commands.guide_event("folder_model_ready"))
         self._refresh_pages()

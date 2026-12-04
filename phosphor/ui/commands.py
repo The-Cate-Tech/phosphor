@@ -2188,8 +2188,20 @@ class Commands:
         eng_text = {"llamacpp": f"llama.cpp ({llamacpp.backend_of(exe)})" if exe else
                     "llama.cpp", "lmstudio": "LM Studio", "strata": "Strata"}.get(engine,
                                                                                    engine)
-        gpu = next((g for g in win.hw.gpus if g.short in (s.get("gpu") or "")
-                    or (s.get("gpu") or "") in g.name), None)
+        def hw_gpu(name: str):
+            return next((g for g in win.hw.gpus if name and (g.short in name or name in g.name)),
+                        None)
+        gpu = hw_gpu(s.get("gpu") or "")
+        used = s.get("gpus_used") or []
+        if len(used) > 1:  # a split model: every card it ran on, each with its memory
+            parts = []
+            for name in used:
+                g = hw_gpu(name)
+                parts.append(f"{g.short} {g.mem_text}" if g else name)
+            gpu_text, gpu_mem = " + ".join(parts), ""
+        else:
+            gpu_text = gpu.short if gpu else (s.get("gpu") or "")
+            gpu_mem = gpu.mem_text if gpu else ""
         return {"model": result.get("model") or win.current_model_name(),
                 "params": prof.params if prof else "", "quant": prof.quant if prof else "",
                 "arch": (info.arch if info is not None and not info.error else "")
@@ -2200,8 +2212,7 @@ class Commands:
                 "runs": s.get("runs"), "tok_s": s.get("tok_s"),
                 "prompt_tok_s": s.get("prompt_tok_s"), "first_token_s": s.get("first_token_s"),
                 "counts": s.get("counts"),
-                "gpu": gpu.short if gpu else (s.get("gpu") or ""),
-                "gpu_mem": gpu.mem_text if gpu else "",
+                "gpu": gpu_text, "gpu_mem": gpu_mem,
                 "pcie_now": s.get("pcie_now"), "pcie_max": s.get("pcie_max"),
                 "power_avg": s.get("gpu_power_avg"), "temp_max": s.get("gpu_temp_max"),
                 "cpu": win.hw.cpu_short, "cpu_gen": win.hw.cpu_generation,

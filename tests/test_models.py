@@ -413,7 +413,7 @@ def test_picker_folder_models_get_engine_settings(tmp_path):
     assert "~/Phosphor/models" in dlg.hint.text() or "models folder" in dlg.hint.text()
     labels = [dlg.device_box.itemText(i) for i in range(dlg.device_box.count())]
     assert labels[1].startswith("GPU 0: RTX 4070 Ti SUPER (16 GB, PCIe Gen4 x16")
-    assert "all cards, split by layers" in labels and labels[-1].startswith("CPU only")
+    assert "all cards, split by layers, the fastest first" in labels and labels[-1].startswith("CPU only")
     dlg.tabs.setCurrentIndex(1)  # LM Studio: the engine rows are not ours to set
     dlg.list.setCurrentRow(0)
     assert not dlg.device_box.isEnabled() and not dlg.moe.isEnabled()
