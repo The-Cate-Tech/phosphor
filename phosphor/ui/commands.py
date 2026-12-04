@@ -10,6 +10,7 @@ toward a real terminal.
 from __future__ import annotations
 
 import difflib
+import os
 import re
 import subprocess
 import textwrap
@@ -1562,7 +1563,7 @@ class Commands:
                 lines.append(f"      {p.name:<40} {p.size_gb:5.1f} GB")
         exe = llamacpp.server_binary(self.win.cfg)
         engine = (f"llama-server: {exe} ({llamacpp.backend_of(exe)} build)" if exe else
-                  "llama-server: not installed (run install.sh again)")
+                  ("llama-server: not installed (/setup fetches it)" if os.environ.get("PHOSPHOR_APPIMAGE") else "llama-server: not installed (run install.sh again)"))
         self.out("## YOUR MODEL FOLDERS\n" + "\n".join(lines) + "\n  " + engine)
         self.say("To add a model: /get fetches a small free one; /import brings over what "
                  "LM Studio or Alpaca have; or put any .gguf in the folder and /folder scan. "

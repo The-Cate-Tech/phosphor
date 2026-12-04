@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Dennis Godowsky
 # Phosphor in one line, without cloning anything:
 #
-#   curl -fsSL https://raw.githubusercontent.com/cate-tech/phosphor/main/scripts/get-phosphor.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/The-Cate-Tech/phosphor/main/scripts/get-phosphor.sh | bash
 #
 # It downloads the newest Phosphor release from GitHub, checks it against the release's
 # SHA256SUMS when one is published, unpacks it into ~/.local/share/phosphor/src and runs
@@ -18,7 +18,7 @@
 # Prefer to read it first (you should): curl -fsSL URL -o get-phosphor.sh; less it; bash it.
 set -euo pipefail
 
-REPO="${PHOSPHOR_REPO:-cate-tech/phosphor}"
+REPO="${PHOSPHOR_REPO:-The-Cate-Tech/phosphor}"
 REF="${PHOSPHOR_REF:-latest}"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/phosphor"
 DEST="$DATA/src"

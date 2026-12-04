@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+#
+# Builds Phosphor's AppImage on GitHub's own machines whenever a version is tagged
+# (v0.16.0, ...), and publishes it as that version's Release, with:
+#   Phosphor-VERSION-x86_64.AppImage         the app: runs on 64-bit Intel/AMD Linux
+#   Phosphor-VERSION-sources.tar             the source of everything inside it (the GPL
+#                                            asks for it beside the binary)
+#   Phosphor-VERSION-x86_64.AppImage.sha256  checksums of both
+# The release notes are that version's CHANGELOG.md entry (scripts/release_notes.py).
+#
+# Built here, in public, from the tagged source: anyone can read this file and the build
+# log and see exactly what went into the download. Only GitHub's own actions are used.
+#
+# Run by hand (Actions tab, "Run workflow") to rebuild a tag's AppImage, for example after
+# a failed build: give the tag, and the Release is created or its files replaced.
+
+name: AppImage
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The version tag to build (for example v0.16.0)"
+        required: true
+
+permissions:
+  contents: write  # to create the Release and upload its files; nothing else
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Notes from CHANGELOG.md
+        run: |
+          python3 scripts/release_notes.py "$TAG" > notes.md
+          {
+            echo
+            echo "---"
+            echo
+            echo "**Download:** \`Phosphor-${TAG#v}-x86_64.AppImage\` runs on 64-bit Intel and AMD Linux (Rocky, Fedora, Ubuntu, Mint, Debian, Arch...). Not Windows or macOS."
+            echo
+            echo '```bash'
+            echo "chmod +x Phosphor-${TAG#v}-x86_64.AppImage && ./Phosphor-${TAG#v}-x86_64.AppImage"
+            echo '```'
+            echo
+            echo "On its first start it asks before fetching anything (llama.cpp, the voice, Whisper's model). Check the download: \`sha256sum -c Phosphor-${TAG#v}-x86_64.AppImage.sha256\`."
+            echo
+            echo "\`Phosphor-${TAG#v}-sources.tar\` holds the source of everything inside the AppImage, as the GPL asks. The full install from source (\`./install.sh\`, adds CUDA for Whisper) is in the README."
+          } >> notes.md
+          cat notes.md
+
+      - name: Build the AppImage
+        run: scripts/build-appimage.sh dist
+
+      - name: Try it starts
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 >/dev/null
+          chmod +x dist/*.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --version
+
+      - name: SHA256SUMS
+        # one file for everything the release offers: the AppImage, its sources, and the
+        # source archive GitHub makes for the tag (scripts/get-phosphor.sh checks that one
+        # against this line before it installs anything)
+        run: |
+          curl -fsSL -o "dist/phosphor-$TAG.tar.gz" \
+            "https://github.com/${{ github.repository }}/archive/refs/tags/$TAG.tar.gz"
+          ( cd dist && sha256sum *.AppImage *-sources.tar "phosphor-$TAG.tar.gz" > SHA256SUMS )
+          rm "dist/phosphor-$TAG.tar.gz"  # GitHub already offers it on the release page
+          cat dist/SHA256SUMS
+
+      - name: Publish the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Phosphor ${TAG#v}: $(python3 scripts/release_notes.py "$TAG" --title)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$title" --notes-file notes.md
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "$title" --notes-file notes.md --verify-tag
+          fi
