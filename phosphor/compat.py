@@ -24,6 +24,7 @@ from __future__ import annotations
 import os
 import threading
 from dataclasses import dataclass
+import re
 from pathlib import Path
 
 _cache: dict[tuple, bool | None] = {}
@@ -92,6 +93,16 @@ def knows_arch(arch: str, exe: str | None) -> bool | None:
     return found
 
 
+# architectures named by another program's own GGUF format, which llama.cpp can't open:
+# arch -> (the program, llama.cpp's name for it, what to do instead)
+OTHER_FORMATS = {
+    "gptoss": ("Ollama", "gpt-oss",
+               "The llama.cpp copy of the same model is ggml-org/gpt-oss-20b-GGUF "
+               "(gpt-oss-20b-MXFP4.gguf, 12.1 GB, Apache-2.0): /get gpt-oss-20b downloads "
+               "it into your models folder. (gpt-oss-120b: ggml-org/gpt-oss-120b-GGUF.)"),
+}
+
+
 def _ggml_lib(exe: str | None) -> Path | None:
     if not exe:
         return None
@@ -139,7 +150,8 @@ def what_it_is(info) -> str:
 
 
 def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
-          header_error: str = "", new_quants: str = "", family_hint: str = "") -> Verdict | None:
+          header_error: str = "", new_quants: str = "", family_hint: str = "",
+          missing_parts: str = "") -> Verdict | None:
     """Everything known about whether the file at `path` (whose header said `arch`) will
     run on the llama-server `exe`. None: nothing against it."""
     from . import llamacpp, loadfail
@@ -164,10 +176,24 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
             return Verdict("not_chat", "not a chat model",
                            f"This is {not_chat}: it has no text tokenizer, so llama.cpp can't "
                            "chat with it.", blocks=True)
+        if re.search(r"rocmfp", Path(path).name, re.I):
+            return Verdict("not_chat", "needs a patched engine for AMD cards",
+                           f"This is {not_chat}, quantised to ROCmFP: a format of its own that "
+                           "only a stable-diffusion.cpp built with its maker's patch reads, "
+                           "and that patch targets AMD (ROCm) cards. No stock engine opens it, "
+                           "and it won't run on NVIDIA. For LTX-2.5 on NVIDIA use the GGUF "
+                           "transformer from vantagewithai/LTX-2.5-GGUF with Lightricks' own "
+                           "encoder and VAEs (CH6 names them).", blocks=True)
         kind = pictures.what_kind(arch, path, family_hint)
         return Verdict("not_chat", f"{kind}: CH6 can't run it yet",
                        f"This is {not_chat}: {kind}. It doesn't chat. "
                        f"{pictures.why_not(arch, path)} ComfyUI runs it today.", blocks=True)
+    if missing_parts:
+        return Verdict("missing", "a piece of it is missing",
+                       f"This model is split into pieces and these aren't in its folder: "
+                       f"{missing_parts}. Put them beside the first piece (same folder, names "
+                       "unchanged) and it loads; until then llama.cpp can't open it.",
+                       blocks=True)
     failed = loadfail.get(path, build or "?") if exe else None
     if failed:
         crashed = failed.get("crashed")
@@ -184,6 +210,13 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
                        f"Its weights use {', '.join(unknown)}, a quantisation newer than "
                        f"llama.cpp {build or 'here'}. /llama update fetches the newest "
                        "llama.cpp (the current one is kept; /llama use goes back).")
+    other = OTHER_FORMATS.get((arch or "").lower())
+    if other is not None:
+        return Verdict("other_format", f"made for {other[0]}, not llama.cpp",
+                       f"This file was packed for {other[0]}: it names its architecture "
+                       f"'{arch}', which llama.cpp calls '{other[1]}', and lays its tensors "
+                       f"out {other[0]}'s way, so no llama.cpp build can open it. {other[2]}",
+                       blocks=True)
     known = knows_arch(arch, exe)
     if known is False:
         return Verdict("newer", "needs a newer llama.cpp",
@@ -209,4 +242,5 @@ def check_profile(profile, exe: str | None) -> Verdict | None:
     return check(profile.path, exe, arch=profile.arch, not_chat=profile.not_chat,
                  header_error=profile.header_error,
                  new_quants=getattr(profile, "new_quants", ""),
-                 family_hint=getattr(profile, "family_hint", ""))
+                 family_hint=getattr(profile, "family_hint", ""),
+                 missing_parts=getattr(profile, "missing_parts", ""))

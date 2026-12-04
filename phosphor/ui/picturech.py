@@ -43,6 +43,7 @@ Esc stops a drawing. HUSH stops it too.
   /neg TEXT       what to keep out (/neg clears it)
   /frames N       video models: how many frames (/fps N too)
   /preview on     a rough picture every step while it draws (/preview off)
+  /parts          what the model still needs, and where from
   /stop           stop the picture engine and free its memory
   /folder         open the pictures folder"""
 
@@ -323,6 +324,14 @@ class PictureChannel(QObject):
                 self.say("The picture engine is stopped; its memory is free.")
             elif word == "folder":
                 self._open(self.folder())
+            elif word == "parts":
+                if self.plan is None:
+                    raise ValueError("pick a picture model first (/model N)")
+                self.notes = (self.plan.missing_text() or "Every part is here.").splitlines()
+                for p in self.plan.missing:
+                    if p.gated:
+                        self.notes.append(f"  {p.page}/blob/main/{p.filename}")
+                self.refresh()
             else:
                 self.say(f"/{word}: not a CH6 command. /help lists them.")
         except ValueError as exc:
@@ -546,6 +555,26 @@ class PictureChannel(QObject):
 
     def _offer_parts(self) -> None:
         plan = self.plan
+        gated = [p for p in plan.missing if p.gated]
+        if gated:
+            # Hugging Face wants an account for these, and Phosphor never signs in for you
+            self._want = ""
+            lines = [f"{plan.family.title} needs files Hugging Face only hands out after a "
+                     "free sign-in and accepting their licence. Sign in, download these, and "
+                     "put them in any of your models folders (names unchanged): Phosphor "
+                     "finds them by name.", ""]
+            for p in gated:
+                lines.append(f"{p.local_name}  ({p.size_mb / 1000:.1f} GB, {p.license})")
+                lines.append(f"  {p.page}/blob/main/{p.filename}")
+            box = QMessageBox(QMessageBox.Information, f"{plan.family.title}: files to fetch",
+                              "\n".join(lines), QMessageBox.Ok, self.win)
+            box.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            if not getattr(self, "_quiet", False):
+                box.exec()
+            self.say(f"{plan.family.title} still needs: "
+                     + ", ".join(p.local_name for p in gated) + " (sign-in files; see the "
+                     "list, or /parts).")
+            return
         lines = [plan.missing_text(), "",
                  f"They go in {pictures.parts_folder(self.model_folders())} and are checked "
                  "against Hugging Face's SHA-256. Download them now?"]

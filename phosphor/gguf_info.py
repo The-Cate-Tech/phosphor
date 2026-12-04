@@ -57,6 +57,7 @@ class ModelInfo:
     mtp_layers: int = 0  # multi-token prediction heads (<arch>.nextn_predict_layers)
     new_types: list[int] = field(default_factory=list)  # quant types newer than gguf-py
     family_hint: str = ""  # what the tensors say a picture model is ("minimax_h3")
+    table_bytes: int = 0  # a per-layer token table (Qwen4's n-grams, Gemma's PLE): a lookup
     loops: int = 0  # a looped model: how many times it runs its layers per token (0: unknown)
     error: str = ""
 
@@ -306,6 +307,8 @@ def read_info(path: str | Path) -> ModelInfo:
             info.n_params += int(t.n_elements)
             if not info.mtp_layers and ".nextn." in t.name:  # heads without the key
                 info.mtp_layers = 1
+            if t.name.startswith("per_layer_token_embd"):
+                info.table_bytes += n  # read a row at a time: fine in system RAM
             if t.name.startswith("audio_patch_proj"):  # MiniMax-H3, whatever the header says
                 info.family_hint = "minimax_h3"
             m = _BLOCK.match(t.name)

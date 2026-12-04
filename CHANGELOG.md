@@ -19,6 +19,28 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.15.1 (2026-12-04): search, Qwen 4, and plain answers for files that can't run
+
+- **MODEL has a search box.** Type anywhere in the window (or Ctrl+F) and the list
+  narrows as you type; every word must match the name, the file, the architecture or the
+  quant ("qwen 27b", "heretic q4", "vision"). Enter takes the only match; Esc clears.
+- **Split models missing a piece say which one.** Qwen 4 (unsloth) comes in two files,
+  and the second holds its n-gram table; with only the first, MODEL said it "failed on
+  b12774". It now names the missing file (and says when it is still downloading), and an
+  old failure is dropped once the piece arrives.
+- **Qwen 4's 11.5 GB n-gram table stays in system RAM** (`-ot per_layer_token_embd=CPU`,
+  unsloth's advice), and the memory estimate leaves it out. It is looked up a row per
+  token, so RAM costs nothing and the card keeps its room for the model. Gemma's
+  per-layer embeddings get the same.
+- **Files made for other programs say so.** gpt-oss packed by Ollama (architecture
+  "gptoss") can't open in any llama.cpp; MODEL says so and that `/get gpt-oss-20b` fetches
+  the llama.cpp copy (ggml-org, 12.1 GB, Apache-2.0). Files quantised to ROCmFP need their
+  maker's patched stable-diffusion.cpp for AMD cards; MODEL says that too.
+- **LTX-2.5 video with sound in CH6** (the GGUF transformer, e.g. vantagewithai's). Its
+  encoder and VAEs are behind Hugging Face's sign-in, which Phosphor never uses for you,
+  so CH6 lists them with links and finds them by name once they're in a models folder
+  (`/parts` shows the list again). Untested on a real card.
+
 ## 0.15.0 (2026-12-04): runs on a computer with no internet
 
 - **Offline packs, made by one command** (`scripts/make-offline-packs.sh`, once, on a

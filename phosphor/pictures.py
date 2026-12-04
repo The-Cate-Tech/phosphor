@@ -173,6 +173,7 @@ class Part:
     find: str  # regex (lowercase file name) for a copy already on disk
     note: str = ""
     avoid: str = r"mmproj"
+    gated: bool = False  # Hugging Face wants a (free) account for it: you fetch it yourself
 
     @property
     def url(self) -> str:
@@ -268,6 +269,23 @@ _H3_AUDIO_VAE = Part(
     "8e505d95dd15", r"minimax[-_]?h3[-_]audio[-_]vae",
     "makes the 32 kHz stereo soundtrack. Same licence as the video VAE", avoid="")
 
+_LTX25_TE = Part(
+    "llm", "LTX-2.5's Gemma 4 12B with projection (the text encoder)", "Lightricks/LTX-2.5",
+    "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors", 26260,
+    "LTX-2 Community License", "ef7243612fda",
+    r"gemma[-_ ]?4.*with[-_ ]?proj.*ltx", "reads your prompt for LTX-2.5; Google's own "
+    "Gemma 4 can't stand in for it", avoid=r"mmproj|rocmfp", gated=True)
+_LTX25_VAE = Part(
+    "vae", "LTX-2.5 conv video VAE", "Lightricks/LTX-2.5",
+    "vae/ltx-2.5-video-vae-conv-bf16.safetensors", 1450, "LTX-2 Community License",
+    "685b06ee3d9b", r"ltx[-_ ]?2\.?5.*video[-_ ]?vae[-_ ]?conv",
+    "turns LTX-2.5's result into frames (the conv one: the default VAE isn't supported)",
+    avoid=r"rocmfp", gated=True)
+_LTX25_AVAE = Part(
+    "audio_vae", "LTX-2.5 audio VAE", "Lightricks/LTX-2.5",
+    "vae/ltx-2.5-audio-vae-bf16.safetensors", 360, "LTX-2 Community License", "c52733d37f6a",
+    r"ltx[-_ ]?2\.?5.*audio[-_ ]?vae", "makes the soundtrack", avoid=r"rocmfp", gated=True)
+
 # The SHA-256 prefixes above are what Hugging Face listed when this was written; the
 # download itself is checked against the full SHA-256 Hugging Face reports (getmodel).
 
@@ -301,6 +319,14 @@ FAMILIES = {
         prefer=(("llm", r"qwen[-_ ]?3[-_ ]?vl[-_ ]?32b.*(minimax|h3)", ("connector",)),)),
 }
 
+FAMILIES["ltx25-dev"] = Family(
+    "ltx25-dev", "LTX-2.5", "video", (_LTX25_TE, _LTX25_VAE, _LTX25_AVAE),
+    {"steps": 20, "cfg": 3.0, "width": 768, "height": 512, "sampler": "euler",
+     "frames": 33, "fps": 24},
+    tested=False, note="video with sound: not yet tried on a real card here",
+    does="text → video with sound; image → video too (first and last frame)",
+    audio=True, frames=(1, 8), licence="LTX-2 Community License")
+
 # What CH6 can't run yet, said plainly in MODEL instead of a bare "not a chat model"
 VIDEO_ARCHS = ("wan", "ltx", "ltxv", "hunyuan", "hunyuan_video", "mochi", "cosmos",
                "minimax", "cogvideo", "skyreels")
@@ -316,6 +342,8 @@ def family_of(arch: str, filename: str, hint: str = "") -> Family | None:
     a = (arch or "").lower()
     n = Path(filename or "").name.lower()
     turbo = "turbo" in n
+    if re.search(r"ltx[-_ ]?2[._]?5", n) and not re.search(r"gemma|vae|rocmfp", n):
+        return FAMILIES["ltx25-dev"]
     if hint == "minimax_h3" or a.startswith("minimax") or re.search(
             r"minimax[-_ ]?h3|sulphur[-_ ]?3|hyperflow[-_ ]?h3", n):
         return FAMILIES["minimax-h3-fl2va"]
@@ -380,7 +408,8 @@ class Plan:
         lines = [f"{self.family.title} needs {len(self.missing)} more file"
                  f"{'s' if len(self.missing) > 1 else ''} ({total:.1f} GB):"]
         for p in self.missing:
-            lines.append(f"  {p.local_name}  {p.size_mb / 1000:.1f} GB  {p.repo}  [{p.license}]")
+            how = "  (sign in to Hugging Face to fetch it)" if p.gated else ""
+            lines.append(f"  {p.local_name}  {p.size_mb / 1000:.1f} GB  {p.repo}  [{p.license}]{how}")
             lines.append(f"    {p.note}")
         return "\n".join(lines)
 

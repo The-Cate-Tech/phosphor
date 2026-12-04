@@ -115,3 +115,82 @@ def test_a_vision_file_is_paired_only_when_it_surely_belongs(tmp_path):
     m.write_bytes(b"GGUF")
     p.write_bytes(b"GGUF")
     assert projector_for(m) == p  # alone with its model in its own folder
+
+
+# ------------------------------------------------------------------ 0.15.1
+
+def _split_gguf(folder: Path, stem: str, arch: str, table: bool = False) -> Path:
+    import gguf
+    import numpy as np
+    first = folder / f"{stem}-00001-of-00002.gguf"
+    w = gguf.GGUFWriter(str(first), arch)
+    w.add_block_count(1)
+    w.add_tokenizer_model("gpt2")
+    w.add_tensor("blk.0.attn_q.weight", np.zeros((16, 16), dtype=np.float16))
+    if table:
+        w.add_tensor("per_layer_token_embd.weight", np.zeros((64, 64), dtype=np.float16))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    return first
+
+
+def test_a_split_model_missing_a_piece_says_which(tmp_path):
+    from phosphor import compat, models
+    first = _split_gguf(tmp_path, "Qwen4-35B-A3B-UD-IQ4_NL", "qwen4exp")
+    second = tmp_path / "Qwen4-35B-A3B-UD-IQ4_NL-00002-of-00002.gguf"
+    (tmp_path / (second.name + ".part")).write_bytes(b"half")
+    prof = [p for p in models.scan_folders([tmp_path]) if "Qwen4" in p.name][0]
+    assert prof.missing_parts == f"{second.name} (still downloading)"
+    v = compat.check_profile(prof, None)
+    assert v.kind == "missing" and second.name in v.why and v.blocks
+    second.write_bytes(b"GGUF")
+    prof = [p for p in models.scan_folders([tmp_path]) if "Qwen4" in p.name][0]
+    v = compat.check_profile(prof, None)
+    assert prof.missing_parts == "" and (v is None or v.kind != "missing")
+    assert first.exists()
+
+
+def test_a_token_table_stays_in_system_ram(tmp_path):
+    from phosphor import gguf_info, models
+    first = _split_gguf(tmp_path, "Qwen4-35B-A3B-UD-IQ4_NL", "qwen4exp", table=True)
+    assert gguf_info.read_info(first).table_bytes == 64 * 64 * 2
+    assert models.table_args(11.5, []) == (["-ot", "per_layer_token_embd=CPU"],
+                                           models.table_args(11.5, [])[1])
+    assert "11.5 GB token table stays in system RAM" in models.table_args(11.5, [])[1]
+    assert models.table_args(11.5, ["--ple", "x"]) == ([], "")  # your own choice wins
+    assert models.table_args(0.1, []) == ([], "")
+
+
+def test_files_for_other_programs_say_so_and_what_to_get(tmp_path):
+    from phosphor import compat
+    for f in ("gpt-oss-20b.gguf", "gemma4-12b-heretic-with-proj-ltx-2.5-Q8_0_ROCMFPX.gguf"):
+        (tmp_path / f).write_bytes(b"GGUF")
+    v = compat.check(str(tmp_path / "gpt-oss-20b.gguf"), None, arch="gptoss")
+    assert v.kind == "other_format" and v.short == "made for Ollama, not llama.cpp"
+    assert "/get gpt-oss-20b" in v.why and "ggml-org/gpt-oss-20b-GGUF" in v.why
+    v = compat.check(str(tmp_path / "gemma4-12b-heretic-with-proj-ltx-2.5-Q8_0_ROCMFPX.gguf"),
+                     None, not_chat="a video model (no architecture named)")
+    assert v.short == "needs a patched engine for AMD cards" and "won't run on NVIDIA" in v.why
+
+
+def test_ltx25_is_a_ch6_family_whose_sign_in_parts_are_listed_not_fetched(tmp_path):
+    from phosphor import pictures
+    fam = pictures.family_of("", "ltx-2.5-22b-dev-transformer-Q4_K_M.gguf")
+    assert fam.key == "ltx25-dev" and fam.audio and fam.does.startswith("text → video with sound")
+    assert pictures.family_of("", "gemma4-12b-with-proj-ltx-2.5-Q8_0.gguf") is None  # a part
+    m = tmp_path / "ltx-2.5-22b-dev-transformer-Q4_K_M.gguf"
+    m.write_bytes(b"GGUF")
+    plan = pictures.plan_for(m, "", [tmp_path])
+    assert [p.role for p in plan.missing] == ["llm", "vae", "audio_vae"]
+    assert all(p.gated for p in plan.missing) and "sign in" in plan.missing_text()
+    (tmp_path / "gemma4-12b-heretic-with-proj-ltx-2.5-Q8_0_ROCMFPX.gguf").write_bytes(b"x")
+    assert pictures.plan_for(m, "", [tmp_path]).missing[0].role == "llm"  # ROCm one ignored
+    for f in ("gemma4-12b-with-proj-ltx-2.5-Q8_0.gguf", "ltx-2.5-video-vae-conv-bf16.safetensors",
+              "ltx-2.5-audio-vae-bf16.safetensors"):
+        (tmp_path / f).write_bytes(b"x")
+    plan = pictures.plan_for(m, "", [tmp_path])
+    assert plan.ready
+    body = pictures.request(plan.family, pictures.Ask("waves", frames=30))
+    assert body["video_frames"] == 33 and body["output_format"] == "avi"

@@ -634,3 +634,31 @@ def test_whisper_lists_and_switches_the_kept_models(app, win, monkeypatch, tmp_p
     assert win.cfg["stt"]["model"] == "large-v3-turbo" and wm.chosen({}, tmp_path) == \
         "large-v3-turbo"
     assert "kept by Phosphor (offline)" in printed(win)
+
+
+def test_the_model_picker_searches_as_you_type(app, win, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from phosphor import models
+    from phosphor.ui.picker import ModelPicker
+    for n in ("Qwen3.5-9B-Q4_K_M", "Qwen3.5-27B-Q4_K_M", "gemma-4-E4B-heretic-Q4_K_M",
+              "dolphin3-8b"):
+        make = __import__("make_gguf")
+        make.write_tiny(tmp_path / f"{n}.gguf")
+    found = models.scan_folders([tmp_path])
+    dlg = ModelPicker(win.cfg, None, win, hw=HW, known=found, discover=lambda: found)
+    dlg._tab = "phosphor"
+    dlg._rebuild()
+    total = dlg.list.count()
+    assert total >= 4
+    dlg.list.setFocus()
+    rows = lambda: [dlg.list.item(i).text().lower() for i in range(dlg.list.count())]  # noqa: E731
+    QTest.keyClicks(dlg.list, "qwen")  # typing on the list goes to the search box
+    assert dlg.search.text() == "qwen" and dlg.list.count() < total
+    # names and architectures both count (a Qwen-architecture model without the name too)
+    assert sum("qwen3.5" in r for r in rows()) == 2 and not any("dolphin" in r for r in rows())
+    dlg.search.setText("qwen3.5 27b")
+    assert len(rows()) == 1 and "27b" in rows()[0] and "1 of" in dlg.hint.text()
+    QTest.keyClick(dlg, Qt.Key_Escape)
+    assert dlg.search.text() == "" and dlg.list.count() == total
+    dlg.reject()
