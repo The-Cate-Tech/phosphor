@@ -710,3 +710,44 @@ image showed the same benchmark after switching models, until Phosphor was resta
   that reloads the model may change the card or the context, and a new quick benchmark
   costs seconds.
 
+## 0.13.0: cards off, Strata in words, MTP, fonts
+
+**Cards off.** Asked for after 0.12.5: keep the RTX 3050 out of models, Strata included.
+
+- *Everywhere, not per model* (Dennis's choice): one switch, honoured by every program
+  Phosphor starts. A per-model rule would leave Strata and Whisper deciding for
+  themselves.
+- *By PCI slot*, with the name as fallback: the index changes when cards are added or
+  moved; the slot doesn't.
+- *Strata through the environment*, not a flag: Strata's own options aren't Phosphor's
+  to guess, but every CUDA and ggml program honours CUDA_VISIBLE_DEVICES (with
+  CUDA_DEVICE_ORDER=PCI_BUS_ID, so CUDA counts like nvidia-smi) and
+  GGML_VK_VISIBLE_DEVICES. Written into the command line on CH1, so it's visible.
+- *Name the one card left.* With a card off, llama-server left to itself would use it, so
+  "auto" with one card on passes that card explicitly.
+
+**Strata in words.** Dennis's complaint was that its state is unclear. The status line
+now says which of four states it is in, with a timer and Strata's own last line while
+starting; nothing else about how Strata is started changed.
+
+**MTP.**
+
+- *Detected from the file*, not the name: `<arch>.nextn_predict_layers` in the header,
+  or `.nextn.` tensors where an older converter left the key out.
+- *On by default when it can run*, 2 tokens drafted: published measurements on a 16 GB
+  card show 2 as the usual best for dense models; it costs context room, so /mtp 1 and
+  /mtp off are one command away.
+- *Checked against the build* (`--help` lists draft-mtp), so an old llama.cpp gets an
+  explanation instead of a crash on an unknown flag.
+- *Marked on benchmarks*: drafting changes tokens per second; an unmarked comparison
+  would mislead the benchmark side of Phosphor.
+
+**Fonts.**
+
+- *Bundled, not downloaded:* the same font on every computer, no network call, and the
+  licence (OFL 1.1) allows shipping them with GPL software. 2 MB.
+- *Two choices* (Dennis's request: modern ones and a bleeding one), screen and interface
+  separately, because a display face that works for buttons is tiring for paragraphs.
+- *Proportional faces are allowed on the screen* even though it is a character grid: the
+  bleeding faces are the point, and ragged columns are the honest cost, said when chosen.
+

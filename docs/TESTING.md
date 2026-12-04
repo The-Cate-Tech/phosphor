@@ -27,6 +27,20 @@ say so in the `/testlog` note.
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
 
+## New in 0.13.0
+
+1. **Card off.** `/gpu off N` for the 3050. Load a folder model: CH1 names the 4070 alone,
+   and `nvidia-smi` shows nothing of Phosphor's on the 3050. Pick Strata: CH1's command
+   starts with `env CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=...`, and Strata
+   stays off the 3050. `/gpu on N` and reload: it can be used again.
+2. **Strata's status line.** Pick Strata from stopped: the status line counts up with its
+   last line, then says READY. Stop it from a terminal: STOPPED.
+3. **MTP.** With an `-MTP` GGUF: CH1 says "MTP on"; `/bench` with and without (`/mtp off`)
+   and compare. Strata: `/mtp on`, UNLOAD, RELOAD; check CH1's command and whether Strata
+   accepts `--mtp on`.
+4. **Fonts.** `/font screen vt323`, `/font ui creepster`, `/font screen nosifer`,
+   `/font reset`; restart Phosphor and check the choice is kept.
+
 ## New in 0.12.5
 
 1. **The card choice.** Load a model that fits on the 4070 Ti SUPER: CH1 says

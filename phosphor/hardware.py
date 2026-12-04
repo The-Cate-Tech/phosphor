@@ -491,7 +491,21 @@ def detect() -> Hardware:
 
 # ------------------------------------------------------------------ choices
 
-def strata_command(hw: Hardware, port: int = 8081) -> str:
+def strata_mtp_setting() -> str:
+    """What /mtp chose for Strata: auto | on | off (kept in models.json)."""
+    from . import models
+    v = str(models.load_state().get("strata_mtp") or "auto")
+    return v if v in ("auto", "on", "off") else "auto"
+
+
+def set_strata_mtp(value: str) -> None:
+    from . import models
+    state = models.load_state()
+    state["strata_mtp"] = value
+    models.save_state(state)
+
+
+def strata_command(hw: Hardware, port: int = 8081, mtp: str | None = None) -> str:
     """The `strata launch` line for this machine.
 
     Small cards (< 12 GB) get the settings proven on the 8 GB laptop: no draft
@@ -502,8 +516,12 @@ def strata_command(hw: Hardware, port: int = 8081) -> str:
     """
     cmd = (f"strata launch --family qwen36 --model ud-q4_k_xl --vision off "
            f"--port {port}")
-    if 0 < hw.max_vram_gb < 12:
-        cmd += " --mtp off --context 8k"
+    mtp = mtp or strata_mtp_setting()
+    small = 0 < hw.max_vram_gb < 12
+    if mtp == "on":
+        cmd += " --mtp on" + (" --context 8k" if small else "")
+    elif mtp == "off" or small:  # auto: a small card has no room for the draft layer
+        cmd += " --mtp off" + (" --context 8k" if small else "")
     if shutil.which("systemd-run") and hw.ram_gb:
         cap = max(8, round(hw.ram_gb) - 4)
         cmd = f"systemd-run --user --scope -p MemoryMax={cap}G -p MemorySwapMax=0 {cmd}"
@@ -523,7 +541,8 @@ def whisper_placement(hw: Hardware, setting: str, cuda_ok: bool,
     if setting.startswith("cuda"):
         idx = int(setting.split(":")[1]) if ":" in setting else 0
         return "cuda", idx
-    nv = hw.nvidia_gpus
+    from . import cards
+    nv = cards.usable(hw.nvidia_gpus)  # never a card switched off for Phosphor
     if not cuda_ok or len(nv) < 2:
         return "cpu", 0
     busiest = max(nv, key=lambda g: g.used_mb)

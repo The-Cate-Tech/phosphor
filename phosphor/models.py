@@ -190,6 +190,9 @@ class Profile:
     context: int = 0  # the context length it is loaded with (0 = unknown)
     # how Phosphor's own llama-server should run a folder model
     device: str = "auto"  # auto | cpu | CUDA0 | Vulkan1 | CUDA0,CUDA1 ...
+    mtp_heads: int = 0  # the file has multi-token prediction heads (from its header)
+    mtp: str = "auto"  # auto (on when the file has heads) | on | off   (/mtp)
+    mtp_draft: int = 2  # tokens drafted per step (/mtp 1..4)
     want_context: int = 0  # 0 = the model's default, trimmed to fit memory
     cpu_moe: int = 0  # experts in system RAM: 0 none, N first N layers, -1 all
     # what the folder scan learned from the header (see compat.py)
@@ -228,6 +231,9 @@ class Profile:
         p.want_context = int(p.want_context or 0)
         p.cpu_moe = int(p.cpu_moe or 0)
         p.device = str(p.device or "auto")
+        p.mtp = str(p.mtp or "auto") if str(p.mtp or "auto") in ("auto", "on", "off") else "auto"
+        p.mtp_draft = min(4, max(1, int(p.mtp_draft or 2)))
+        p.mtp_heads = int(p.mtp_heads or 0)
         if not isinstance(p.extra, dict):
             p.extra = {}
         return p
@@ -718,8 +724,40 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 reasoning=(info.think == "switch" or _thinks_by_name(rel)
                            or "qwen3" in info.arch.lower()),
                 not_chat=not_chat, header_error=info.error, license=info.license,
+                mtp_heads=info.mtp_layers,
             ).with_style("plain")
     return list(out.values())
+
+
+def mtp_state(profile: "Profile", exe: str) -> tuple[bool, str]:
+    """Whether llama-server runs this model with multi-token prediction, and why (or why
+    not), in words. MTP lets a model with drafting heads guess the next few tokens and
+    check them in one pass: often 25-65% faster generation, for a little memory."""
+    from . import llamacpp
+    if profile.mtp == "off":
+        return False, "MTP is off for this model (/mtp auto or /mtp on turns it on)."
+    if not profile.mtp_heads:
+        if profile.mtp == "on":
+            return False, ("This file has no MTP heads, so MTP can't run. Models that have "
+                           "them are usually published with -MTP in the name.")
+        return False, "This model has no MTP heads."
+    if not llamacpp.supports_mtp(exe):
+        return False, ("This model has MTP heads, but this llama.cpp build doesn't know "
+                       "draft-mtp yet. /llama update fetches a newer one.")
+    return True, (f"MTP on: the model drafts {profile.mtp_draft} token"
+                  f"{'s' if profile.mtp_draft != 1 else ''} ahead with its own heads "
+                  "(/mtp off, or /mtp 1-4 for how many).")
+
+
+def mtp_args(profile: "Profile", exe: str, say=None) -> list[str]:
+    """llama-server's flags for MTP, when it runs (mtp_state); said either way when the
+    model has heads or you asked for it."""
+    on, why = mtp_state(profile, exe)
+    if say and (profile.mtp_heads or profile.mtp == "on"):
+        say(why)
+    if not on:
+        return []
+    return ["--spec-type", "draft-mtp", "--spec-draft-n-max", str(profile.mtp_draft)]
 
 
 def model_folders(cfg: dict, path: Path | None = None) -> list[Path]:
@@ -1078,6 +1116,7 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
                                      getattr(hw, "gpus", []) or [], say, need_mb=need_mb,
                                      engine_running=cur_srv is not None and cur_srv.running)
     extra = list(extra)
+    extra += mtp_args(profile, exe, say)
     if "-np" not in extra and "--parallel" not in extra:
         extra += ["-np", "1"]  # one person is talking: one slot, not four
     cmd = llamacpp.build_command(exe, profile.path, port=port, alias=alias,

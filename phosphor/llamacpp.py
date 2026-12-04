@@ -143,6 +143,26 @@ def match_device(devices: list[Device], gpu, all_gpus: list | None = None) -> De
     return by_mem[0] if len(by_mem) == 1 else None
 
 
+_help_cache: dict[str, str] = {}
+
+
+def help_text(exe: str, timeout: float = 20.0) -> str:
+    """`llama-server --help`, once per build: what this build's flags are."""
+    if exe not in _help_cache:
+        try:
+            r = subprocess.run([exe, "--help"], capture_output=True, text=True,
+                               timeout=timeout, stdin=subprocess.DEVNULL)
+            _help_cache[exe] = r.stdout + r.stderr
+        except (OSError, subprocess.SubprocessError):
+            _help_cache[exe] = ""
+    return _help_cache[exe]
+
+
+def supports_mtp(exe: str) -> bool:
+    """This build can draft with a model's own MTP heads (--spec-type draft-mtp)."""
+    return "draft-mtp" in help_text(exe)
+
+
 def device_speed(dev: Device) -> tuple:
     """How fast a card runs a model: its memory bandwidth (what token generation waits
     on), then its size. An unknown card ranks by size alone, after the known ones."""
@@ -207,53 +227,98 @@ def gpu_for_id(dev_id: str, gpus: list):
     return None
 
 
+def vulkan_numbers(gpus: list) -> dict:
+    """gpu index -> its Vulkan number, from what llama-server listed (Vulkan's order need
+    not follow the PCI bus). Empty when no Vulkan build has been asked yet."""
+    out = {}
+    for _, devs in list(_devices_cache.values()):
+        for d in devs:
+            if d.id.lower().startswith("vulkan"):
+                g = device_gpu(d, gpus)
+                if g is not None:
+                    out[g.index] = int(re.sub(r"\D", "", d.id) or 0)
+    return out
+
+
+def device_gpu(d: Device, gpus: list):
+    """The hardware.GPU behind one of llama-server's devices, or None."""
+    g = gpu_for_id(d.id, gpus)
+    if g is not None:
+        return g
+    named = [g for g in gpus if g.short and g.short.lower() in d.name.lower()]
+    return named[0] if len(named) == 1 else None
+
+
 def resolve_device(spec: str, exe: str, gpus: list, say=None, need_mb: int = 0,
                    engine_running: bool = False) -> str:
     """The picker stores what you meant ('auto', 'cpu', 'gpu:1', 'gpu:all'); llama-server
     wants its own device names ('CUDA0', 'Vulkan1,Vulkan0'). Already-real names pass
-    through. When a GPU can't be matched, 'auto' is used and the reason said.
+    through.
 
-    'auto' with two or more cards: the fastest card alone when the model fits
-    (need_mb), every card fastest first when not (choose_auto)."""
+    'auto' with two or more cards: the fastest card alone when the model fits (need_mb),
+    every card fastest first when not (choose_auto). Cards switched off (/gpu off N,
+    cards.py) are never given to llama-server, whatever was picked; when that leaves one
+    card it is named explicitly, since llama-server left to itself would use them all."""
+    from . import cards
     spec = (spec or "auto").strip()
-    if spec == "auto":
-        devs = list_devices(exe)
-        if len(devs) < 2:
-            return "auto"
+    if spec in ("cpu", "none"):
+        return "cpu"
+    if not spec.startswith("gpu:") and spec != "auto":
+        return spec  # llama.cpp's own names, written by hand
+    all_devs = list_devices(exe)
+    if not all_devs:
+        if spec != "auto" and say:
+            say("This llama-server sees no graphics card (a CPU-only build, or the driver "
+                "is missing), so the model runs on the CPU.")
+        return "cpu" if spec != "auto" else "auto"
+    on_ids = {id(g) for g in cards.usable(gpus)}
+    devs = [d for d in all_devs
+            if (g := device_gpu(d, gpus)) is None or id(g) in on_ids]
+    some_off = len(devs) < len(all_devs)
+
+    def auto() -> str:
+        if not devs:
+            if say:
+                say("Every graphics card is switched off for Phosphor (/gpu lists them), "
+                    "so the model runs on the CPU.")
+            return "cpu"
+        if len(devs) == 1:
+            if not some_off:
+                return "auto"
+            if say:
+                say(f"Graphics card: {devs[0].name.replace('NVIDIA GeForce ', '')} (the "
+                    "only one switched on).")
+            return devs[0].id  # named, or llama-server would use the others too
         chosen, why = choose_auto(devs, need_mb, engine_running)
         if say and why:
             say("Graphics card: " + why + " (/gpu chooses another.)")
         return chosen
-    if spec in ("cpu", "none") or not spec.startswith("gpu:"):
-        return "cpu" if spec == "none" else spec
-    devs = list_devices(exe)
-    if not devs:
-        if say:
-            say("This llama-server sees no graphics card (a CPU-only build, or the driver "
-                "is missing), so the model runs on the CPU.")
-        return "cpu"
+
+    if spec == "auto":
+        return auto()
     want = spec[4:]
-    pool = [g for g in gpus if not g.integrated] or list(gpus)
     if want == "all":
-        found = []
-        for g in pool:
-            d = match_device(devs, g, gpus)
-            if d is not None and d not in found:
-                found.append(d)
-        # the fastest first: it takes the biggest share of the layers, and the output
-        return ",".join(d.id for d in fastest_first(found)) if found else "auto"
+        # every card that is on, the fastest first: it takes the biggest share of the
+        # layers, and the output
+        pool = [d for d in devs if not (device_gpu(d, gpus) and device_gpu(d, gpus).integrated)]
+        return ",".join(d.id for d in fastest_first(pool or devs)) if devs else auto()
     try:
         idx = int(want)
     except ValueError:
-        return "auto"
+        return auto()
     gpu = next((g for g in gpus if g.index == idx), None)
-    d = match_device(devs, gpu, gpus) if gpu is not None else None
+    if gpu is not None and id(gpu) not in on_ids:
+        if say:
+            say(f"GPU {idx} ({gpu.short}) is switched off (/gpu on {idx} switches it back "
+                "on), so Phosphor picks from the cards that are on.")
+        return auto()
+    d = match_device(all_devs, gpu, gpus) if gpu is not None else None
     if d is None:
         if say:
             say(f"llama-server can't see GPU {idx}"
                 + (f" ({gpu.short})" if gpu is not None else "")
-                + f"; it sees {', '.join(x.id + ' ' + x.name for x in devs)}. Using auto.")
-        return "auto"
+                + f"; it sees {', '.join(x.id + ' ' + x.name for x in all_devs)}. Using auto.")
+        return auto()
     return d.id
 
 

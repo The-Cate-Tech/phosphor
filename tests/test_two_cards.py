@@ -158,3 +158,93 @@ def test_switching_models_forgets_it_too(app, win):
     prof = win.engine.profile
     win.switch_model(prof)  # loading again (another card, another context) counts too
     assert pump(app, lambda: win.server_online() and win._last_bench is None, 20)
+
+
+# ------------------------------------------------------------------ 0.13.0: cards switched off
+
+from phosphor import cards  # noqa: E402
+
+
+def test_a_card_switched_off_is_remembered_by_its_slot():
+    assert cards.usable(CARDS) == CARDS
+    cards.set_off(CARDS[0], True)
+    assert cards.is_off(CARDS[0]) and not cards.is_off(CARDS[1])
+    assert cards.usable(CARDS) == [CARDS[1]] and cards.off_names(CARDS) == ["RTX 3050"]
+    moved = hardware.GPU(4, "NVIDIA GeForce RTX 3050", 8192, bus_id="0000:05:00.0")
+    assert cards.is_off(moved)  # renumbered, same slot: still off
+    cards.set_off(CARDS[0], False)
+    assert cards.usable(CARDS) == CARDS
+
+
+def test_with_the_3050_off_auto_names_the_4070_alone_even_for_a_big_model():
+    cards.set_off(CARDS[0], True)
+    said = []
+    got = llamacpp.resolve_device("auto", "/x/llama-server", CARDS, said.append, need_mb=19_000)
+    assert got == "Vulkan1"  # named: left alone, llama-server would use the 3050 too
+    assert "only one switched on" in said[0]
+
+
+def test_all_cards_leaves_out_one_switched_off():
+    cards.set_off(CARDS[0], True)
+    assert llamacpp.resolve_device("gpu:all", "/x/llama-server", CARDS) == "Vulkan1"
+
+
+def test_picking_a_card_that_is_off_falls_back_to_the_ones_on():
+    cards.set_off(CARDS[0], True)
+    said = []
+    assert llamacpp.resolve_device("gpu:0", "/x/llama-server", CARDS, said.append,
+                                   need_mb=9_000) == "Vulkan1"
+    assert "switched off" in said[0] and "/gpu on 0" in said[0]
+
+
+def test_every_card_off_means_the_cpu():
+    for g in CARDS:
+        cards.set_off(g, True)
+    said = []
+    assert llamacpp.resolve_device("auto", "/x/llama-server", CARDS, said.append) == "cpu"
+    assert "CPU" in said[0]
+
+
+def test_programs_phosphor_starts_see_only_the_cards_that_are_on():
+    assert cards.program_env(CARDS) == {}  # nothing off: nothing set
+    cards.set_off(CARDS[0], True)
+    env = cards.program_env(CARDS, vulkan_ids=llamacpp.vulkan_numbers(CARDS))
+    assert env["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID" and env["CUDA_VISIBLE_DEVICES"] == "1"
+    assert env["GGML_VK_VISIBLE_DEVICES"] == "1"  # the 4070 is Vulkan1 on this machine
+    assert cards.env_prefix(env).startswith("env CUDA_DEVICE_ORDER=PCI_BUS_ID ")
+
+
+def test_whisper_never_goes_on_a_card_that_is_off():
+    nv = [hardware.GPU(0, "NVIDIA GeForce RTX 4070 Ti SUPER", 16376, used_mb=12000,
+                       bus_id="0000:01:00.0"),
+          hardware.GPU(1, "NVIDIA GeForce RTX 3050", 8192, used_mb=300, bus_id="0000:05:00.0")]
+
+    class HW:
+        nvidia_gpus = nv
+    assert hardware.whisper_placement(HW(), "auto", cuda_ok=True) == ("cuda", 1)
+    cards.set_off(nv[1], True)
+    assert hardware.whisper_placement(HW(), "auto", cuda_ok=True) == ("cpu", 0)
+
+
+def test_gpu_off_and_on_commands(app, win):
+    win.hw.gpus = list(CARDS)
+    win._send_text("/gpu off 0")
+    assert cards.is_off(CARDS[0]) and "is off for Phosphor" in printed(win)
+    win._send_text("/gpu")
+    assert "OFF  RTX 3050" in printed(win)
+    win._send_text("/gpu on 0")
+    assert not cards.is_off(CARDS[0])
+    win._send_text("/gpu off 9")
+    assert "No GPU 9" in printed(win)
+
+
+def test_strata_starts_without_the_card_that_is_off(app, win, monkeypatch):
+    win.hw.gpus = list(CARDS)
+    cards.set_off(CARDS[0], True)
+    ran = []
+    monkeypatch.setattr(win.term, "run", ran.append)
+    win.cfg["strata"]["command"] = "strata launch --family qwen36"
+    assert win._start_strata_monitor() == ""
+    assert ran[0].startswith("env CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 ")
+    assert ran[0].endswith("strata launch --family qwen36")
+    assert "without the cards switched off" in printed(win)

@@ -54,6 +54,7 @@ class ModelInfo:
     tokenizer: str = ""  # tokenizer.ggml.model: every text model has one; image models don't
     general_type: str = ""  # general.type: "model", or "mmproj" for a vision projector
     license: str = ""  # general.license, as the file states it (apache-2.0, mit, llama3.1...)
+    mtp_layers: int = 0  # multi-token prediction heads (<arch>.nextn_predict_layers)
     error: str = ""
 
     @property
@@ -250,6 +251,8 @@ def read_info(path: str | Path) -> ModelInfo:
             info.n_expert_used = int(_scalar(r, f"{arch}.expert_used_count", 0) or 0)
             info.n_ctx_train = int(_scalar(r, f"{arch}.context_length", 0) or 0)
             info.n_embd = int(_scalar(r, f"{arch}.embedding_length", 0) or 0)
+            # MTP: extra layers that draft the next tokens, for llama.cpp's draft-mtp
+            info.mtp_layers = int(_scalar(r, f"{arch}.nextn_predict_layers", 0) or 0)
             tpl = str(_scalar(r, "tokenizer.chat_template", "") or "")
             info.think = ("switch" if "enable_thinking" in tpl
                           else "always" if "<think>" in tpl else "")
@@ -259,6 +262,8 @@ def read_info(path: str | Path) -> ModelInfo:
         for t in r.tensors:
             n = int(t.n_bytes)
             info.n_params += int(t.n_elements)
+            if not info.mtp_layers and ".nextn." in t.name:  # heads without the key
+                info.mtp_layers = 1
             m = _BLOCK.match(t.name)
             if m:
                 ly = layers.setdefault(int(m.group(1)), LayerBytes(int(m.group(1))))

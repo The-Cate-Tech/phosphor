@@ -267,13 +267,26 @@ def next_name(name: str | None = None) -> str:
     return ORDER[(i + 1) % len(ORDER)]
 
 
+UI_FONT_OVERRIDE = ""  # an interface font chosen with /font (typefaces.py): wins over the look's
+
+
+def set_ui_font(family: str) -> None:
+    """Use `family` for buttons and labels in every look ('' = each look's own)."""
+    global UI_FONT_OVERRIDE, UI_FONT, STYLESHEET
+    UI_FONT_OVERRIDE = family
+    UI_FONT = f'"{family}", ' + THEMES[CURRENT]["UI_FONT"] if family else THEMES[CURRENT]["UI_FONT"]
+    STYLESHEET = stylesheet()
+
+
 def apply(name: str) -> str:
     """Make `name` the current look (unknown names fall back to CRT). Returns the name."""
-    global CURRENT, STYLESHEET
+    global CURRENT, STYLESHEET, UI_FONT
     name = name if name in THEMES else "crt"
     for key, value in THEMES[name].items():
         if key.isupper():
             globals()[key] = dict(value) if isinstance(value, dict) else value
+    if UI_FONT_OVERRIDE:
+        UI_FONT = f'"{UI_FONT_OVERRIDE}", ' + THEMES[name]["UI_FONT"]
     CURRENT = name
     STYLESHEET = stylesheet()
     return name

@@ -235,6 +235,13 @@ class MainWindow(QMainWindow):
         self._scanning = False
         self._scan_waiters: list = []
         self._ch1_strata = False  # is CH1 running Strata (not a shell)?
+        # Strata's state, in words on the status line (strata_status): when it was started,
+        # and whether it has answered since
+        self._strata_began: float | None = None
+        self._strata_answered = False
+        self._strata_timer = QTimer(self)
+        self._strata_timer.setInterval(1000)
+        self._strata_timer.timeout.connect(self._strata_tick)
         self._ch1_shell = False  # is CH1 a shell you opened?
         self._load_cancel = None  # set while a model is loading: the MODEL button cancels it
         self._ch1_engine = False  # is CH1 showing llama-server's log?
@@ -330,6 +337,10 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- layout
     def _build(self) -> None:
+        from .. import typefaces
+        from .fontload import load_bundled
+        load_bundled()  # Phosphor's own fonts, for /font
+        theme.set_ui_font(typefaces.chosen(self.cfg["ui"])[1].family)
         self.setStyleSheet(theme.STYLESHEET)
         root = QWidget(objectName="root")
         self.setCentralWidget(root)
@@ -567,7 +578,15 @@ class MainWindow(QMainWindow):
         self._autostart = None  # you chose Strata: the folder model must not also start
         self._ch1_shell = False
         self._ch1_strata = True
-        self.term.run(strata_command(self.cfg, self.hw))
+        self._strata_began, self._strata_answered = time.monotonic(), False
+        self._strata_timer.start()
+        from .. import cards
+        env = cards.program_env(self.hw.gpus, vulkan_ids=llamacpp.vulkan_numbers(self.hw.gpus))
+        if env:
+            self._note("Strata starts without the cards switched off for Phosphor ("
+                       + ", ".join(cards.off_names(self.hw.gpus)) + "). /gpu on N brings one "
+                       "back.", theme.DIM)
+        self.term.run(cards.env_prefix(env) + strata_command(self.cfg, self.hw))
         self.term.setFocus()
         return ""
 
@@ -694,6 +713,27 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(msg, 8000)
         return name
 
+    def set_fonts(self, screen=None, interface=None, size: int | None = None) -> tuple:
+        """/font: another screen font, interface font or size, live, and remembered.
+        Returns (screen face, interface face, size) as they now are."""
+        from .. import typefaces
+        cur_screen, cur_ui, cur_size = typefaces.chosen(self.cfg["ui"])
+        choice = typefaces.load()
+        if screen is not None:
+            choice["screen"], cur_screen = screen.key, screen
+        if interface is not None:
+            choice["ui"], cur_ui = interface.key, interface
+        if size is not None:
+            choice["size"], cur_size = size, size
+        typefaces.save(choice)
+        self.term.set_screen_font(cur_screen.family, typefaces.drawn_size(cur_screen, cur_size))
+        if interface is not None:
+            theme.set_ui_font(cur_ui.family)
+            self.setStyleSheet(theme.STYLESHEET)
+            for w in self.findChildren(QWidget):
+                w.update()
+        return cur_screen, cur_ui, cur_size
+
     def _shell(self) -> None:
         if self._ch1_shell and self.term.running:
             self.term.terminate()  # the button reads "CLOSE SHELL" while one is open
@@ -705,7 +745,11 @@ class MainWindow(QMainWindow):
         self.term.setFocus()
 
     def _on_ch1_finished(self, _code: int) -> None:
+        if self._ch1_strata and self._strata_began is not None and not self._strata_answered:
+            self._note("Strata stopped before it answered: CH1 shows its last words, "
+                       "and /bug keeps them.", theme.RED)
         self._ch1_strata = False
+        self._strata_began = None
         self._ch1_shell = False
 
     def _close_strata_monitor(self) -> None:
@@ -725,8 +769,56 @@ class MainWindow(QMainWindow):
             self.bridge.server.emit(self.client.ping())
         threading.Thread(target=run, daemon=True).start()
 
+    # ---------------------------------------------------------------- Strata, in words
+    def strata_status(self) -> tuple[str, str]:
+        """(what the status line says about Strata, its colour), or ('', '') when Strata
+        isn't the engine. STARTING (with the time it has taken and the last thing it
+        printed on CH1), READY, NOT ANSWERING (running, but stopped answering), STOPPED."""
+        prof = self.engine.profile
+        is_strata = (prof is None or prof.kind == "strata") or self._ch1_strata
+        if not is_strata:
+            return "", ""
+        up = self._server_model is not None
+        running = self.term.running and self._ch1_strata
+        if up:
+            return f"STRATA: READY  {self._server_model}", theme.GREEN
+        if running and not self._strata_answered and self._strata_began is not None:
+            secs = int(time.monotonic() - self._strata_began)
+            last = self.term.last_line(70)
+            return (f"STRATA: STARTING {secs // 60}:{secs % 60:02d}"
+                    + (f"  · {last}" if last else "  · loading its model"), theme.AMBER)
+        if running:
+            return "STRATA: NOT ANSWERING  (it is running: CH1 shows what it says)", theme.RED
+        return "STRATA: STOPPED  (pick it under MODEL to start it)", theme.DIM
+
+    def _show_strata_status(self) -> bool:
+        text, color = self.strata_status()
+        if not text:
+            return False
+        self.server_label.setText(text)
+        self.server_label.setStyleSheet(f"color: {color};")
+        return True
+
+    def _strata_tick(self) -> None:
+        """Once a second while Strata is starting or is the engine: the status line
+        counts up, and every 5 s Strata is asked whether it answers yet."""
+        if not self._show_strata_status():
+            self._strata_timer.stop()
+            return
+        n = getattr(self, "_strata_ticks", 0) + 1
+        self._strata_ticks = n
+        if n % 5 == 0:
+            self._poll_server()
+
     def _on_server(self, model) -> None:
         self._server_model = model
+        if model is not None and self._strata_began is not None and not self._strata_answered:
+            self._strata_answered = True
+            secs = time.monotonic() - self._strata_began
+            self._note(f"Strata is ready ({secs:.0f} s to start).", theme.GREEN)
+        prof_ = self.engine.profile
+        if (prof_ is None or prof_.kind == "strata") and not self._strata_timer.isActive():
+            self._strata_timer.start()
         if model is None:
             self.server_label.setText(f"SERVER: offline  ({self.client.base})")
             self.server_label.setStyleSheet(f"color: {theme.DIM};")
@@ -746,6 +838,7 @@ class MainWindow(QMainWindow):
                     if path and os.path.exists(path):
                         self._strata_model_path = path
                 self.run_bg(lambda: llamacpp.props(url), got)
+        self._show_strata_status()  # Strata's state in words, over the plain SERVER line
 
     # ---------------------------------------------------------------- voice
     def _toggle_voice(self, on: bool) -> None:
@@ -1099,9 +1192,16 @@ class MainWindow(QMainWindow):
             "take a minute or two...")
         limit = float(self.cfg["strata"].get("start_timeout", 600))
         began = time.monotonic()
+        next_word = 30.0
         while time.monotonic() - began < limit:
             if cancel.is_set():
                 return None
+            waited = time.monotonic() - began
+            if waited >= next_word:  # say how it is going, every 30 s, in its own words
+                next_word += 30.0
+                last = self.term.last_line(80)
+                say(f"Strata is still starting ({waited:.0f} s)"
+                    + (f". It last said: {last}" if last else "; it hasn't printed anything yet."))
             ids = models.server_ids(profile.url)
             if ids is not None:
                 return ids
@@ -1215,7 +1315,8 @@ class MainWindow(QMainWindow):
         if prof is not None and prof.is_folder:
             if srv is not None and srv.running:
                 devs = srv.report.devices()
-                return ",".join(devs) if devs else "CPU"
+                mtp = " +MTP" if "draft-mtp" in (srv.cmd or []) else ""  # kept in bench.csv
+                return (",".join(devs) if devs else "CPU") + mtp
             return llamacpp.describe_device(prof.device, self.hw.gpus)
         return ""
 
