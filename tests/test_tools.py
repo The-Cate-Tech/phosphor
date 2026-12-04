@@ -102,9 +102,15 @@ def test_web_search(web):
     assert "[1] Laudato si'" in out and "vatican/content/francesco/en" in out
 
 
-def test_web_search_reports_block(web):
+def test_web_search_reports_block(web, monkeypatch):
     with pytest.raises(tools.ToolError, match="being refused"):
         tools.ddg_search("blocked query")
+    # asking again while refused never reaches DuckDuckGo: that only stretches the block
+    asked = []
+    monkeypatch.setattr(tools, "_ddg_once", lambda *a, **k: asked.append(a) or ([], []))
+    with pytest.raises(tools.ToolError, match="paused for"):
+        tools.ddg_search("another query")
+    assert asked == []
 
 
 def test_web_search_falls_back_to_lite(web, monkeypatch):

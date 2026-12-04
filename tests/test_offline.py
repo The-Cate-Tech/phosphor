@@ -156,8 +156,7 @@ def test_a_token_table_stays_in_system_ram(tmp_path):
     from phosphor import gguf_info, models
     first = _split_gguf(tmp_path, "Qwen4-35B-A3B-UD-IQ4_NL", "qwen4exp", table=True)
     assert gguf_info.read_info(first).table_bytes == 64 * 64 * 2
-    assert models.table_args(11.5, []) == (["-ot", "per_layer_token_embd=CPU"],
-                                           models.table_args(11.5, [])[1])
+    assert models.table_args(11.5, [])[0] == []  # llama.cpp keeps it in RAM itself; -ot broke --fit
     assert "11.5 GB token table stays in system RAM" in models.table_args(11.5, [])[1]
     assert models.table_args(11.5, ["--ple", "x"]) == ([], "")  # your own choice wins
     assert models.table_args(0.1, []) == ([], "")

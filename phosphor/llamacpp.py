@@ -219,7 +219,9 @@ def tensor_split(spec: str, exe: str, need_mb: int, engine_running: bool = False
     devs = {d.id: d for d in list_devices(exe)}
     if not all(i in devs for i in ids):
         return ""
-    left = need_mb * 1.1
+    # a split by hand switches llama.cpp's --fit off, so it must really fit: the estimate,
+    # a tenth more, and each card's own working buffers (about a gigabyte apiece)
+    left = need_mb * 1.1 + 1024 * len(ids)
     shares = []
     for i in ids:
         room = max(0, usable_mb(devs[i], engine_running))
@@ -533,6 +535,15 @@ _GENERIC = re.compile(r"exiting due to|failed to load model|load_model: failed|"
                       r"llama_model_load_from_file|error loading model$|"
                       r"main: exiting|init: failed to initialize", re.I)
 _STAMP = re.compile(r"^\s*[\d.]+\s+[EWI]\s+")
+
+
+_OOM = re.compile(r"out of memory|cudaMalloc failed|unable to allocate|failed to allocate|"
+                  r"ErrorOutOfDeviceMemory|hipMalloc failed", re.I)
+
+
+def out_of_memory(error: str) -> bool:
+    """Did a load fail for want of graphics memory?"""
+    return bool(_OOM.search(error or ""))
 
 
 def _meaning(reason: str) -> str:

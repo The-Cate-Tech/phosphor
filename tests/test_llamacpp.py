@@ -405,3 +405,31 @@ def test_a_running_phosphors_server_is_not_reaped(tmp_path, monkeypatch):
     finally:
         srv.kill()
         owner.kill()
+
+
+def test_out_of_memory_retries_with_fit_then_a_shorter_context(fake_server, tmp_path,
+                                                               monkeypatch):
+    folder = tmp_path / "models"
+    folder.mkdir()
+    write_tiny(folder / "tiny.gguf")
+    prof = models.scan_folders([folder], port=18557)[0]
+    prof.device = "CUDA0,CUDA1"
+    prof.want_context = 32768
+    monkeypatch.setattr(llamacpp, "tensor_split", lambda *a, **k: "0.80,0.20")
+    cfg = {"llamacpp": {"command": fake_server, "port": 18557}}
+    said = []
+    # a hand-made split switches --fit off; out of memory -> try again without it
+    monkeypatch.setenv("FAKE_LLAMA_FAIL_IF_TS", "1")
+    assert models.prepare(prof, said.append, cfg=cfg, load_timeout=30) == "tiny"
+    assert "-ts" not in llamacpp.current.cmd
+    assert any("placing it itself" in s for s in said)
+    llamacpp.stop_current()
+    monkeypatch.delenv("FAKE_LLAMA_FAIL_IF_TS")
+    # still out of memory with a long conversation -> 8,192 tokens
+    said.clear()
+    monkeypatch.setenv("FAKE_LLAMA_FAIL_CTX_OVER", "8192")
+    assert models.prepare(prof, said.append, cfg=cfg, load_timeout=30) == "tiny"
+    cmd = llamacpp.current.cmd
+    assert cmd[cmd.index("-c") + 1] == "8192"
+    assert any("8,192-token" in s for s in said)
+    llamacpp.stop_current()
