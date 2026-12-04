@@ -1039,3 +1039,9 @@ anyone can trace back to its source and build log matters more than convenience.
 GitHub's own actions run in that build. The offline packs are not published: they hold
 other people's model weights under their own licences, and hosting them would make
 Cate-Tech their distributor. They stay a script you run on your own computer.
+
+**Releases are tagged on Dennis's computer.** The session that writes Phosphor can push
+code to GitHub but not tags, so a release is two steps: the code goes to main, then
+`scripts/tag-release.sh` (run by Dennis) tags the version with its CHANGELOG entry and
+pushes the tag, and GitHub builds and publishes it. That keeps the last step, the one
+that puts a download in front of the public, in the owner's hands.
