@@ -1,6 +1,6 @@
 # Phosphor
 
-*by Cate-Tech* · free software, [GPL-3.0-or-later](LICENSE) · [what it stands on](THIRD-PARTY.md)
+*by Cate-Tech* · free software, [GPL-3.0-or-later](LICENSE) · [what it stands on](THIRD-PARTY.md) · [how it got here](docs/HISTORY.md)
 
 A retro voice front-end for local AI that stands on its own: drop any `.gguf` model in `~/Phosphor/models` and Phosphor runs it itself with llama.cpp, no other app needed. It can also drive the [Strata](https://github.com/Niko1221/Strata) engine or your LM Studio library when you have them. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a natural-sounding offline voice (Kokoro, Apache-2.0) reads the answer to you while a green soundwave moves with it.
 
