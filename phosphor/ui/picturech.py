@@ -698,7 +698,9 @@ class PictureChannel(QObject):
                 self._want = ""
                 msg = str(result) or type(result).__name__
                 self.say("Stopped." if msg == "stopped" else f"{what} failed: {msg}")
-                self.reply = None
+                reply, self.reply = self.reply, None
+                if reply is not None:
+                    reply("failed", msg)
                 return
             done(result)
         self.win.run_bg(lambda: work(prog, cancel), finish)

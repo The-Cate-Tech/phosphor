@@ -625,11 +625,25 @@ def save_modes(modes: dict) -> None:
         pass
 
 
-def image_tool(cfg: dict, on_picture: Callable | None = None) -> Tool:
+def image_tool(cfg: dict, on_picture: Callable | None = None,
+               local_draw: Callable | None = None) -> Tool:
+    """local_draw(): a function that queues a picture for Phosphor's own picture engine,
+    or None when there's no picture model to draw with (then the image server draws)."""
     from . import images
 
     def run(prompt: str, size: str = "", limit: int = 0, timeout: float = 0,
             cancel=None) -> str:
+        local = local_draw() if local_draw is not None else None
+        if local is not None:
+            # Phosphor's own picture engine (CH6). It needs the graphics card this chat
+            # model is on, so it draws once this answer is finished, and loads the chat
+            # model again afterwards: nothing to wait for here
+            local(prompt)
+            return ("The picture is queued: Phosphor's own picture engine draws it as soon "
+                    "as this answer ends (it borrows the graphics card for a minute or so, "
+                    "then this chat continues as before), and it appears in the chat. You "
+                    "cannot see it: tell the user in a sentence what you asked for, and "
+                    "don't describe details you can't know.")
         try:
             pic = images.generate(cfg, prompt, size=size, cancel=cancel)
         except images.ImageError as exc:
@@ -671,10 +685,14 @@ class Toolbox:
         self.limit = int(t.get("max_result_chars", 2500))
         self.timeout = float(t.get("timeout_s", 12))
         self.on_picture: Callable | None = None  # set by the window: show it
+        # set by the window: returns a function that queues a picture for CH6's engine
+        # (a picture model is in your folders), or None
+        self.local_pictures: Callable | None = None
         self.remember = remember
         self.all: dict[str, Tool] = {tool.name: tool for tool in BUILTIN}
         self.all[IMAGE_TOOL] = image_tool(cfg, lambda pic: self.on_picture and
-                                          self.on_picture(pic))
+                                          self.on_picture(pic),
+                                          lambda: self.local_pictures and self.local_pictures())
         for tool in extra or []:
             self.all[tool.name] = tool
         self.modes: dict[str, str] = {}
@@ -692,6 +710,8 @@ class Toolbox:
             return False, "not installed"
         if name == IMAGE_TOOL:
             from . import images
+            if self.local_pictures is not None and self.local_pictures() is not None:
+                return True, "your picture model, through CH6's engine"
             server = images.find(self.cfg)
             if server:
                 return True, f"{server.label} at {server.url.split('//', 1)[-1]}"

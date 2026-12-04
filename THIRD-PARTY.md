@@ -79,7 +79,7 @@ ask, checked against Hugging Face's SHA-256.
 |---|---|---|---|
 | Kokoro 82M v1.0 (ONNX export), the default voice | Apache-2.0 | public domain, Apache/MIT and CC BY audio plus synthetic audio, per its model card. Its CC BY sources: Koniwa `tnc` (CC BY 3.0) and SIWIS (CC BY 4.0) | https://huggingface.co/hexgrad/Kokoro-82M, https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX |
 | Piper `en_US-libritts_r-medium`, the light voice | MIT | LibriTTS-R (CC BY 4.0) | https://huggingface.co/rhasspy/piper-voices |
-| Whisper `small.en` (CTranslate2 conversion), speech to text | MIT | OpenAI's Whisper | https://huggingface.co/Systran/faster-whisper-small.en |
+| Whisper `small.en` (CTranslate2 conversion), speech to text; inside the AppImage since 0.16.2 | MIT | OpenAI's Whisper | https://huggingface.co/Systran/faster-whisper-small.en |
 | The `/get` and PICK FOR ME language models | Apache-2.0, each listed in `phosphor/catalog.py` with its source | their publishers' | each entry's Hugging Face repository |
 | The starter model in the offline packs: Gemma 4 E4B heretic (refusals removed by llmfan46), Q4_K_M, and Gemma 4 E4B's vision projector | Apache-2.0 | Google (Gemma 4); llmfan46 | https://huggingface.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF |
 | Whisper models in the offline packs (CTranslate2 conversions) | MIT | OpenAI (Whisper); SYSTRAN; Mobius Labs (large-v3-turbo) | https://huggingface.co/Systran |

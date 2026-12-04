@@ -193,3 +193,20 @@ def test_ltx25_is_a_ch6_family_whose_sign_in_parts_are_listed_not_fetched(tmp_pa
     assert plan.ready
     body = pictures.request(plan.family, pictures.Ask("waves", frames=30))
     assert body["video_frames"] == 33 and body["output_format"] == "avi"
+
+
+def test_the_appimages_whisper_is_found_after_your_own(tmp_path, monkeypatch):
+    from phosphor import whisper_models as wm
+    share = tmp_path / "share"
+    (share / "whisper" / "small.en").mkdir(parents=True)
+    (share / "whisper" / "small.en" / "model.bin").write_bytes(b"x")
+    data = tmp_path / "data"
+    monkeypatch.setattr(wm, "DATA_DIR", data)
+    monkeypatch.setenv("PHOSPHOR_SHARE", str(share))
+    assert wm.path_for("small.en") == str(share / "whisper" / "small.en")
+    assert wm.installed() == ["small.en"]
+    (data / "whisper" / "small.en").mkdir(parents=True)
+    (data / "whisper" / "small.en" / "model.bin").write_bytes(b"y")
+    assert wm.path_for("small.en") == str(data / "whisper" / "small.en")  # yours first
+    monkeypatch.delenv("PHOSPHOR_SHARE")
+    assert wm.bundled_root() is None

@@ -19,6 +19,26 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.16.2 (2026-12-04): your chat model asks for pictures; switching back and forth holds
+
+- **A chat model can have pictures drawn.** Gemma 4 and the like read pictures but can't
+  draw them (Google's model card: text out only; no setting changes that). What they can
+  do is ask: with TOOLS on and a picture model in your folder, "draw me a lighthouse in a
+  storm" makes the model write a detailed picture prompt and call `generate_image`, and
+  CH6's engine draws it once the answer is finished. The picture appears in the chat.
+- **After a picture made from the chat, the chat model comes back.** CH6 needs the
+  graphics card the chat model is on, so it set the model aside, and you were left with
+  nothing loaded (or "staying on" a model that wasn't). Now a picture asked for in the
+  chat (the model's tool, `/image`, 🖼) loads the same chat model again when it is done,
+  or when it fails. Pictures drawn on CH6 itself still leave the card to CH6, as before.
+- **Switching from a picture model back to a chat model doesn't run out of memory.** The
+  picture engine was stopped and the chat model loaded at once, while the card still held
+  the engine's memory. The load now waits (in the background) until the card has let go.
+- **A load that fails says what is really loaded**: "nothing: no model is loaded now
+  (↻ RELOAD brings back ...)" instead of naming a model that wasn't.
+- **The AppImage carries Whisper small.en** (about 485 MB, MIT), checked against its
+  SHA-256 when GitHub builds it: the mic works from the first start, no download.
+
 ## 0.16.1 (2026-12-04): the mic works on two-card machines
 
 - **Whisper no longer fails with "libcublas.so.12 is not found".** On a computer with two

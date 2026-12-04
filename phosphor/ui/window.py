@@ -237,6 +237,9 @@ class MainWindow(QMainWindow):
         self.client = StrataClient(cfg["strata"]["url"], cfg["strata"].get("model", ""))
         self.engine = VoiceEngine(cfg, registry, cb, client=self.client)
         self.engine.toolbox.on_picture = b.picture.emit
+        self.engine.toolbox.local_pictures = self._local_picture_queue
+        self._queued_pictures: list[str] = []  # asked for by the model, drawn after its turn
+        self._reload_after_picture = None  # the chat model CH6 set aside for a chat picture
         self.task = saved_task()  # CHAT, WRITE... or None: the model's own settings
         self.last_picture = None
         self._drawing = None  # set while /image draws: HUSH stops it
@@ -1302,11 +1305,14 @@ class MainWindow(QMainWindow):
                 and pictures.family_of(profile.arch, profile.path, hint) is not None):
             self.pictures.open_model(profile.path, profile.arch, hint)  # a picture model: CH6
             return
+        pic_engine = None
         if self.pictures.engine is not None and self.pictures.engine.running():
             # the picture engine would keep its model in graphics memory, and llama.cpp
-            # would put the chat model's layers in system RAM around it
-            self.pictures.stop_engine()
-            self._note("Stopped the picture engine to free the card for the chat model.",
+            # would put the chat model's layers in system RAM around it. It is stopped in
+            # the load's own thread, which then waits until the card has really let go:
+            # loading straight after the process ended ran out of memory
+            pic_engine, self.pictures.engine = self.pictures.engine, None
+            self._note("Stopping the picture engine to free the card for the chat model.",
                        theme.DIM)
         lm = self.cfg["lmstudio"]
         if profile.is_lmstudio and not profile.api_key:
@@ -1326,6 +1332,12 @@ class MainWindow(QMainWindow):
         def run():
             model_id = None
             try:
+                if pic_engine is not None:
+                    pid = pic_engine.pid()
+                    pic_engine.stop()
+                    if not pictures.wait_card_released(pid):
+                        say("The picture engine has stopped but the card hasn't let go of "
+                            "its memory yet; loading anyway.")
                 if not profile.is_folder and free_memory and llamacpp.stop_current():
                     say("Stopped Phosphor's llama-server to free GPU memory.")
                 if profile.source == "builtin":
@@ -1416,12 +1428,12 @@ class MainWindow(QMainWindow):
         self._show_model()
         if model_id is None and was_cancelled:
             self._note(f"Load cancelled. Staying on "
-                       f"{(self.engine.profile.name if self.engine.profile else 'Strata')}.",
+                       f"{self._staying_on()}.",
                        theme.AMBER)
             return
         if model_id is None:
             self._note(f"{profile.name} is not available; staying on "
-                       f"{(self.engine.profile.name if self.engine.profile else 'Strata')}.",
+                       f"{self._staying_on()}.",
                        theme.AMBER)
             return
         self._apply_profile(profile, model_id)
@@ -1438,6 +1450,19 @@ class MainWindow(QMainWindow):
                    f"{web}, temperature {profile.temperature:g}). Conversation memory was "
                    "cleared.", theme.GREEN)
         self._poll_server()
+
+    def _staying_on(self) -> str:
+        """What is really answering after a load that didn't happen: the model before it,
+        or nothing, if that one was unloaded (for CH6, say) or never loaded."""
+        prof = self.engine.profile
+        if prof is None:
+            return "Strata"
+        if self._unloaded is not None or (prof.is_folder and (
+                llamacpp.current is None or not llamacpp.current.running)):
+            return ("nothing: no model is loaded now (MODEL picks one"
+                    + (", ↻ RELOAD brings back " + self._unloaded.name
+                       if self._unloaded is not None else "") + ")")
+        return prof.name
 
     def _apply_profile(self, profile, model_id) -> None:
         self.no_model = False
@@ -2048,12 +2073,58 @@ class MainWindow(QMainWindow):
             return
         self.term.chat_event("picture", picture_cells(img, 48), caption)
 
+    def _local_picture_queue(self):
+        """(any thread) For the model's generate_image: a function that queues a picture
+        for CH6's engine, or None when there's no picture model (or CH6 can't choose)."""
+        pics = self.pictures
+        found = pics.picture_models()
+        if pics.model is None and len(found) != 1:
+            return None  # none, or several and none chosen yet: the image server, if any
+
+        def queue(prompt: str) -> None:
+            self.bridge.call.emit(lambda: self._queued_pictures.append(prompt))
+        return queue
+
+    def _draw_queued_picture(self) -> None:
+        """After the model's turn: draw what it asked for (one at a time)."""
+        if not self._queued_pictures or self.pictures.busy:
+            return
+        prompt = self._queued_pictures.pop(0)
+        self.draw_in_chat(prompt)
+
+    def draw_in_chat(self, prompt: str) -> None:
+        """A picture asked for in the chat (/image, 🖼, the model's generate_image): CH6's
+        engine draws it, it appears in the chat, and if the chat model had to make room
+        on the card, it is loaded again afterwards, so the conversation carries on with the
+        same model instead of leaving you on nothing (or another model)."""
+        before = self.engine.profile if self._unloaded is None else None
+        self._reload_after_picture = before
+
+        def reply(kind, *args):
+            self.picture_reply(kind, *args)
+            if kind in ("media", "failed"):
+                self._after_chat_picture()
+        self.pictures.draw(prompt, reply=reply)
+
+    def _after_chat_picture(self) -> None:
+        was, self._reload_after_picture = self._reload_after_picture, None
+        if self._queued_pictures:  # the model asked for more than one
+            QTimer.singleShot(0, self._draw_queued_picture)
+            self._reload_after_picture = was
+            return
+        if was is not None and self._unloaded is not None and self._unloaded is was:
+            self._note(f"Picture done: loading {was.name} again, so the chat carries on "
+                       "where it was.", theme.DIM)
+            self.reload_model()
+
     def picture_reply(self, kind: str, *args) -> None:
         """What CH6 says about a picture asked for with /image (or the Simple view's 🖼):
         its notes on CH2, and the finished picture or video inline in both views."""
         if kind == "note":
             self.term.chat_print(f"PICTURE: {args[0]}", "note")
             return
+        if kind == "failed":
+            return  # its note already said why
         if kind != "media":
             return
         from PySide6.QtGui import QImage
@@ -2177,6 +2248,8 @@ class MainWindow(QMainWindow):
         self.tools_btn.setText(f"⚒ TOOLS: {state}")
 
     def _on_turn_done(self, stats: dict) -> None:
+        if self._queued_pictures:  # the model asked for a picture: draw it now it is done
+            QTimer.singleShot(300, self._draw_queued_picture)
         self._section = None
         self._answer_open = False
         self._last_turn = dict(stats)

@@ -736,6 +736,9 @@ class Engine:
                 del self.lines[:-400]
             self.log(line)
 
+    def pid(self) -> int | None:
+        return self.proc.pid if self.proc is not None else None
+
     def stop(self) -> None:
         proc, self.proc = self.proc, None
         if proc is None or proc.poll() is not None:
@@ -979,3 +982,28 @@ def delete(path: Path, trash: bool = True) -> None:
             if r.returncode == 0:
                 continue
         p.unlink(missing_ok=True)
+
+
+def wait_card_released(pid: int | None, timeout: float = 10.0) -> bool:
+    """After the picture engine stops: wait until the graphics card no longer lists its
+    process. A process that has exited can hold its graphics memory a moment longer, and a
+    chat model loaded straight after saw a full card and ran out of memory. True when the
+    card let go (or there is no nvidia-smi to ask)."""
+    import shutil
+    import time
+    if pid is None or not shutil.which("nvidia-smi"):
+        time.sleep(0.5)
+        return True
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid",
+                                  "--format=csv,noheader"], capture_output=True, text=True,
+                                 timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            return True
+        if str(pid) not in out.split():
+            time.sleep(0.3)  # and the memory accounting catches up
+            return True
+        time.sleep(0.3)
+    return False
