@@ -37,6 +37,8 @@
 # llama-server yourself if the prebuilt files ever stop working (README.txt there says
 # how). Nothing in the archive is ever deleted by Phosphor.
 set -euo pipefail
+# number the cards the way nvidia-smi and Phosphor do (by PCI slot), not fastest-first
+export CUDA_DEVICE_ORDER="${CUDA_DEVICE_ORDER:-PCI_BUS_ID}"
 
 PINNED="b12774"  # tested with this Phosphor (llama.cpp v1.1.0)
 DATA="${PHOSPHOR_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/phosphor}"

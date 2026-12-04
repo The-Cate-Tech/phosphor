@@ -11,6 +11,7 @@ system RAM, or the disk) and what each part costs per token. Split models
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +53,7 @@ class ModelInfo:
     output_bytes: int = 0  # output projection and final norm
     parts: int = 1
     think: str = ""  # from the chat template: "switch" (can be turned off), "always", or ""
+    tokenizer_pre: str = ""  # tokenizer.ggml.pre: how text is split before tokens ("qwen4")
     tokenizer: str = ""  # tokenizer.ggml.model: every text model has one; image models don't
     general_type: str = ""  # general.type: "model", or "mmproj" for a vision projector
     license: str = ""  # general.license, as the file states it (apache-2.0, mit, llama3.1...)
@@ -141,22 +143,42 @@ class _Tensor:
         self.shape = tuple(int(d) for d in shape)
 
 
+class _Short(Exception):
+    """The bytes read so far end inside the header: read more."""
+
+
 class _FastReader:
     """Reads a GGUF header without decoding the tokenizer lists. The reference reader
     turns every one of ~150,000 tokens into a Python object (about 12 s per model);
     this one jumps over them (well under a second). Same .fields / .tensors shape."""
 
     def __init__(self, path: str):
-        import mmap
+        # Read with plain file reads, not a memory map: touching a mapped page that isn't
+        # in memory yet reads the disk while holding Python's lock, which froze the window
+        # for seconds while MODEL looked through a folder on a spinning drive. Start with
+        # the first 8 MB (most headers fit) and read more only if the header is longer.
+        import struct
+        size = os.path.getsize(path)
+        want = min(size, 8 << 20)
+        while True:
+            with open(path, "rb") as fh:
+                buf = fh.read(want)
+            try:
+                self._parse(buf, size)
+                return
+            except (_Short, struct.error):
+                if want >= size:
+                    raise ValueError("the header runs past the end of the file") from None
+                want = min(size, want * 4)
+
+    def _parse(self, mm: bytes, file_size: int) -> None:
         import struct
 
         import gguf
         self.fields: dict = {}
         self.tensors: list = []
         self.unknown_types: set[int] = set()
-        with open(path, "rb") as fh:
-            mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
-        try:
+        if True:
             if mm[:4] != b"GGUF":
                 raise ValueError("not a GGUF file")
             version, n_tensors, n_kv = struct.unpack_from("<IQQ", mm, 4)
@@ -166,6 +188,8 @@ class _FastReader:
 
             def string(p):
                 (n,) = struct.unpack_from("<Q", mm, p)
+                if p + 8 + n > len(mm):
+                    raise _Short
                 return bytes(mm[p + 8:p + 8 + n]).decode("utf-8", "replace"), p + 8 + n
 
             def skip(t, p):
@@ -223,13 +247,13 @@ class _FastReader:
             if unknown:
                 align = int(self.fields.get("general.alignment", _Field(32)).value or 32)
                 data_start = -(-pos // align) * align
-                data_len = len(mm) - data_start
+                data_len = file_size - data_start
                 ends = sorted(set(offsets)) + [data_len]
                 for t, off in unknown:
                     i = ends.index(off)
                     t.n_bytes = max(0, ends[i + 1] - off)
-        finally:
-            mm.close()
+            if pos > len(mm):
+                raise _Short
 
 
 def _parts(path: Path) -> list[Path]:
@@ -251,9 +275,30 @@ def _scalar(reader, key: str, default=0):
         return default
 
 
+_info_cache: dict[tuple, ModelInfo] = {}
+
+
 def read_info(path: str | Path) -> ModelInfo:
-    """Read one model (all of its parts). Never raises: look at .error."""
+    """Read one model (all of its parts). Never raises: look at .error. A file read
+    before and unchanged since (same size and time on every part) isn't read again, so
+    opening MODEL twice doesn't go through 80 headers twice."""
+    import copy
     path = Path(path).expanduser()
+    try:
+        key = tuple((str(p), p.stat().st_size, p.stat().st_mtime_ns) for p in _parts(path))
+    except OSError:
+        key = None
+    if key is not None and key in _info_cache:
+        return copy.deepcopy(_info_cache[key])
+    info = _read_info(path)
+    if key is not None and not info.error:
+        if len(_info_cache) > 2000:
+            _info_cache.clear()
+        _info_cache[key] = copy.deepcopy(info)
+    return info
+
+
+def _read_info(path: Path) -> ModelInfo:
     info = ModelInfo(path=str(path))
     try:
         import gguf  # the reference reader; pure Python, memory-maps the file
@@ -285,6 +330,7 @@ def read_info(path: str | Path) -> ModelInfo:
             info.arch = arch
             info.name = str(_scalar(r, "general.name", "") or "")
             info.tokenizer = str(_scalar(r, "tokenizer.ggml.model", "") or "")
+            info.tokenizer_pre = str(_scalar(r, "tokenizer.ggml.pre", "") or "")
             info.general_type = str(_scalar(r, "general.type", "") or "")
             info.license = str(_scalar(r, "general.license", "") or "")
             info.n_layer = int(_scalar(r, f"{arch}.block_count", 0) or 0)

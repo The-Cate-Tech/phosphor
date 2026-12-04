@@ -535,6 +535,23 @@ _GENERIC = re.compile(r"exiting due to|failed to load model|load_model: failed|"
 _STAMP = re.compile(r"^\s*[\d.]+\s+[EWI]\s+")
 
 
+def _meaning(reason: str) -> str:
+    """What a few of llama.cpp's load errors mean, in words."""
+    m = re.search(r"unknown pre-tokenizer type: '([^']+)'", reason)
+    if m:
+        return (f". This llama.cpp doesn't know the model's tokenizer ('{m.group(1)}'): the "
+                "model is newer than the build. /llama update, or /llama use with a newer "
+                "build number, fixes it")
+    m = re.search(r"tensor '([^']+)' not found", reason)
+    if m:
+        return (f". The file lacks a piece every copy of this model has ({m.group(1)}): it "
+                "was made wrong or cut short. A newer llama.cpp won't help; get it again, or "
+                "another upload of the same model")
+    if re.search(r"unknown model architecture", reason):
+        return ". The model is newer than this llama.cpp: /llama update"
+    return ""
+
+
 def pick_error(errors: list[str]) -> str:
     """The error line that says why a load failed. llama.cpp prints the reason first
     ("llama_model_load: error loading model: missing tensor 'blk.0.attn_k.weight'") and
@@ -545,7 +562,7 @@ def pick_error(errors: list[str]) -> str:
         if "error loading model:" in e:
             reason = e.split("error loading model:", 1)[1].strip()
             if reason:
-                return "llama.cpp could not load it: " + reason
+                return "llama.cpp could not load it: " + reason + _meaning(reason)
     real = [e for e in clean if e and not _GENERIC.search(e)]
     if real:
         return real[0]

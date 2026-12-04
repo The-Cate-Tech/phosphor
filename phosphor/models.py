@@ -192,6 +192,7 @@ class Profile:
     device: str = "auto"  # auto | cpu | CUDA0 | Vulkan1 | CUDA0,CUDA1 ...
     mtp_heads: int = 0  # the file has multi-token prediction heads (from its header)
     kv_gb_per_1k: float = 0.0  # conversation memory per 1,000 tokens, from the header (0: guess)
+    tokenizer_pre: str = ""  # the header's pre-tokenizer name, which llama.cpp must know
     mtp: str = "auto"  # auto (on when the file has heads) | on | off   (/mtp)
     mtp_draft: int = 2  # tokens drafted per step (/mtp 1..4)
     want_context: int = 0  # 0 = the model's default, trimmed to fit memory
@@ -796,6 +797,7 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 missing_parts=_missing_parts(gguf),
                 mtp_heads=info.mtp_layers,
                 kv_gb_per_1k=info.kv_bytes_per_token * 1000 / 1024 ** 3,
+                tokenizer_pre=info.tokenizer_pre,
             ).with_style("plain")
     return list(out.values())
 
