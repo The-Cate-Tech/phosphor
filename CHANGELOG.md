@@ -19,6 +19,25 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.14.2 (2026-12-03): slower since the second card
+
+Found by Dennis: every model slower since the RTX 3050 went in, even with it off.
+
+- **CUDA now counts cards in bus order everywhere** (`CUDA_DEVICE_ORDER=PCI_BUS_ID`, for
+  Phosphor and every program it starts). CUDA's own order is fastest-first, Phosphor's
+  follows the PCI bus, and with the 3050 in the earlier slot the two disagreed: Whisper,
+  sent to the spare card, ran on the 4070 Ti SUPER instead, taking memory there.
+- **A model that only just fits the fast card is split, not spilled to RAM.** "Fits" now
+  keeps a 10% margin. Before, a model a little too big ran on the 4070 alone and
+  llama.cpp put the overflow in system RAM, which is about a fifth of the 3050's speed.
+- **A split fills the fast card first** (`-ts`): llama.cpp on its own splits by free
+  memory, which gave the 3050 about a third of a model that only overflowed the 4070 by
+  a gigabyte.
+- **The picture engine is stopped when a chat model loads.** It kept its model in
+  graphics memory, so the chat model's layers went to system RAM around it.
+- **The stats image says where the layers ran:** *all 33 layers on the GPU*, or *21 of
+  33 layers in system RAM*. A slow number now carries its reason.
+
 ## 0.14.1 (2026-12-03): what each model makes, Sulphur-3, and llama.cpp v1.1.0
 
 Found by Dennis on the first day of 0.14.0.

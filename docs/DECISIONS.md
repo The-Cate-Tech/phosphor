@@ -869,3 +869,22 @@ which killed a load in progress, which was recorded as "this build can't run thi
 and then shown in MODEL. A server Phosphor stops is now marked as stopped; SIGTERM and
 SIGKILL never count as a model's failure.
 
+## 0.14.2: one card order, and no quiet spills to RAM
+
+**One order for every program.** nvidia-smi, sysfs and `/gpu` count cards by PCI bus;
+CUDA counts fastest first unless `CUDA_DEVICE_ORDER=PCI_BUS_ID` is set. Phosphor used to
+set it only for programs started with a card off. A setting at import time covers
+Whisper (CTranslate2 in Phosphor's own process) and everything Phosphor starts, so a
+number means the same card everywhere. llama.cpp devices are still picked by name, so
+nothing that matched before matches differently now.
+
+**Spilling to RAM is the slowest outcome, so avoid it first.** A 3050's memory is about
+224 GB/s against dual-channel DDR4's ~45. A model that overflows the fastest card is
+better split onto the next card, the fast one filled first (`-ts`), than left on one card
+for llama.cpp's `--fit` to push into RAM. The 10% margin covers what Phosphor's estimate
+doesn't see: compute buffers, MTP heads, the desktop.
+
+**The stats image says where the layers ran.** Layers, not bytes: llama.cpp keeps the
+token table in RAM even when every layer is on the GPU, so a byte count would always
+show a small "in RAM" share and mislead.
+

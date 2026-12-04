@@ -2370,6 +2370,8 @@ class Commands:
                 "gpu": gpu_text, "gpu_mem": gpu_mem,
                 "pcie_now": s.get("pcie_now"), "pcie_max": s.get("pcie_max"),
                 "power_avg": s.get("gpu_power_avg"), "temp_max": s.get("gpu_temp_max"),
+                "layers_on_gpu": rep.layers_offloaded if rep is not None else None,
+                "layers_total": rep.layers_total if rep is not None else None,
                 "cpu": win.hw.cpu_short, "cpu_gen": win.hw.cpu_generation,
                 "ram_gb": win.hw.ram_gb, "distro": win.hw.distro, "version": __version__}
 

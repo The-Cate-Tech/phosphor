@@ -1122,6 +1122,11 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
                                      getattr(hw, "gpus", []) or [], say, need_mb=need_mb,
                                      engine_running=cur_srv is not None and cur_srv.running)
     extra = list(extra)
+    if "," in device and "-ts" not in extra and "--tensor-split" not in extra:
+        ts = llamacpp.tensor_split(device, exe, need_mb,
+                                   engine_running=cur_srv is not None and cur_srv.running)
+        if ts:
+            extra += ["-ts", ts]
     extra += mtp_args(profile, exe, say)
     if "-np" not in extra and "--parallel" not in extra:
         extra += ["-np", "1"]  # one person is talking: one slot, not four

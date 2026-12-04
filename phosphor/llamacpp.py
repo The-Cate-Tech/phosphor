@@ -195,7 +195,10 @@ def choose_auto(devs: list[Device], need_mb: int, engine_running: bool = False
     ranked = fastest_first(devs)
     best = ranked[0]
     names = " + ".join(d.name.replace("NVIDIA GeForce ", "") for d in ranked)
-    if need_mb > 0 and need_mb <= usable_mb(best, engine_running):
+    # a margin: llama.cpp's own buffers, a draft model's or MTP's, the desktop. Run out on
+    # the fastest card and --fit puts what is left in system RAM (DDR4 is a fifth of a
+    # 3050's speed), so a model near the edge is better split across the cards
+    if need_mb > 0 and need_mb * 1.1 <= usable_mb(best, engine_running):
         return best.id, (f"{best.name.replace('NVIDIA GeForce ', '')} alone: the model "
                          f"(about {need_mb / 1024:.1f} GB with its context) fits on the "
                          "fastest card.")
@@ -203,6 +206,30 @@ def choose_auto(devs: list[Device], need_mb: int, engine_running: bool = False
            + (f"the model (about {need_mb / 1024:.1f} GB with its context) is bigger "
               "than the fastest card." if need_mb > 0 else "the model's size is unknown."))
     return ",".join(d.id for d in ranked), why
+
+
+def tensor_split(spec: str, exe: str, need_mb: int, engine_running: bool = False) -> str:
+    """For a model split across cards ('CUDA0,CUDA1'): how much goes on each, the fastest
+    filled first. Left to itself llama.cpp splits by free memory, giving a slow 8 GB card
+    a third of a model that only overflowed the fast one by a gigabyte; every token then
+    waits on the slow card for that third. '' when it can't be told."""
+    ids = [d for d in spec.split(",") if d]
+    if len(ids) < 2 or need_mb <= 0:
+        return ""
+    devs = {d.id: d for d in list_devices(exe)}
+    if not all(i in devs for i in ids):
+        return ""
+    left = need_mb * 1.1
+    shares = []
+    for i in ids:
+        room = max(0, usable_mb(devs[i], engine_running))
+        take = min(room, left)
+        shares.append(take)
+        left -= take
+    if left > 0:  # more than every card holds: the rest goes to RAM either way
+        return ""
+    total = sum(shares) or 1
+    return ",".join(f"{max(s / total, 0.0):.2f}" for s in shares)
 
 
 def gpu_for_id(dev_id: str, gpus: list):
