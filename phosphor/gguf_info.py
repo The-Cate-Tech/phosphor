@@ -55,6 +55,7 @@ class ModelInfo:
     general_type: str = ""  # general.type: "model", or "mmproj" for a vision projector
     license: str = ""  # general.license, as the file states it (apache-2.0, mit, llama3.1...)
     mtp_layers: int = 0  # multi-token prediction heads (<arch>.nextn_predict_layers)
+    new_types: list[int] = field(default_factory=list)  # quant types newer than gguf-py
     error: str = ""
 
     @property
@@ -104,7 +105,10 @@ _FTYPES = {0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 7: "Q8_0", 8: "Q5_0", 9: "Q
            16: "Q5_K_S", 17: "Q5_K_M", 18: "Q6_K", 19: "IQ2_XXS", 20: "IQ2_XS", 21: "Q2_K_S",
            22: "IQ3_XS", 23: "IQ3_XXS", 24: "IQ1_S", 25: "IQ4_NL", 26: "IQ3_S", 27: "IQ3_M",
            28: "IQ2_S", 29: "IQ2_M", 30: "IQ4_XS", 31: "IQ1_M", 32: "BF16", 36: "TQ1_0",
-           37: "TQ2_0", 38: "MXFP4"}
+           37: "TQ2_0", 38: "MXFP4_MOE", 39: "NVFP4", 40: "Q1_0", 41: "Q2_0", 42: "F8_E4M3"}
+
+# ggml tensor types newer than the gguf package pinned here (from ggml.h)
+NEW_GGML_TYPES = {39: "MXFP4", 40: "NVFP4", 41: "Q1_0", 42: "Q2_0", 43: "F8_E4M3"}
 
 
 _SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?",
@@ -136,6 +140,7 @@ class _FastReader:
         import gguf
         self.fields: dict = {}
         self.tensors: list = []
+        self.unknown_types: set[int] = set()
         with open(path, "rb") as fh:
             mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
         try:
@@ -180,17 +185,36 @@ class _FastReader:
                     self.fields[key] = _Field(v if (len(v) < 500 or key == "tokenizer.chat_template")
                                               else v[:500])
                 pos = skip(t, pos)
+            unknown: list[tuple[_Tensor, int]] = []
+            offsets: list[int] = []
             for _ in range(n_tensors):
                 name, pos = string(pos)
                 (nd,) = struct.unpack_from("<I", mm, pos)
                 dims = struct.unpack_from(f"<{nd}Q", mm, pos + 4)
-                (ty,) = struct.unpack_from("<I", mm, pos + 4 + 8 * nd)
+                ty, off = struct.unpack_from("<IQ", mm, pos + 4 + 8 * nd)
                 pos += 4 + 8 * nd + 4 + 8
                 n_el = 1
                 for d in dims:
                     n_el *= d
-                block, size = gguf.GGML_QUANT_SIZES[gguf.GGMLQuantizationType(ty)]
-                self.tensors.append(_Tensor(name, n_el, n_el // block * size))
+                offsets.append(off)
+                try:
+                    block, size = gguf.GGML_QUANT_SIZES[gguf.GGMLQuantizationType(ty)]
+                    t = _Tensor(name, n_el, n_el // block * size)
+                except (ValueError, KeyError):
+                    # a quant type newer than this gguf package (Q2_0 is 42): size it
+                    # from where its data starts and where the next tensor's starts
+                    t = _Tensor(name, n_el, 0)
+                    unknown.append((t, off))
+                    self.unknown_types.add(ty)
+                self.tensors.append(t)
+            if unknown:
+                align = int(self.fields.get("general.alignment", _Field(32)).value or 32)
+                data_start = -(-pos // align) * align
+                data_len = len(mm) - data_start
+                ends = sorted(set(offsets)) + [data_len]
+                for t, off in unknown:
+                    i = ends.index(off)
+                    t.n_bytes = max(0, ends[i + 1] - off)
         finally:
             mm.close()
 
@@ -235,6 +259,9 @@ def read_info(path: str | Path) -> ModelInfo:
         except Exception as exc:  # a truncated download, or not a gguf at all
             info.error = f"{part.name}: {type(exc).__name__}: {exc}"
             return info
+        for ty in sorted(getattr(r, "unknown_types", ())):
+            if ty not in info.new_types:
+                info.new_types.append(ty)
         try:
             info.size_bytes += part.stat().st_size
         except OSError:

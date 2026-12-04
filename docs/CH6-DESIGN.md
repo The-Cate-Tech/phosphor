@@ -1,5 +1,12 @@
 # CH6 PICTURES: design, written before anything is built
 
+> **Built in 0.14.0**, stages B and C together, at Dennis's request and before the
+> measurements below were taken. What changed from this plan, and why, is in
+> [DECISIONS.md](DECISIONS.md#0140-pictures-and-video-and-a-panel-grouped-by-job):
+> stable-diffusion.cpp's prebuilt Vulkan release (no Linux CUDA build exists), parts
+> offered for download rather than listed, video kept as stable-diffusion.cpp's WebM, and
+> different keys on CH6. The rest of this page is the original plan, kept as written.
+
 Written 2026-11-14 for Dennis to read and decide on. Nothing in this document exists in
 Phosphor yet. It answers the request for "a final screen that can generate images or
 videos for the models that support it", and Dennis's choice of "images first" and "design

@@ -198,6 +198,7 @@ class Profile:
     # what the folder scan learned from the header (see compat.py)
     not_chat: str = ""  # why it isn't a chat model ("an image or video model"), or ""
     header_error: str = ""  # the header could not be read
+    new_quants: str = ""  # quant types newer than gguf-py ("Q2_0"): the build may not know them
     license: str = ""  # general.license from the header (see learn.license_text)
 
     @property
@@ -282,7 +283,7 @@ class Profile:
 # own engine (llama.cpp's llama-server on your models folder) comes first: it is the one
 # that needs no other app.
 ENGINES = ("phosphor", "lmstudio", "strata", "other")
-ENGINE_LABEL = {"phosphor": "PHOSPHOR", "lmstudio": "LM STUDIO", "strata": "STRATA",
+ENGINE_LABEL = {"phosphor": "LLAMA.CPP", "lmstudio": "LM STUDIO", "strata": "STRATA",
                 "remote": "REMOTE", "other": "OTHER"}
 
 
@@ -724,6 +725,8 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 reasoning=(info.think == "switch" or _thinks_by_name(rel)
                            or "qwen3" in info.arch.lower()),
                 not_chat=not_chat, header_error=info.error, license=info.license,
+                new_quants=", ".join(gguf_info.NEW_GGML_TYPES.get(t, f"type {t}")
+                                     for t in info.new_types),
                 mtp_heads=info.mtp_layers,
             ).with_style("plain")
     return list(out.values())

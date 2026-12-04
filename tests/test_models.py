@@ -237,7 +237,7 @@ def test_picker_offers_lm_studio_models_and_applies_the_creative_style(tmp_path)
         app.processEvents()
         time.sleep(0.01)
     tabs = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
-    assert tabs == ["PHOSPHOR · 0", "LM STUDIO · 2", "STRATA", "ALL · 3"]
+    assert tabs == ["LLAMA.CPP · 0", "LM STUDIO · 2", "STRATA", "ALL · 3"]
     # Phosphor's own tab comes first; empty, it shows the guide instead of a list
     assert dlg.stack.currentIndex() == 1
     assert "YOUR MODELS FOLDER IS EMPTY" in dlg.guide.toPlainText()
@@ -406,7 +406,7 @@ def test_picker_folder_models_get_engine_settings(tmp_path):
     while not dlg.scanned and time.time() < end:
         app.processEvents()
         time.sleep(0.01)
-    assert dlg.tabs.tabText(0) == "PHOSPHOR · 1" and dlg.stack.currentIndex() == 0
+    assert dlg.tabs.tabText(0) == "LLAMA.CPP · 1" and dlg.stack.currentIndex() == 0
     rows = [dlg.list.item(i).text() for i in range(dlg.list.count())]
     assert [r.strip() for r in rows] == ["Qwen3-30B-A3B-Q4_K_M  18.6 GB"]
     assert "1 in your folder, 1 in LM Studio" in dlg.status.text()

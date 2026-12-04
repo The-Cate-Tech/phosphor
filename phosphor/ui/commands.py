@@ -68,6 +68,7 @@ HELP = """## PHOSPHOR COMMANDS
   /moe [n|all|0]     keep the first n layers' experts in system RAM
   /experts [on|off]  CH4, where the model's bytes live
   /vram              CH5: every MB of graphics memory, and who holds it
+  /pictures          CH6: draw pictures and videos with a picture model
   /testlog [ok|fail] record that this version works on this machine
   /decode [name]     explain a model name: 8B, A3B, Q4_K_M...
   /explain [term]    the glossary: token, context, quantization...
@@ -83,8 +84,8 @@ HELP = """## PHOSPHOR COMMANDS
   /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
   /clear             clear this screen (Ctrl+L)
-Alt+1..5 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS,
-CH4 EXPERTS and CH5 VRAM. Tab completes. Up and Down recall. Ctrl+C stops an answer.
+Alt+1..6 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS,
+CH4 EXPERTS, CH5 VRAM and CH6 PICTURES. Tab completes. Up and Down recall. Ctrl+C stops an answer.
 Drag to select, Ctrl+Shift+C copies, right-click for more. Mouse wheel
 or Shift+PgUp/PgDn scrolls back."""
 
@@ -132,7 +133,7 @@ COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think"
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
             "/manifest", "/verify", "/link", "/remote",
-            "/setup", "/voice", "/vram", "/licence", "/license", "/unload", "/reload",
+            "/setup", "/voice", "/vram", "/pictures", "/licence", "/license", "/unload", "/reload",
             "/welcome", "/menu", "/bug"]
 
 TEMPS = [(0.3, "steady and predictable: good for facts and code"),
@@ -766,6 +767,11 @@ class Commands:
                  "the model, its context and its buffers. Alt+5 any time; Alt+2 comes back. "
                  "PICK FOR ME leaves out what other programs hold.")
 
+    def cmd_pictures(self, arg: str) -> None:
+        self.win.term.show_channel("pictures")
+        if arg:
+            self.win.pictures.submit(arg)
+
     def cmd_licence(self, arg: str) -> None:
         self.out("## LICENCE\n"
                  "Phosphor is free software: GPL-3.0-or-later, (C) 2026 Dennis Godowsky.\n"
@@ -1236,6 +1242,9 @@ class Commands:
                  + ("its own engine, Strata and Whisper leave it alone from the next load. "
                     if off else "it can be used again from the next load. ")
                  + "Other programs on this computer are not affected.")
+        sync = getattr(self.win, "sync_gpu_buttons", None)
+        if sync is not None:
+            sync()
         prof = self.win.engine.profile
         if prof is not None and prof.is_folder and self.win.server_online():
             self._restart(prof, "Loading the model again on the cards that are on.")

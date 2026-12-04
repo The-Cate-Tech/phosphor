@@ -15,8 +15,8 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTextBrowser,
+    QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTextBrowser,
     QVBoxLayout, QWidget,
 )
 
@@ -123,6 +123,10 @@ WHATS_NEW = """## NEW IN PHOSPHOR 0.12: THE FIRST PUBLIC RELEASE
   KOKORO        a far more natural voice (Apache-2.0), still on the
                 processor. /voice switches, /voice list has 28, /voice test
                 times it. Piper and espeak-ng stay as lighter choices
+  CH6 PICTURES  Alt+6 or ▣ PICTURES / VIDEO: draw with Z-Image, Qwen Image
+                or Wan from your folder (stable-diffusion.cpp, asked first) (0.14)
+  GPU BUTTONS   one per card under MODEL: click to switch a card off or on
+                (0.14)
   CH5 VRAM      Alt+5 or /vram: every MB of graphics memory, who holds it,
                 and inside the engine the model, the context and buffers.
                 PICK FOR ME now leaves out what other programs hold
@@ -177,6 +181,14 @@ def ask_run_bench(parent) -> bool:
         "Run a quick one now? It takes about ten seconds; then Phosphor asks where to "
         "save the picture.", QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
     return answer == QMessageBox.Yes
+
+
+def _row(*widgets) -> QHBoxLayout:
+    line = QHBoxLayout()
+    line.setSpacing(6)
+    for w in widgets:
+        line.addWidget(w, 1)
+    return line
 
 
 def _k(n: int) -> str:
@@ -372,8 +384,10 @@ class MainWindow(QMainWindow):
             ("Save stats image…", self.save_stats_image),
         ]
         self.term.process_finished.connect(self._on_ch1_finished)
+        from .picturech import PictureChannel
+        self.pictures = PictureChannel(self)
         self.term.page_render = {"stats": self._render_stats, "experts": self._render_experts,
-                                 "vram": self._render_vram}
+                                 "vram": self._render_vram, "pictures": self.pictures.render}
         self._vram_cards: list = []
         self._vram_busy = False
         self.term.channel_changed.connect(self._on_channel)
@@ -435,21 +449,21 @@ class MainWindow(QMainWindow):
             tasks.addWidget(b)
         col.addLayout(tasks)
 
-        grid = QGridLayout()
-        grid.setSpacing(6)
-        for c in range(3):
-            grid.setColumnStretch(c, 1)
         self.shell_btn = QPushButton("$ SHELL")
+        self.shell_btn.setToolTip("A terminal on CH1 (Alt+1).")
         self.shell_btn.clicked.connect(self._shell)
         self.voice_btn = QPushButton("◎ VOICE", checkable=True)
+        self.voice_btn.setToolTip("Listen all the time: talk, and it answers.")
         self.voice_btn.toggled.connect(self._toggle_voice)
         self.ptt_btn = FitButton("● TALK  [F9]", short="● TALK")
         self.ptt_btn.setToolTip("Hold this (or F9) while you talk; let go when you're done.")
         self.ptt_btn.pressed.connect(self.engine.ptt_press)
         self.ptt_btn.released.connect(self.engine.ptt_release)
         self.hush_btn = QPushButton("✕ HUSH", objectName="danger")
+        self.hush_btn.setToolTip("Stop everything: the answer, the voice, a picture being drawn.")
         self.hush_btn.clicked.connect(self.cancel_all)
         self.forget_btn = QPushButton("⟲ FORGET")
+        self.forget_btn.setToolTip("Start a fresh conversation (the model forgets this one).")
         self.forget_btn.clicked.connect(self._forget)
         self.effort_btn = FitButton()
         self.effort_btn.setToolTip("How long the model thinks before answering "
@@ -478,6 +492,13 @@ class MainWindow(QMainWindow):
         self.unload_btn.clicked.connect(self._unload_clicked)
         self._unloaded = None  # the model UNLOAD set aside, for RELOAD
         self._show_unload()
+        self.engine_btn = FitButton("⚙ ENGINE", short="⚙")
+        self.engine_btn.setToolTip("Phosphor's llama.cpp: which build runs your folder, the "
+                                   "archive of every build, update or go back. (/llama)")
+        self.engine_btn.clicked.connect(self.open_engine_settings)
+        self.bench_btn = FitButton("▶ BENCH", short="▶")
+        self.bench_btn.setToolTip("Measure the loaded model: speed, memory, cards used. (/bench)")
+        self.bench_btn.clicked.connect(lambda: self.commands.handle("/bench"))
         self.tools_btn = FitButton(objectName="toolsButton")
         self.tools_btn.setToolTip(
             "What the model may use: web search, Wikipedia, vatican.va, reading pages, and "
@@ -490,40 +511,57 @@ class MainWindow(QMainWindow):
                                  "choose the folder (Downloads to start with). No benchmark "
                                  "yet? It offers to run a quick one.")
         self.card_btn.clicked.connect(self.save_stats_image)
+        self.pictures_btn = FitButton("▣ PICTURES / VIDEO", short="▣ PICTURES")
+        self.pictures_btn.setToolTip("CH6 (Alt+6): draw pictures and videos with a picture "
+                                     "model from your folder, and browse what you made.")
+        self.pictures_btn.clicked.connect(lambda: self.term.show_channel("pictures"))
         self.look_btn = FitButton()
         self.look_btn.setToolTip("Change how Phosphor looks: CRT, MODERN, GLASS or SYNTHWAVE. "
                                  "/theme lists them. Your choice is remembered.")
         self.look_btn.clicked.connect(lambda: self.set_look(theme.next_name()))
         self._show_look()
-        # five rows: talking, the answer, the model (and UNLOAD), what it may use and how it
-        # looks, then CH1's shell. Strata has no buttons of its own: MODEL starts it like
-        # any other model, and UNLOAD stops it.
-        grid.addWidget(self.voice_btn, 0, 0)
-        grid.addWidget(self.ptt_btn, 0, 1)
-        grid.addWidget(checks, 0, 2)
-        grid.addWidget(self.hush_btn, 1, 0)
-        grid.addWidget(self.effort_btn, 1, 1)
-        grid.addWidget(self.forget_btn, 1, 2)
-        grid.addWidget(self.model_btn, 2, 0, 1, 2)
-        grid.addWidget(self.unload_btn, 2, 2)
-        grid.addWidget(self.tools_btn, 3, 0)
-        grid.addWidget(self.card_btn, 3, 1)
-        grid.addWidget(self.look_btn, 3, 2)
+        self.font_btn = FitButton("Aa FONT", short="Aa")
+        self.font_btn.setToolTip("The screen's font, the buttons' font, and the size. (/font)")
+        self.font_btn.clicked.connect(self.show_font_menu)
         self.bug_btn = FitButton("⚑ BUG REPORT", short="⚑ BUG")
         self.bug_btn.setToolTip(
             "Something went wrong? This saves a report (what Phosphor is, your hardware, "
             "errors, freezes, the engine's log; no conversation) to ~/Phosphor/bug-reports "
             "and copies it, for you to pass on. Phosphor sends it nowhere. (/bug)")
         self.bug_btn.clicked.connect(lambda: self.commands.cmd_bug(""))
-        grid.addWidget(self.shell_btn, 4, 0, 1, 2)
-        grid.addWidget(self.bug_btn, 4, 2)
+
+        # Grouped by job: talking, the model and the cards it runs on, making pictures,
+        # and Phosphor itself. Strata has no buttons of its own: MODEL starts it like any
+        # other model, and UNLOAD stops it.
+        def group(title: str, rows: list) -> None:
+            col.addWidget(QLabel(title, objectName="plate"))
+            for widgets in rows:
+                line = QHBoxLayout()
+                line.setSpacing(6)
+                for w in widgets:
+                    stretch = 1
+                    if isinstance(w, tuple):
+                        w, stretch = w
+                    line.addWidget(w, stretch)
+                col.addLayout(line)
+
+        self.gpu_row = QHBoxLayout()
+        self.gpu_row.setSpacing(6)
+        self.gpu_btns: dict[int, QPushButton] = {}
+        self._build_gpu_buttons()
+        group("◉ TALK", [[self.voice_btn, self.ptt_btn, self.hush_btn],
+                         [checks, self.effort_btn, self.forget_btn]])
+        group("◉ MODEL", [[(self.model_btn, 3), self.unload_btn]])
+        col.addLayout(self.gpu_row)
+        col.addLayout(_row(self.engine_btn, self.bench_btn, self.card_btn))
+        group("◉ MAKE", [[(self.pictures_btn, 2), self.tools_btn]])
+        group("◉ SYSTEM", [[self.look_btn, self.font_btn, self.shell_btn, self.bug_btn]])
         for b in (self.voice_btn, self.ptt_btn, self.hush_btn, self.effort_btn,
                   self.forget_btn, self.model_btn, self.unload_btn, self.tools_btn,
-                  self.card_btn,
-                  self.look_btn, self.shell_btn, self.bug_btn,
+                  self.card_btn, self.engine_btn, self.bench_btn, self.pictures_btn,
+                  self.look_btn, self.font_btn, self.shell_btn, self.bug_btn,
                   *self.task_btns.values()):
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # never squashed flat
-        col.addLayout(grid)
 
         # On a screen too short for all of it, the panel scrolls; nothing is squashed.
         scroll = QScrollArea(objectName="panelScroll")
@@ -591,8 +629,18 @@ class MainWindow(QMainWindow):
         return ""
 
     # ---------------------------------------------------------------- llama.cpp builds
-    def open_engine_settings(self) -> None:
+    def open_engine_settings(self, over=None) -> None:
+        """The llama.cpp builds window. From a modal dialog (the model picker), `over` is
+        that dialog: the window then opens on top of it as its own modal child. Opened
+        beside a modal dialog instead, it would show but take no clicks, not even CLOSE,
+        because Qt blocks every window outside the modal one."""
         from .enginedlg import EngineDialog
+        if over is not None:
+            dlg = EngineDialog(self, parent=over)
+            dlg.setWindowModality(Qt.WindowModal)
+            dlg.exec()
+            dlg.deleteLater()
+            return
         dlg = getattr(self, "_engine_dlg", None)
         if dlg is None:
             dlg = self._engine_dlg = EngineDialog(self)
@@ -712,6 +760,88 @@ class MainWindow(QMainWindow):
                         "window has to be made see-through before it first shows.")
             self.statusBar().showMessage(msg, 8000)
         return name
+
+    # ---------------------------------------------------------------- the GPU row
+    def _build_gpu_buttons(self) -> None:
+        """One button per graphics card, lit when Phosphor may use it. Clicking one
+        switches it off or on everywhere (/gpu off N): its own engine, Strata, Whisper,
+        the picture engine."""
+        from .. import cards
+        while self.gpu_row.count():
+            item = self.gpu_row.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        self.gpu_btns = {}
+        plate = QLabel("GPU", objectName="plate")
+        plate.setToolTip("Lit: Phosphor may use the card. Click to switch one off or on.")
+        self.gpu_row.addWidget(plate, 0)
+        gpus = [g for g in self.hw.gpus if not g.integrated]
+        if not gpus:
+            self.gpu_row.addWidget(QLabel("no graphics card: models run on the CPU",
+                                          objectName="status"), 1)
+            return
+        for g in gpus:
+            b = FitButton(checkable=True, objectName="gpuButton")
+            b.setChecked(not cards.is_off(g))
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            b.toggled.connect(lambda on, g=g: self._gpu_toggled(g, on))
+            self.gpu_btns[g.index] = b
+            self._show_gpu_button(g)
+            self.gpu_row.addWidget(b, 1)
+
+    def _show_gpu_button(self, g) -> None:
+        b = self.gpu_btns.get(g.index)
+        if b is None:
+            return
+        on = b.isChecked()
+        mark = "●" if on else "○"
+        b.setShort(f"{mark} {g.short.split()[-1] if g.short else g.index}")
+        b.setText(f"{mark} {g.short} {g.mem_text.replace(' GB', 'G')}")
+        b.setToolTip(f"GPU {g.index}: {g.name}, {g.mem_text}. "
+                     + ("Phosphor uses it; click to switch it off for Phosphor."
+                        if on else "Switched off for Phosphor; click to use it again."))
+
+    def _gpu_toggled(self, g, on: bool) -> None:
+        self._show_gpu_button(g)
+        self.commands._gpu_switch(not on, [str(g.index)])
+
+    def sync_gpu_buttons(self) -> None:
+        """After /gpu off|on typed: the buttons follow."""
+        from .. import cards
+        for g in self.hw.gpus:
+            b = self.gpu_btns.get(g.index)
+            if b is not None and b.isChecked() == cards.is_off(g):
+                b.blockSignals(True)
+                b.setChecked(not cards.is_off(g))
+                b.blockSignals(False)
+                self._show_gpu_button(g)
+
+    # ---------------------------------------------------------------- fonts
+    def show_font_menu(self) -> None:
+        from .. import typefaces
+        cur_screen, cur_ui, cur_size = typefaces.chosen(self.cfg["ui"])
+        menu = QMenu(self)
+        scr = menu.addMenu("Screen font")
+        for f in typefaces.SCREEN:
+            a = scr.addAction(f"{f.family or 'System'}  ·  {f.about}")
+            a.setCheckable(True)
+            a.setChecked(f.key == cur_screen.key)
+            a.triggered.connect(lambda _=False, f=f: self.set_fonts(screen=f))
+        ui = menu.addMenu("Button font")
+        for f in typefaces.INTERFACE:
+            a = ui.addAction(f"{f.family or 'The look'}  ·  {f.about}")
+            a.setCheckable(True)
+            a.setChecked(f.key == cur_ui.key)
+            a.triggered.connect(lambda _=False, f=f: self.set_fonts(interface=f))
+        menu.addSeparator()
+        menu.addAction(f"Larger (now {cur_size})",
+                       lambda: self.set_fonts(size=min(36, cur_size + 1)))
+        menu.addAction("Smaller", lambda: self.set_fonts(size=max(7, cur_size - 1)))
+        menu.addAction("Back to the defaults", lambda: self.commands.handle("/font reset"))
+        menu.exec(self.font_btn.mapToGlobal(self.font_btn.rect().bottomLeft()))
 
     def set_fonts(self, screen=None, interface=None, size: int | None = None) -> tuple:
         """/font: another screen font, interface font or size, live, and remembered.
@@ -1122,6 +1252,11 @@ class MainWindow(QMainWindow):
         self.switch_model(prof)
 
     def switch_model(self, profile, free_memory: bool = True) -> None:
+        from .. import pictures
+        if (profile.is_folder and profile.not_chat
+                and pictures.family_of(profile.arch, profile.path) is not None):
+            self.pictures.open_model(profile.path, profile.arch)  # a picture model: CH6
+            return
         lm = self.cfg["lmstudio"]
         if profile.is_lmstudio and not profile.api_key:
             profile.api_key = lm.get("api_key", "")
@@ -1279,6 +1414,7 @@ class MainWindow(QMainWindow):
             self._sums_cancel.set()
         if self.bench_all is not None:
             self.bench_all.stop()
+        self.pictures.cancel()
 
     def _forget(self) -> None:
         self.engine.clear_history()
@@ -1691,9 +1827,11 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obj, event) -> bool:
         et = event.type()
         if (et == QEvent.KeyPress and event.modifiers() & Qt.AltModifier
-                and event.key() in (Qt.Key_1, Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5)):
+                and event.key() in (Qt.Key_1, Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5,
+                                    Qt.Key_6)):
             self.term.show_channel({Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats",
-                                    Qt.Key_4: "experts", Qt.Key_5: "vram"}[event.key()])
+                                    Qt.Key_4: "experts", Qt.Key_5: "vram",
+                                    Qt.Key_6: "pictures"}[event.key()])
             return True
         if et in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_F9:
             if not event.isAutoRepeat():
@@ -1971,6 +2109,12 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- CH3 and CH4
     def _on_channel(self, name: str) -> None:
+        if name == "pictures":
+            self.pictures.shown_channel()
+            if not self.models_scanned():
+                self.scan_models(then=lambda *_: self.pictures.refresh())
+        else:
+            self.pictures.hidden_channel()
         if name in ("stats", "experts", "vram"):
             QTimer.singleShot(0, lambda: self.commands.guide_event(f"{name}_shown"))
             self._page_timer.start()
@@ -2188,6 +2332,7 @@ class MainWindow(QMainWindow):
         if self.link_server is not None:
             self.link_server.stop()
             self.link_server = None
+        self.pictures.cancel()
         for job in (self._load_cancel, getattr(self, "_llama_job", None)):
             if job is not None:  # a model loading, a download: stop them, nothing half-done
                 job.set()
@@ -2206,6 +2351,7 @@ class MainWindow(QMainWindow):
                     except (OSError, subprocess.SubprocessError):
                         pass
                 self.engine.shutdown()
+                self.pictures.stop_engine()
                 time.sleep(0.3)  # a load that was just cancelled stops its own server first
                 llamacpp.stop_current()
             finally:

@@ -66,6 +66,7 @@ copyright and Reserved Font Names, is beside it in `phosphor/fontfiles/`.
 |---|---|---|
 | llama.cpp (`llama-server`), from its GitHub releases. Phosphor archives each release with its source code in `~/Phosphor/engines` | MIT | https://github.com/ggml-org/llama.cpp |
 | NVIDIA's CUDA runtime in llama.cpp's CUDA builds, and the cuBLAS and cuDNN wheels `install.sh --gpu-whisper` installs | NVIDIA's own redistribution terms | NVIDIA. Phosphor never ships these. Your computer fetches them from their publishers |
+| stable-diffusion.cpp (`sd-server`, the picture engine on CH6), release master-995-fd21ecf, Linux Vulkan build, fetched only when you say yes; its own licence files (`stable-diffusion.cpp.txt`, `ggml.txt`) are kept beside it in `~/Phosphor/engines/stable-diffusion.cpp`. Its build carries libwebp and libwebm (BSD-3-Clause) | MIT | https://github.com/leejet/stable-diffusion.cpp |
 | Strata, a separate project Phosphor can talk to | MIT | https://github.com/Niko1221/Strata |
 | Image servers (ComfyUI, Forge, Automatic1111) | their own | Phosphor only talks to one you run |
 
@@ -80,6 +81,8 @@ ask, checked against Hugging Face's SHA-256.
 | Piper `en_US-libritts_r-medium`, the light voice | MIT | LibriTTS-R (CC BY 4.0) | https://huggingface.co/rhasspy/piper-voices |
 | Whisper `small.en` (CTranslate2 conversion), speech to text | MIT | OpenAI's Whisper | https://huggingface.co/Systran/faster-whisper-small.en |
 | The `/get` and PICK FOR ME language models | Apache-2.0, each listed in `phosphor/catalog.py` with its source | their publishers' | each entry's Hugging Face repository |
+| Parts a picture model you brought needs (CH6), offered only when it is missing, with its licence in the question: Qwen3 4B, Qwen3-VL 8B and Qwen2.5-VL 7B text encoders, UMT5-XXL, the FLUX, Qwen Image and Wan 2.2 VAEs | Apache-2.0 | their publishers' | `phosphor/pictures.py` names each repository |
+| Qwen Image 2.1's VAE, offered only for a Qwen Image 2.1 model you already have | **Qwen's research licence: non-commercial use only** (said in the question before it is fetched) | Qwen's | https://huggingface.co/Comfy-Org/Qwen-Image-2.1 |
 
 **Credit asked for by CC BY:** LibriTTS-R: Y. Koizumi, H. Zen, S. Karita, Y. Ding,
 K. Yatabe, N. Morioka, M. Bacchiani, Y. Zhang, W. Han and A. Bapna, "LibriTTS-R: A

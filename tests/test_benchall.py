@@ -32,7 +32,7 @@ def test_plan_skips_what_cannot_run(tmp_path):
     todo, skipped = benchall.plan(models.scan_folders([folder]), exe)
     assert sorted(p.name for p in todo) == ["Tiny-A-Q4_K_M", "Tiny-B-Q8_0"]
     why = {p.name: w for p, w in skipped}
-    assert why == {"Qwen-Image-Q2_K": "not a chat model", "Crashy-Q4_0": "crashed on b12017"}
+    assert why == {"Qwen-Image-Q2_K": "picture model: opens in CH6", "Crashy-Q4_0": "crashed on b12017"}
 
 
 def test_headless_bench_all_exports_csv_and_json(tmp_path, monkeypatch):
@@ -59,7 +59,7 @@ def test_headless_bench_all_exports_csv_and_json(tmp_path, monkeypatch):
     finally:
         srv.shutdown()
     text = "\n".join(lines)
-    assert "3 models, 1 skipped" in text and "skip  Qwen-Image-Q2_K: not a chat model" in text
+    assert "3 models, 1 skipped" in text and "skip  Qwen-Image-Q2_K: picture model: opens in CH6" in text
     assert "failed to load: should have been skipped" in text
     (csv_path,) = out.glob("phosphor-bench-all-*.csv")
     rows = list(csv.DictReader(open(csv_path)))

@@ -4,7 +4,7 @@
 
 A retro voice front-end for local AI that stands on its own: drop any `.gguf` model in `~/Phosphor/models` and Phosphor runs it itself with llama.cpp, no other app needed. It can also drive the [Strata](https://github.com/Niko1221/Strata) engine or your LM Studio library when you have them. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a natural-sounding offline voice (Kokoro, Apache-2.0) reads the answer to you while a green soundwave moves with it.
 
-It's also built to pull newcomers in: `/start` walks a first-timer from nothing to a running, measured model in seven small steps, `/import` brings over the models LM Studio or Alpaca already have, the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, `/compare` puts two models' answers side by side, `/card` makes a picture of a benchmark to share, and `/read` lets a model read your own files without them leaving the machine. `/get` fetches a small starter model, so a machine with only integrated graphics can try local AI too. Three more CRT channels show the numbers: **CH3 STATS** (speed, memory, power, the PCIe link of every card), **CH4 EXPERTS** (where a model's experts live: graphics memory, system RAM or the disk, and what each costs per token) and **CH5 VRAM** (every megabyte of graphics memory and who holds it).
+It's also built to pull newcomers in: `/start` walks a first-timer from nothing to a running, measured model in seven small steps, `/import` brings over the models LM Studio or Alpaca already have, the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, `/compare` puts two models' answers side by side, `/card` makes a picture of a benchmark to share, and `/read` lets a model read your own files without them leaving the machine. `/get` fetches a small starter model, so a machine with only integrated graphics can try local AI too. Three more CRT channels show the numbers: **CH3 STATS** (speed, memory, power, the PCIe link of every card), **CH4 EXPERTS** (where a model's experts live: graphics memory, system RAM or the disk, and what each costs per token) and **CH5 VRAM** (every megabyte of graphics memory and who holds it). **CH6 PICTURES** draws pictures and short videos with picture models from your own folder (Z-Image, Qwen Image, Wan 2.2), using stable-diffusion.cpp.
 
 | CH1: the engine at work (llama-server loading a model) | CH2: the conversation as a terminal session |
 |---|---|
@@ -20,10 +20,10 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.13.0-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.14.0-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.13.0-x86_64.AppImage && ./Phosphor-0.13.0-x86_64.AppImage
+chmod +x Phosphor-0.14.0-x86_64.AppImage && ./Phosphor-0.14.0-x86_64.AppImage
 ```
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
@@ -88,9 +88,9 @@ Gauges show load, memory, temperature and power for every NVIDIA and AMD card. O
 
 Strata itself needs NVIDIA driver 580+ for its CUDA 13 build. `--check` warns if the driver is older.
 
-## The five CRT channels
+## The six CRT channels
 
-Switch with the buttons on the bezel or **Alt+1** to **Alt+5**. A blinking amber light on the bezel means a hidden channel has something new.
+Switch with the buttons on the bezel or **Alt+1** to **Alt+6**. A blinking amber light on the bezel means a hidden channel has something new.
 
 - **CH1 ENGINE** shows the engine at work: llama-server's log while Phosphor loads a model from your folder, Strata's monitor when you pick Strata under MODEL, or a bash prompt from **$ SHELL**. Click it and type; your keys go straight to the program.
 - **CH2 CHAT** is the conversation laid out like a terminal session:
@@ -124,6 +124,7 @@ The right end of that line shows what the AI is doing (thinking…, searching…
 - **CH3 STATS** is the machine at a glance, redrawn every two seconds while it shows: CPU and its generation, RAM, the distribution, each GPU with its PCIe link (now and at most), live load, memory, temperature and power, the model and engine in use, the last answer's numbers (generation and reading speed, exact token counts from Phosphor's own engine), the session, the benchmark table for this machine and the last benchmark in full.
 - **CH4 EXPERTS** shows where the current model's bytes live (below).
 - **CH5 VRAM** (`/vram`) is a task manager for graphics memory (below).
+- **CH6 PICTURES** (▣ PICTURES / VIDEO) draws with a picture or video model from your folder, and shows what you made inside the glass, videos playing (below).
 
 The three pages are text: select and copy them like anything else, or `/copy stats`. Nothing on them runs while they are hidden. PgUp/PgDn scroll a long page, R redraws.
 
@@ -175,20 +176,30 @@ Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), an
 
 ## Using it
 
-| Control | What it does |
-|---|---|
-| **$ SHELL** | A normal bash prompt in the CRT |
-| **⚑ BUG REPORT** | Something went wrong? Saves a report to `~/Phosphor/bug-reports` and copies it, for you to pass on. Phosphor sends it nowhere (below). Also `/bug what happened`. |
-| **◎ VOICE** | Hands-free mode. It listens, ends your turn after a pause, answers, then listens again. |
-| **● TALK [F9]** / hold **F9** | Push-to-talk: hold it while you speak. SPEAK and BARGE-IN sit beside it |
-| **✕ HUSH** | Cuts off the answer, including generation, lookups and speech |
-| **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
-| **⟲ FORGET** | Clears conversation memory |
-| **⌬ MODEL** | Switch models. Your Phosphor folder comes first; LM Studio and Strata get their own tabs when installed. Picking Strata starts it in the CRT (CH1), with the command built for this machine. GET STARTER and IMPORT are here too (below). |
-| **⏏ UNLOAD** / **↻ RELOAD** | Takes the model out of memory, so its graphics memory and RAM are free for a game, Resolve or another program, and brings it back. Works for your folder models, LM Studio's and Strata (it runs `strata launch --stop`). Also `/unload` and `/reload`, and `POST /v1/models/unload` over Phosphor Link. |
-| SPEAK / BARGE-IN | Read answers aloud; interrupt the AI by talking over it |
-| **⚒ TOOLS** | What the model may use: AUTO, ON or OFF per tool |
-| CHAT · WRITE · CODE · STUDY · STORY | The job at hand: instructions, temperature, length and thinking in one press |
+The buttons are grouped by job, top to bottom:
+
+| Group | Control | What it does |
+|---|---|---|
+| **TALK** | **◎ VOICE** | Hands-free mode. It listens, ends your turn after a pause, answers, then listens again. |
+| | **● TALK [F9]** / hold **F9** | Push-to-talk: hold it while you speak |
+| | **✕ HUSH** | Cuts off the answer (generation, lookups, speech) and stops a picture being drawn |
+| | SPEAK / BARGE-IN | Read answers aloud; interrupt the AI by talking over it |
+| | **◐ THINK** | How long the model reasons before answering: none, low, medium, high. Default is *none*, which answers right away and is best for voice. Strata's own default is *high*. |
+| | **⟲ FORGET** | Clears conversation memory |
+| **MODEL** | **⌬ MODEL** | Switch models. The LLAMA.CPP tab is your models folder; LM Studio and Strata get their own tabs when installed. Picking Strata starts it in the CRT (CH1). A picture model opens in CH6. GET STARTER and IMPORT are here too (below). |
+| | **⏏ UNLOAD** / **↻ RELOAD** | Takes the model out of memory, so its graphics memory and RAM are free for a game, Resolve or another program, and brings it back. Also `/unload`, `/reload`, and `POST /v1/models/unload` over Phosphor Link. |
+| | **GPU ● RTX 4070 Ti SUPER 16G ○ RTX 3050 8G** | One button per graphics card. Lit (●) means Phosphor may use it; click to switch a card off (○) or on for Phosphor's engine, Strata, Whisper and the picture engine. The model reloads on the cards that are on. Same as `/gpu off N`. |
+| | **⚙ ENGINE** | Phosphor's llama.cpp builds: update, switch, keep copies (`/llama`) |
+| | **▶ BENCH** | Measure the loaded model (`/bench`) |
+| | **⤓ STATS IMAGE** | Your last benchmark as a picture to share (below) |
+| **MAKE** | **▣ PICTURES / VIDEO** | CH6: draw with a picture model, browse what you made |
+| | **⚒ TOOLS** | What the model may use: AUTO, ON or OFF per tool |
+| **SYSTEM** | **◑ LOOK** | CRT, MODERN, GLASS, SYNTHWAVE |
+| | **Aa FONT** | The screen's font, the buttons' font, and the size (`/font`) |
+| | **$ SHELL** | A normal bash prompt in the CRT |
+| | **⚑ BUG REPORT** | Something went wrong? Saves a report to `~/Phosphor/bug-reports` and copies it, for you to pass on. Phosphor sends it nowhere (below). Also `/bug what happened`. |
+
+Above the groups: CHAT · WRITE · CODE · STUDY · STORY, the job at hand (instructions, temperature, length and thinking in one press).
 
 ### When something goes wrong: `/bug`
 
@@ -392,6 +403,34 @@ It reads NVIDIA's own management library (`libnvidia-ml`, installed with the dri
 
 Process names stay on CH5. They never go into the stats image, `/copy bench` or Phosphor Link.
 
+## CH6: pictures and video
+
+**Alt+6** or **▣ PICTURES / VIDEO**. Pick a picture model under MODEL (it is marked *▣ picture model: opens in CH6*), or type `/model N` on CH6, then type what to draw and press **Enter**. The picture appears in the glass, under the scanlines; a video plays there on a loop.
+
+Phosphor runs these with [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (MIT), the picture-model sibling of llama.cpp:
+
+| Family | Example file | It also needs | Licence of those parts |
+|---|---|---|---|
+| Z-Image (and Turbo) | `z-anime-base-q8_0.gguf` | Qwen3 4B text encoder (4.3 GB), FLUX VAE (0.3 GB) | Apache-2.0 |
+| Qwen Image 2.1 | `qwen-image-2.1-…-BF16.gguf` | Qwen3-VL 8B text encoder (5.0 GB), Qwen Image 2.1 VAE (0.7 GB) | Apache-2.0; the VAE is Qwen's **research licence: non-commercial only** |
+| Qwen Image | `Qwen_Image-Q4_K_M.gguf` | Qwen2.5-VL 7B text encoder (4.7 GB), Qwen Image VAE (0.3 GB) | Apache-2.0 |
+| Wan 2.2 TI2V 5B (video) | `Wan2.2-TI2V-5B-Q8_0.gguf` | UMT5-XXL encoder (6.0 GB), Wan 2.2 VAE (1.4 GB) | Apache-2.0 |
+
+A picture model file is only the drawing part. The first time you press Enter, Phosphor checks what else it needs, one step at a time, and **asks before every download**:
+
+1. **stable-diffusion.cpp itself** (37 MB, a pinned release, checked against its SHA-256 and unpacked into `~/Phosphor/engines/stable-diffusion.cpp` with its licence files). It is the Vulkan build: the project publishes no Linux CUDA build, and Vulkan runs on NVIDIA, AMD and Intel cards alike.
+2. **The text encoder and VAE.** Copies already anywhere in your models folders are found by name and used. Missing ones are listed with size, source and licence, and go into `picture-parts/` in your models folder, checked against Hugging Face's SHA-256.
+3. **Room on the card.** A chat model holding the card is unloaded first, and Phosphor says so (MODEL or ↻ RELOAD brings it back). `free_chat = false` under `[pictures]` keeps it.
+4. **The engine** starts on 127.0.0.1 only, on the fastest card that is switched on. Whatever doesn't fit in graphics memory goes to system RAM by itself.
+
+Every picture is saved to `~/Pictures/Phosphor` as a PNG with the prompt inside it, and a `.json` beside it with everything that made it (model, size, steps, cfg, seed, seconds), so any picture can be made again. Videos are saved as **WebM** (VP8 video: open and royalty-free, as stable-diffusion.cpp writes it), and play in any browser, VLC or mpv. To convert one for an editor, `ffmpeg -i in.webm -c:v libvpx-vp9 -crf 30 -b:v 0 out.webm` (VP9) or `-c:v libsvtav1` (AV1).
+
+On CH6, with nothing typed: **← →** browse, **Delete** moves the shown one to the trash (after asking), **F5** draws it again with a new seed, **Ctrl+O** opens it, **Ctrl+F** opens the folder, **Esc** or **HUSH** stops a drawing. Commands typed on CH6: `/size 1024x768`, `/steps 30`, `/cfg 4`, `/seed 42` (`/seed random`), `/neg blurry`, `/frames 49` and `/fps 16` for video, `/preview on` (a rough picture every step while it draws), `/stop` (stop the engine and free its memory), `/folder`, `/help`.
+
+Settings, all optional, under `[pictures]` in `config.toml`: `free_chat = false` (don't unload the chat model first), `port = 8199`, `preview = true` (preview while drawing, from the start), `command = "/path/to/sd-server"` (your own build, e.g. a CUDA one you compiled). Pictures go where `[images] folder` says.
+
+stable-diffusion.cpp adds no content filter and no watermark, and Phosphor adds neither, as with any model you bring.
+
 ## Phosphor Link: your phone, Workstation, over Tailscale
 
 `/link on` lets your phone (the Phosphor app for Android and GrapheneOS) or another computer use this Phosphor: chat with its models, switch between them, talk through its Whisper and hear its voice, run a benchmark and get the stats image. `/link pair` shows a QR code to scan.
@@ -587,7 +626,12 @@ Tested in a Linux sandbox (`python -m pytest`, about 300 tests, plus offscreen s
 
 - 0.12: the licence checks (`tests/test_licences.py`: the GPL text, every file's header, every installed dependency's licence and licence text, every past config recognised on upgrade); Kokoro through a real onnxruntime session on a generated graph with the published inputs, its phonemes from Piper's espeak-ng, chunking, the style row per length, older exports; the voice fallback chain; `/voice` and `--get-voice` with checked downloads (git-object ids for small files); CH5 from a stand-in NVML (processes in both lists, unknown sizes, a list that grows between calls), the `nvidia-smi` fallback, the engine's split from its load log, the page, and PICK FOR ME leaving room
 
+- 0.14: the picture engine against a stand-in `sd-server` that speaks stable-diffusion.cpp's job API (a picture and a video end to end, the request body, progress, the saved file and its settings), the real `sd-server` (CPU build of the pinned release) accepting Phosphor's exact command line, the engine download (checksum, unpacking, a damaged file refused), finding parts by name and offering the missing ones (yes and no), which family a file is, the card choice with a card switched off, CH6 in a real offscreen window (drawing, settings, browsing, deleting), the GPU buttons, the grouped panel, a GGUF header with a quant type newer than gguf-py (Q2_0), and the engine window opened from the model picker
+
 **Not tested**, because the sandbox has no sound hardware, GPU or real web access:
+
+- **A real picture or video from a real model.** Z-Image, Qwen Image 2.1 and Wan never ran here; the first Enter on CH6 on your machine is the real test. Wan video is marked *untested* on CH6 until it has run once
+- **stable-diffusion.cpp's Vulkan build on an NVIDIA card**, and video playing in the glass (Qt's FFmpeg backend)
 
 - **Kokoro with its real weights, and how it sounds.** Hugging Face is blocked from the sandbox, so the real model never ran here. `/voice test` on your machine is the first real run
 - **CH5 against a real NVIDIA driver.** The NVML structures follow NVIDIA's own Python bindings (nvidia-ml-py 13.615); the numbers should match `nvidia-smi`

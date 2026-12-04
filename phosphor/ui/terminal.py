@@ -222,7 +222,7 @@ def key_to_bytes(key: int, text: str, modifiers) -> bytes | None:
 # ------------------------------------------------------------------ widget
 
 CHANNEL_KEYS = {Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats", Qt.Key_4: "experts",
-                Qt.Key_5: "vram"}
+                Qt.Key_5: "vram", Qt.Key_6: "pictures"}
 
 _BLOCKS = {  # block elements drawn as exact rectangles so bars line up
     "█": (0, 0, 1, 1), "▀": (0, 0, 1, .5), "▄": (0, .5, 1, .5), "▌": (0, 0, .5, 1),
@@ -277,8 +277,9 @@ BOOT_TEXT = [
 
 
 CHANNELS = [("strata", "CH1 ENGINE"), ("chat", "CH2 CHAT"), ("stats", "CH3 STATS"),
-            ("experts", "CH4 EXPERTS"), ("vram", "CH5 VRAM")]
-PAGES = ("stats", "experts", "vram")  # drawn from data by the window, not typed into
+            ("experts", "CH4 EXPERTS"), ("vram", "CH5 VRAM"), ("pictures", "CH6 PICTURES")]
+PAGES = ("stats", "experts", "vram", "pictures")  # drawn from data by the window
+PIC_TEXT_ROWS = 8  # CH6: the bottom rows are text (info and the prompt), the rest is the picture
 
 
 class CRTTerminal(QWidget):
@@ -300,6 +301,8 @@ class CRTTerminal(QWidget):
     chat_complete = Signal(str)  # Tab on CH2: the window answers with complete_chat()
     channel_changed = Signal(str)
     copied = Signal(int)  # characters put on the clipboard
+    picture_submit = Signal(str)  # Enter on CH6: draw this
+    picture_key = Signal(int, int)  # CH6's other keys (Qt key, modifiers): browse, delete...
 
     BEZEL = 22
     PAD = 12
@@ -379,6 +382,10 @@ class CRTTerminal(QWidget):
         self._boot_lines: list[str] = []
         self._boot_timer = QTimer(self, interval=70, timeout=self._boot_step)
         self._mode = ui_cfg.get("phosphor", "color")
+        # CH6: the picture (or the video's current frame) and its own command line
+        self.picture: QImage | None = None
+        self.picture_buffer = ""
+        self.picture_status = ""
 
     # ---------------------------------------------------------------- channels
     @property
@@ -698,6 +705,8 @@ class CRTTerminal(QWidget):
         if self.channel == "chat":
             self._chat_key(event)
             return
+        if self.channel == "pictures" and self._picture_key(event):
+            return
         if self.is_page:
             if event.key() in (Qt.Key_PageUp, Qt.Key_PageDown, Qt.Key_Up, Qt.Key_Down,
                                Qt.Key_Home, Qt.Key_End):
@@ -715,6 +724,71 @@ class CRTTerminal(QWidget):
             self.proc.write(data)
         else:
             super().keyPressEvent(event)
+
+    def _picture_key(self, event) -> bool:
+        """CH6: typing writes a prompt, Enter draws it. With nothing typed, ← → browse,
+        Delete deletes; F5 draws the shown one again (new seed); Ctrl+O opens it, Ctrl+F
+        its folder; Esc clears the line or stops a drawing. True: the key was used."""
+        key, mods, text = event.key(), event.modifiers(), event.text()
+        if key in (Qt.Key_Return, Qt.Key_Enter):
+            line, self.picture_buffer = self.picture_buffer.strip(), ""
+            if line:
+                self.picture_submit.emit(line)
+            self.update()
+            return True
+        if key == Qt.Key_Backspace:
+            self.picture_buffer = self.picture_buffer[:-1]
+            self.update()
+            return True
+        if key == Qt.Key_Escape and self.picture_buffer:
+            self.picture_buffer = ""
+            self.update()
+            return True
+        empty = not self.picture_buffer
+        if (key in (Qt.Key_Escape, Qt.Key_F5)
+                or (empty and key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Delete))
+                or (mods & Qt.ControlModifier and key in (Qt.Key_O, Qt.Key_F))):
+            self.picture_key.emit(int(key), int(mods.value if hasattr(mods, "value") else mods))
+            return True
+        if text and text.isprintable() and not mods & (Qt.ControlModifier | Qt.AltModifier):
+            self.picture_buffer += text
+            self.update()
+            return True
+        return False
+
+    def set_picture(self, image: QImage | None) -> None:
+        self.picture = image
+        if self.channel == "pictures":
+            self.update()
+
+    def set_picture_status(self, text: str) -> None:
+        self.picture_status = text
+        if self.channel == "pictures":
+            self.update()
+
+    def picture_rect(self) -> QRectF:
+        """Where CH6's picture goes: the glass above the text rows."""
+        inner = self._inner_rect()
+        text_h = min(self.rows, PIC_TEXT_ROWS) * self.ch
+        return QRectF(inner.left(), inner.top(), inner.width(),
+                      max(0.0, inner.height() - text_h - 4))
+
+    def _draw_picture(self, p: QPainter) -> None:
+        area = self.picture_rect()
+        img = self.picture
+        if img is None or img.isNull() or area.height() < 8:
+            return
+        scale = min(area.width() / img.width(), area.height() / img.height())
+        w, h = img.width() * scale, img.height() * scale
+        target = QRectF(area.left() + (area.width() - w) / 2, area.top() + (area.height() - h) / 2,
+                        w, h)
+        p.save()
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(target, img)
+        if self._mode == "mono":  # a monochrome tube shows it in its own phosphor
+            p.setCompositionMode(QPainter.CompositionMode_Multiply)
+            p.fillRect(target, theme.color(theme.GREEN))
+        p.restore()
 
     def _chat_key(self, event) -> None:
         key, mods, text = event.key(), event.modifiers(), event.text()
@@ -949,6 +1023,10 @@ class CRTTerminal(QWidget):
             self.scroll_to_bottom()
             self.chat_buffer += text.replace("\r\n", "\n").replace("\n", " ")
             self.update(self._prompt_rect().toAlignedRect())
+            return
+        if self.channel == "pictures":
+            self.picture_buffer += text.replace("\r\n", "\n").replace("\n", " ")
+            self.update()
             return
         if self.is_page or not self.proc.running:
             return
@@ -1307,6 +1385,13 @@ class CRTTerminal(QWidget):
                 p.fillRect(rect.adjusted(1, 1, -1, -1),
                            self._qcolor("default", theme.DEFAULT_FG, alpha=190))
             return
+        if self.channel == "pictures":
+            self._draw_picture(p)
+            p.save()
+            p.translate(inner.topLeft())
+            self._draw_prompt(p, self.picture_buffer, self.picture_status)
+            p.restore()
+            return
         if self.is_page:
             return
         p.save()
@@ -1314,15 +1399,18 @@ class CRTTerminal(QWidget):
         self._draw_prompt(p)
         p.restore()
 
-    def _draw_prompt(self, p: QPainter) -> None:
-        """CH2's bottom row: a command line you can type into, plus what the AI is doing."""
+    def _draw_prompt(self, p: QPainter, buffer: str | None = None,
+                     status: str | None = None) -> None:
+        """CH2's bottom row (CH6's too): a command line you can type into, plus what the
+        AI (or the picture engine) is doing."""
         cw, ch, asc = self.cw, self.ch, self.ascent
         y = (self.rows - 1) * ch
         p.fillRect(QRectF(0, y, self.cols * cw, 1),
                    self._qcolor("brightblack", theme.DEFAULT_FG, alpha=120))
-        status = self.chat_status.upper()
+        status = (self.chat_status if status is None else status).upper()
+        buffer = self.chat_buffer if buffer is None else buffer
         room = self.cols - 3 - (len(status) + 2 if status else 0)
-        shown = self.chat_buffer[-room:] if room > 0 else ""
+        shown = buffer[-room:] if room > 0 else ""
         p.setFont(self._grid_font(True, p.device()))
         p.setPen(self._qcolor("brightbrown", theme.DEFAULT_FG))
         p.drawText(QPointF(0, y + asc), ">")

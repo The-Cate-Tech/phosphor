@@ -751,3 +751,76 @@ starting; nothing else about how Strata is started changed.
 - *Proportional faces are allowed on the screen* even though it is a character grid: the
   bleeding faces are the point, and ragged columns are the honest cost, said when chosen.
 
+## 0.14.0: pictures and video, and a panel grouped by job
+
+Asked for: Dennis's Z-Image and Qwen Image 2.1 files working, CH6 for picture and video
+output in open formats, GPU switches "front and center", and more intuitive buttons.
+This builds stages B and C of [CH6-DESIGN.md](CH6-DESIGN.md) without the measurements it
+asked for first: Dennis chose to go ahead, so what can't be tried here is labelled.
+
+**The engine: stable-diffusion.cpp's prebuilt Vulkan release, pinned.**
+
+- *Vulkan, not CUDA*: the project publishes no Linux CUDA build (checked on the release:
+  Vulkan, CPU and ROCm only). Building CUDA from source on his machine would need the
+  CUDA toolkit and minutes of compiling; Vulkan runs on his NVIDIA cards as-is. A CUDA
+  build he compiles himself can be pointed at with `[pictures] command`.
+- *Pinned, checked, kept*: one release (master-995-fd21ecf) with its SHA-256 written into
+  Phosphor, so the download is what was tested. Its licence files stay beside it.
+- *Started on demand, on 127.0.0.1*, killed on /stop, UNLOAD of the picture model, and
+  exit. Its own job API (`/sdcpp/v1/img_gen`, `vid_gen`, `jobs/{id}`) instead of the
+  OpenAI-compatible one: it gives progress, cancelling and video.
+- *The fastest card that is on*, by name from `sd-server --list-devices` (Vulkan's
+  numbering doesn't follow the PCI bus), with GGML_VK_VISIBLE_DEVICES hiding cards that
+  are off where their Vulkan number is known.
+
+**Parts: offered, never bundled** (Dennis's choice: "offer to download them"). A model
+file is only the diffusion part; the text encoder and VAE are found in his folders by
+name first, so files he has are never fetched twice. Each missing part is named with
+size, source and licence before anything is fetched.
+
+- *A research-licensed part is offered, with the licence said.* Qwen Image 2.1's VAE is
+  under Qwen's research licence (non-commercial). Option 2 of the design lists models by
+  their weights' licence; this is not a listing. He already has the model, and it can't
+  run without that VAE. Phosphor never recommends such a part; when a file he brought
+  needs one, it says what the licence allows and asks.
+- *Sources picked for being ungated*: Comfy-Org's repackaged VAEs, Qwen's and unsloth's
+  GGUF encoders, city96's UMT5. FLUX.1-schnell's own repository is gated (it needs an
+  account), so the same FLUX VAE comes from Comfy-Org's Z-Image repository.
+
+**Video in an open format, without a new dependency.** stable-diffusion.cpp writes WebM
+with VP8 (open, royalty-free); Phosphor keeps that file as it is. Re-encoding to VP9 or
+AV1 would need FFmpeg bindings (PyAV, ~30 MB) for a gain he can get with one ffmpeg
+command, written in the README. Playing it in the glass uses Qt Multimedia, which
+PySide6 already ships with its FFmpeg backend.
+
+**CH6 as a page with a picture layer.** The picture is drawn under the scanline overlay,
+so it belongs to the tube; the bottom rows stay text (what made it, and a command line).
+Keys that would collide with typing a prompt (R, O, F, D in the design) became F5, Ctrl+O,
+Ctrl+F and Delete, and ← → only browse when nothing is typed.
+
+**Which family a file is**, from its header's architecture and its name: lumina2 with a
+Z-Image name is Z-Image (a real Lumina 2 needs Gemma 2, not supported yet); Wan only for
+the 5B TI2V model (the 14B ones need two diffusion models at once).
+
+**Freeing the card.** The chat model is unloaded before the picture engine starts:
+a 7 GB Z-Image plus its 4 GB encoder leaves no room for a chat model on 16 GB, and
+spilling both into RAM would make both slow without saying why. Said each time; a setting
+turns it off.
+
+**The panel, grouped by job** (Dennis's pick of three layouts): TALK, MODEL (with a GPU
+row and ENGINE, BENCH, STATS), MAKE, SYSTEM. Every button keeps its old action; ENGINE,
+BENCH and FONT were commands only before. One GPU button per discrete card, an iGPU gets
+none: switching off the only graphics the desktop has is not something to do by a click.
+
+**The engine window freeze.** The model picker runs modal (`exec()`); its ⚙ ENGINE opened
+the engine window as a child of the main window, which Qt blocks while the picker is
+up: the window drew but took no clicks, not even CLOSE. Opened from the picker it is now
+the picker's own modal child. Opened from the panel it stays a normal window.
+
+**Quant types newer than gguf-py.** The header reader looked every tensor's type up in
+gguf-py's table, so a Q2_0 tensor (type 42) made the whole header unreadable. Such
+tensors are now sized from the file: the distance from their data's start to the next
+tensor's. That works for any future type, without a table to keep up. Whether the
+llama.cpp build can load the type is read from its ggml library's type names, as the
+architecture check already does for libllama.
+

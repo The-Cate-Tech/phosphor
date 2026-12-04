@@ -17,8 +17,49 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 ## Unreleased
 
-Nothing yet. The plan for a picture channel (CH6) is in
-[docs/CH6-DESIGN.md](docs/CH6-DESIGN.md): written first, built after it is agreed.
+Nothing yet.
+
+## 0.14.0 (2026-12-03): pictures and video on CH6, the panel grouped by job
+
+- **CH6 PICTURES / VIDEO** (Alt+6, or ▣ PICTURES / VIDEO): picture and video models from
+  your own folder, run by stable-diffusion.cpp. Z-Image (and Turbo), Qwen Image, Qwen
+  Image 2.1, and Wan 2.2 TI2V 5B for video (untested). Type what to draw, press Enter; the
+  picture shows in the glass, a video plays there. ← → browse, F5 draws again with a new
+  seed, Delete moves it to the trash after asking, Ctrl+O opens it. `/size`, `/steps`,
+  `/cfg`, `/seed`, `/neg`, `/frames`, `/fps`, `/preview`, `/stop`. Saved to
+  ~/Pictures/Phosphor: PNG with the prompt inside, WebM (VP8) for video, and a `.json`
+  beside each with what made it.
+- **Asks before every download.** stable-diffusion.cpp itself (a pinned release, the
+  Vulkan build, 37 MB, SHA-256 checked, its licence files kept), then the text encoder and
+  VAE a model needs, each named with size, source and licence; parts already in your
+  folders are found by name. Qwen Image 2.1's VAE is under Qwen's research licence
+  (non-commercial), and the question says so.
+- **The engine** runs on 127.0.0.1 only, on the fastest card that is switched on, with
+  whatever doesn't fit in system RAM. A chat model holding the card is unloaded first, and
+  Phosphor says so (`[pictures] free_chat = false` keeps it). HUSH stops a drawing.
+- **Picture models in MODEL** are marked *▣ picture model: opens in CH6* instead of a
+  chat speed estimate, and picking one opens CH6.
+- **The panel is grouped by job:** TALK, MODEL, MAKE, SYSTEM. MODEL has a row of **GPU
+  buttons**, one per graphics card: lit when Phosphor may use it, click to switch it off
+  or on (the same as `/gpu off N`; typing the command moves the button too). ⚙ ENGINE and
+  ▶ BENCH are buttons now, and **Aa FONT** opens the font menu.
+- **Fixed: the engine window froze** when opened from MODEL's ⚙ ENGINE: it showed but
+  took no clicks, not even CLOSE, because the model picker is modal. It now opens on top
+  of the picker.
+- **Fixed: "can't read its header" for models with new quantisations.** Qwen3.8-Flash's
+  IQ3_S file uses Q2_0 (ggml type 42), which the gguf reader Phosphor uses doesn't know.
+  Such tensors are now sized from the file itself, and MODEL says the model needs a newer
+  llama.cpp when the build lacks the type.
+- **MODEL's first tab is called LLAMA.CPP** (it was PHOSPHOR), and the STRATA tab says
+  why it only ever lists Strata.
+
+Your two models that "need a newer llama.cpp" (Inkling-2-Mini's `inkling2_loop`, and
+Qwen3.8-Flash's Q2_0 weights) are supported by current llama.cpp: `/llama update`, or ⚙
+ENGINE → UPDATE TO NEWEST.
+
+Not tested on real hardware: any real picture or video (no model ran here), the Vulkan
+build on an NVIDIA card, and video playing in the glass. Tested against a stand-in
+sd-server and the real sd-server's command line.
 
 ## 0.13.0 (2026-12-03): cards off, Strata in words, MTP, and fonts
 
