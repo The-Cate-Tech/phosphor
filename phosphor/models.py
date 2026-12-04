@@ -645,15 +645,31 @@ _QUANT = re.compile(r"(?:^|[-_.])((?:IQ|Q)\d(?:_[0-9A-Z]+)*|F16|BF16|F32|MXFP4)(
 _PARAMS = re.compile(r"(?:^|[-_.])(\d+(?:\.\d+)?[BM])(?:$|[-_.])", re.I)
 
 
+def _drop_flag(args: list, flag: str) -> list:
+    """args without `flag` and the value after it."""
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a == flag:
+            skip = True
+            continue
+        out.append(a)
+    return out
+
+
 def table_args(table_gb: float, extra: list) -> tuple[list, str]:
     """Qwen4's 20-billion-entry n-gram table (Gemma's per-layer embeddings too) is read one
     row per token: in system RAM it costs nothing, on the card it takes the room the model
     needs (unsloth's own advice for Qwen4). Your own -ot or --ple wins."""
     if table_gb < 0.5 or any(a in extra for a in ("-ot", "--override-tensor", "--ple")):
         return [], ""
-    return (["-ot", "per_layer_token_embd=CPU"],
-            f"Its {table_gb:.1f} GB token table stays in system RAM (it is only looked up), "
-            "so the graphics card holds the rest.")
+    # llama.cpp already keeps the table in system RAM (it is an input-layer tensor, like the
+    # token embeddings). Saying so with -ot only switched off --fit, which gives up when
+    # any tensor placement is set by hand, and the load then ran out of graphics memory.
+    return ([], f"Its {table_gb:.1f} GB token table stays in system RAM (it is only looked "
+            "up), so the graphics card holds the rest.")
 
 
 def _missing_parts(first: Path) -> str:
@@ -1250,6 +1266,32 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
         + "... (the first load reads the whole file; that can take a minute)")
     srv = llamacpp.start(cmd, port, say=say, timeout=load_timeout, on_line=on_line,
                          cancel=cancel)
+    # Out of graphics memory: try again the safer ways. A hand-made split (-ts) switches
+    # llama.cpp's --fit off, so the first retry leaves placement to --fit; the second also
+    # asks for a shorter conversation (--fit never shortens one that was asked for).
+    for how in ("fit", "short"):
+        if srv is not None or (cancel is not None and cancel.is_set()):
+            break
+        failed = llamacpp.last_failed
+        if failed is None or not llamacpp.out_of_memory(failed.last_error()):
+            break
+        if how == "fit":
+            if "-ts" not in extra:
+                continue
+            extra = _drop_flag(extra, "-ts")
+            say("Out of graphics memory with that split; trying again with llama.cpp "
+                "placing it itself (--fit).")
+        else:
+            if not ctx or ctx <= 8192:
+                break
+            ctx = 8192
+            say("Still out of graphics memory; trying again with an 8,192-token "
+                "conversation (/context sets another for this model).")
+        cmd = llamacpp.build_command(exe, profile.path, port=port, alias=alias,
+                                     device=device, context=ctx, threads=threads,
+                                     cpu_moe=int(profile.cpu_moe or 0), extra=extra)
+        srv = llamacpp.start(cmd, port, say=say, timeout=load_timeout, on_line=on_line,
+                             cancel=cancel)
     from . import loadfail
     if srv is None:
         failed = llamacpp.last_failed

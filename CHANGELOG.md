@@ -19,6 +19,19 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.15.4 (2026-12-04): models that ran out of graphics memory load again
+
+- **Phosphor stopped switching off llama.cpp's own memory fitting.** llama.cpp's --fit
+  gives up when a split (-ts) or a tensor placement (-ot) is set by hand, and then loads
+  everything onto the cards. 0.15.2's closer estimate made Phosphor set a split more
+  often, and Qwen 4 always got an -ot, so both ran out of memory. The -ot is gone
+  (llama.cpp keeps a token table in system RAM by itself), a split now needs real room
+  (about a gigabyte per card on top), and a load that runs out of memory tries again:
+  first with llama.cpp placing it, then with an 8,192-token conversation.
+- **A refused web search pauses searching for two minutes.** The model was told not to
+  search again and did anyway; every extra try kept DuckDuckGo refusing. Phosphor now
+  answers those tries itself without asking DuckDuckGo.
+
 ## 0.15.3 (2026-12-04): MODEL opens without freezing; Qwen 4 and broken files explained
 
 - **MODEL no longer freezes the window for two seconds.** Every time it opened, it read

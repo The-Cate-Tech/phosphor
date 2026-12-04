@@ -271,7 +271,7 @@ def test_a_split_fills_the_fast_card_first(monkeypatch):
     need = int(llamacpp.usable_mb(FAST) + 1000)  # overflows the 4070 by about a gigabyte
     ts = llamacpp.tensor_split("Vulkan1,Vulkan0", "x", need)
     fast, slow = (float(x) for x in ts.split(","))
-    assert fast >= 0.8 and slow <= 0.2  # not the third llama.cpp would give the 3050
+    assert fast >= 0.75 and slow <= 0.25  # not the third llama.cpp would give the 3050
     assert llamacpp.tensor_split("Vulkan1,Vulkan0", "x", 10 ** 6) == ""  # RAM either way
     assert llamacpp.tensor_split("Vulkan1", "x", need) == ""
 

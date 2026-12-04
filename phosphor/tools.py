@@ -282,16 +282,29 @@ def _ddg_once(query: str, n: int, timeout: float) -> tuple[list[Result], list[st
     return [], errors
 
 
+SEARCH_COOLDOWN = 120.0  # seconds without searching after DuckDuckGo refuses
+_refused_until = 0.0
+
+
 def ddg_search(query: str, n: int = 6, timeout: float = 12.0) -> list[Result]:
     """Search, politely: one search at a time, SEARCH_GAP apart (a model can ask for
     several a second, and DuckDuckGo answers a burst with HTTP 202 and no results);
     one more try after a pause when refused; repeats answered from memory."""
-    global _search_last
+    global _search_last, _refused_until
     key = " ".join(query.lower().split())
     with _search_lock:
         hit = _search_seen.get(key)
         if hit and time.monotonic() - hit[0] < SEARCH_KEEP:
             return hit[1][:n]
+        left = _refused_until - time.monotonic()
+        if left > 0:
+            # asked again while refused: don't touch DuckDuckGo at all (every try while it
+            # is refusing keeps the refusal going); the model is told plainly, again
+            raise ToolError(
+                f"web search is paused for {left:.0f} more seconds: DuckDuckGo refused the "
+                "last searches, and searching again now only makes it refuse longer. Do not "
+                "call web_search again in this answer. Use wikipedia, or read_page on a link "
+                "you already have, or answer from what you know and say the search failed.")
         errors: list[str] = []
         for attempt in (0, 1):
             wait = (SEARCH_RETRY if attempt else SEARCH_GAP) - (time.monotonic() - _search_last)
@@ -306,6 +319,7 @@ def ddg_search(query: str, n: int = 6, timeout: float = 12.0) -> list[Result]:
                 return results
             if not errors:
                 return []
+        _refused_until = time.monotonic() + SEARCH_COOLDOWN
         raise ToolError(
             "web search is being refused right now (" + "; ".join(dict.fromkeys(errors))
             + "). DuckDuckGo limits how often one computer may search. Do not search "

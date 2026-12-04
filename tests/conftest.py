@@ -136,6 +136,7 @@ def _quick_searches(monkeypatch):
     monkeypatch.setattr(tools, "SEARCH_GAP", 0.0)
     monkeypatch.setattr(tools, "SEARCH_RETRY", 0.0)
     monkeypatch.setattr(tools, "_search_last", 0.0)
+    monkeypatch.setattr(tools, "_refused_until", 0.0)
     tools._search_seen.clear()
 
 

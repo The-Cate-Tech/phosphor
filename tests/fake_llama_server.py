@@ -54,6 +54,14 @@ say("0.00.020.006 I print_info: n_expert              = 128")
 say("0.00.020.007 I print_info: n_expert_used         = 8")
 say("0.00.020.008 I print_info: model params          = 30.53 B")
 time.sleep(float(os.environ.get("FAKE_LLAMA_SLOW", "0")))
+_args = sys.argv[1:]
+_ctx = int(_args[_args.index("-c") + 1]) if "-c" in _args else 0
+if (os.environ.get("FAKE_LLAMA_FAIL_IF_TS") and "-ts" in _args) or (
+        os.environ.get("FAKE_LLAMA_FAIL_CTX_OVER")
+        and _ctx > int(os.environ["FAKE_LLAMA_FAIL_CTX_OVER"])):
+    say("0.00.030.000 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 4992.16 MiB "
+        "on device 0: cudaMalloc failed: out of memory")
+    sys.exit(1)
 if os.environ.get("FAKE_LLAMA_FAIL"):
     say("0.00.030.000 E load_model: failed to load model: out of memory (fake)")
     sys.exit(1)
