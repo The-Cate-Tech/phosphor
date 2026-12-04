@@ -747,7 +747,7 @@ class CRTTerminal(QWidget):
         empty = not self.picture_buffer
         if (key in (Qt.Key_Escape, Qt.Key_F5)
                 or (empty and key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Delete))
-                or (mods & Qt.ControlModifier and key in (Qt.Key_O, Qt.Key_F))):
+                or (mods & Qt.ControlModifier and key in (Qt.Key_O, Qt.Key_F, Qt.Key_S))):
             self.picture_key.emit(int(key), int(mods.value if hasattr(mods, "value") else mods))
             return True
         if text and text.isprintable() and not mods & (Qt.ControlModifier | Qt.AltModifier):

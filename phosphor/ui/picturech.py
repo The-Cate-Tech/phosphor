@@ -25,14 +25,15 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from .. import cards, images, llamacpp, models, pictures
 from .terminal import PIC_TEXT_ROWS
 
 HELP = """\
 Type what to draw and press Enter. With nothing typed: ← → browse, Delete deletes,
-F5 draws the shown one again with a new seed, Ctrl+O opens it, Ctrl+F its folder,
+F5 draws the shown one again with a new seed, Ctrl+S saves a copy (⤓ SAVE AS),
+Ctrl+O opens it, Ctrl+F its folder,
 Esc stops a drawing. HUSH stops it too.
   /model N        use picture model N (the list above)
   /size WxH       e.g. /size 1024x768  (multiples of 64)
@@ -74,6 +75,76 @@ class PictureChannel(QObject):
         self.term.picture_key.connect(self.key)
         cfg = self.cfg.get("pictures") or {}
         self.ask.preview = "proj" if cfg.get("preview") else "none"
+        # two buttons in the glass's top-right corner, on CH6 only
+        self.save_btn = QPushButton("⤓ SAVE AS…", self.term, objectName="glassButton")
+        self.save_btn.setToolTip("Save a copy of the picture or video shown: Downloads to "
+                                 "start with, then wherever you saved the last one. (Ctrl+S)")
+        self.save_btn.clicked.connect(self.save_as)
+        self.folder_btn = QPushButton("▤ FOLDER", self.term, objectName="glassButton")
+        self.folder_btn.setToolTip("Open the folder where every picture and video is kept. "
+                                   "(Ctrl+F)")
+        self.folder_btn.clicked.connect(lambda: self._open(self.folder()))
+        for b in (self.save_btn, self.folder_btn):
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFocusPolicy(Qt.NoFocus)  # typing stays on the CRT's command line
+            b.hide()
+        self.term.installEventFilter(self)
+        self.term.channel_changed.connect(lambda _n: self._place_buttons())
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802  (Qt's name)
+        from PySide6.QtCore import QEvent
+        if obj is self.term and event.type() == QEvent.Resize:
+            self._place_buttons()
+        return False
+
+    def _place_buttons(self) -> None:
+        on = self.term.channel == "pictures"
+        area = self.term.picture_rect()
+        x = int(area.right())
+        for b in (self.folder_btn, self.save_btn):
+            b.adjustSize()
+            x -= b.width()
+            b.move(x, int(area.top()) + 2)
+            x -= 6
+            b.setVisible(on)
+            b.raise_()
+        self.save_btn.setEnabled(self.shown is not None and self.shown.exists())
+
+    def save_as(self) -> Path | None:
+        """A copy of the shown picture or video (and its settings file) where you choose."""
+        import shutil
+
+        from . import card as card_mod
+        src = self.shown
+        if src is None or not src.exists():
+            self.say("Nothing to save: draw something, or ← → to show one.")
+            return None
+        start = str(card_mod.card_dir() / src.name)
+        target = self.ask_save_path(start, src.suffix)
+        if not target:
+            return None
+        dest = Path(target)
+        if dest.suffix.lower() != src.suffix.lower():
+            dest = dest.with_name(dest.name + src.suffix)
+        try:
+            shutil.copy2(src, dest)
+            side = src.with_suffix(src.suffix + ".json")
+            if side.exists():
+                shutil.copy2(side, dest.with_suffix(dest.suffix + ".json"))
+        except OSError as exc:
+            self.say(f"Could not save it: {exc}")
+            return None
+        card_mod.remember_dir(dest.parent)
+        self.say(f"Saved a copy to {dest}.")
+        return dest
+
+    def ask_save_path(self, start: str, suffix: str) -> str:
+        """The save dialog (tests replace this)."""
+        from PySide6.QtWidgets import QFileDialog
+        kind = "Video" if suffix.lower() in pictures.VIDEO else "Picture"
+        got, _ = QFileDialog.getSaveFileName(self.win, f"Save {kind.lower()} as", start,
+                                             f"{kind} (*{suffix})")
+        return got
 
     # ------------------------------------------------------------ helpers
     @property
@@ -276,6 +347,8 @@ class PictureChannel(QObject):
             self._open(self.shown)
         elif ctrl and key == Qt.Key_F.value:
             self._open(self.folder())
+        elif ctrl and key == Qt.Key_S.value:
+            self.save_as()
 
     @staticmethod
     def _open(path: Path) -> None:
@@ -310,6 +383,7 @@ class PictureChannel(QObject):
     def show(self, path: Path) -> None:
         self._stop_video()
         self.shown = path
+        self.save_btn.setEnabled(True)
         if path.suffix.lower() in pictures.VIDEO:
             self._play(path)
         else:

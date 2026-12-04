@@ -126,7 +126,7 @@ DEFAULTS: dict = {
     },
     "about": {"links": []},  # your socials/git, shown under Phosphor's name in /about and on cards
     "ui": {
-        "theme": "",  # crt | modern | glass | synthwave; empty: modern when new, else crt
+        "theme": "",  # crt | modern | glass | synthwave; empty: modern
         "phosphor": "color",  # color | green | amber (the CRT look)
         "scanlines": True,
         "bloom": True,
@@ -162,6 +162,8 @@ def load(path: Path | None = None) -> dict:
         with open(path, "rb") as fh:
             cfg = _merge(cfg, tomllib.load(fh))
     cfg["tts"]["piper_voice"] = os.path.expanduser(cfg["tts"]["piper_voice"])
+    from . import whisper_models  # /whisper's choice outranks config.toml's [stt] model
+    cfg["stt"]["model"] = whisper_models.chosen(cfg)
     cfg["_path"] = str(path)
     return cfg
 

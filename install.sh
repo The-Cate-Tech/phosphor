@@ -16,6 +16,10 @@
 #                                source) in ~/Phosphor/engines: for a small disk
 #   PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh   skip the voice, Whisper and llama.cpp downloads
 #
+# With the offline packs unpacked here (an offline/ folder beside this script), nothing is
+# downloaded at all: Python packages, voices, every Whisper model, llama.cpp,
+# stable-diffusion.cpp, picture parts and the starter model all come from offline/.
+#
 # Tested on Rocky Linux 10; written for Fedora, Bazzite, CachyOS and Linux Mint too
 # (docs/HARDWARE.md says what has been tried where).
 set -euo pipefail
@@ -46,6 +50,15 @@ done
 export HF_HUB_DISABLE_TELEMETRY=1
 
 say() { printf '\n\033[32m==>\033[0m %s\n' "$*"; }
+
+OFF="$SRC/offline"
+PIP_FROM=()
+if [ -d "$OFF" ]; then
+    say "Offline packs found in $OFF: nothing will be downloaded"
+    bash "$SRC/scripts/offline-join.sh" "$OFF" || exit 1
+    [ -d "$OFF/wheels" ] && PIP_FROM=(--no-index --find-links "$OFF/wheels")
+    export PHOSPHOR_SKIP_DOWNLOADS=1  # what isn't in the packs is left for later, not fetched
+fi
 
 pkg_install() {  # pkg_install <dnf name> <apt name> <pacman name> <zypper name>
     if [ -e /run/ostree-booted ]; then
@@ -127,11 +140,11 @@ if [ -x "$VENV/bin/python" ] && ! "$VENV/bin/python" -c 'import sys; sys.exit(sy
     rm -rf "$VENV"  # built with an old Python: start fresh
 fi
 "$PY" -m venv "$VENV"
-"$VENV/bin/python" -m pip install --upgrade --quiet pip
-"$VENV/bin/python" -m pip install --upgrade --quiet "$SRC"
+"$VENV/bin/python" -m pip install --upgrade --quiet "${PIP_FROM[@]}" pip
+"$VENV/bin/python" -m pip install --upgrade --quiet "${PIP_FROM[@]}" "$SRC"
 if [ "$GPU_WHISPER" = 1 ]; then
     say "Installing CUDA libraries for Whisper on GPU"
-    "$VENV/bin/python" -m pip install --upgrade --quiet nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+    "$VENV/bin/python" -m pip install --upgrade --quiet "${PIP_FROM[@]}" nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
 fi
 
 say "Launcher"
@@ -154,7 +167,25 @@ mkdir -p "$HOME/Phosphor/models"
 echo "models folder: $HOME/Phosphor/models"
 # a copy Phosphor itself runs for /llama update and /llama use
 mkdir -p "$DATA" && cp "$SRC/scripts/get-llama.sh" "$DATA/get-llama.sh" && chmod +x "$DATA/get-llama.sh"
-if [ "$LLAMA" = none ]; then
+ENGINES="${PHOSPHOR_ENGINES:-$HOME/Phosphor/engines}"
+if [ -d "$OFF/llama.cpp" ] && [ "$LLAMA" != none ]; then
+    # the packs' llama.cpp goes into your archive, then installs from there, offline
+    mkdir -p "$ENGINES/llama.cpp"
+    for rel in "$OFF"/llama.cpp/*/; do
+        tag="$(basename "$rel")"
+        mkdir -p "$ENGINES/llama.cpp/$tag"
+        cp -n "$rel"* "$ENGINES/llama.cpp/$tag/" 2>/dev/null || true
+    done
+    tag="$(ls "$OFF/llama.cpp" | sort -V | tail -1)"
+    if [ "$LLAMA" != cpu ] && ! command -v nvidia-smi >/dev/null \
+            && ! (ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1'); then
+        echo "  no NVIDIA driver and no Vulkan loader: llama.cpp will run on the processor"
+        echo "  (install vulkan-loader, or your graphics driver, then /llama use $tag)"
+    fi
+    PHOSPHOR_DATA="$DATA" PHOSPHOR_ENGINES="$ENGINES" PHOSPHOR_LLAMA_OFFLINE=1 \
+        PHOSPHOR_LLAMA_TAG="$tag" "$SRC/scripts/get-llama.sh" "$LLAMA" || \
+        echo "llama.cpp could not be installed from the packs; in the app: ⚙ ENGINE"
+elif [ "$LLAMA" = none ]; then
     echo "skipped (--llama=none): folder models need llama-server on your PATH"
 elif [ "${PHOSPHOR_SKIP_DOWNLOADS:-0}" = 1 ]; then
     echo "skipped (PHOSPHOR_SKIP_DOWNLOADS=1); later: $SRC/scripts/get-llama.sh"
@@ -214,8 +245,38 @@ else
     echo "wrote $CONF/config.toml"
 fi
 
+if [ -d "$OFF" ]; then
+    say "Voices, Whisper, the picture engine and models from the packs"
+    place() {  # place SRC DEST: move each file in (same disk: instant), never overwrite
+        [ -d "$1" ] || return 0
+        mkdir -p "$2"
+        (cd "$1" && find . -type f) | while IFS= read -r f; do
+            mkdir -p "$2/$(dirname "$f")"
+            [ -e "$2/$f" ] || mv "$1/$f" "$2/$f"
+        done
+        echo "  $(basename "$1") -> $2"
+    }
+    place "$OFF/voices" "$DATA/voices"
+    place "$OFF/whisper" "$DATA/whisper"
+    place "$OFF/picture-parts" "$HOME/Phosphor/models/picture-parts"
+    place "$OFF/models" "$HOME/Phosphor/models"
+    for z in "$OFF"/stable-diffusion.cpp/*/*.zip; do
+        [ -f "$z" ] || continue
+        tag="$(basename "$(dirname "$z")")"
+        case "$z" in *-vulkan.zip) kind=vulkan ;; *-x86_64.zip) kind=cpu ;; *) continue ;; esac
+        dest="$ENGINES/stable-diffusion.cpp/$tag/$kind"
+        if [ ! -x "$dest/sd-server" ]; then
+            mkdir -p "$dest" && "$VENV/bin/python" -m zipfile -e "$z" "$dest" \
+                && chmod +x "$dest/sd-server" "$dest/sd-cli" 2>/dev/null
+            echo "  stable-diffusion.cpp $tag ($kind) -> $dest"
+        fi
+    done
+    have="$(ls "$DATA/whisper" 2>/dev/null | tr '\n' ' ')"
+    echo "  Whisper models kept: ${have:-none}  (/whisper switches between them)"
+fi
+
 if [ "${PHOSPHOR_SKIP_DOWNLOADS:-0}" = 1 ]; then
-    say "Skipping voice and Whisper downloads (PHOSPHOR_SKIP_DOWNLOADS=1)"
+    say "Skipping voice and Whisper downloads (PHOSPHOR_SKIP_DOWNLOADS=1, or offline packs)"
 else
     say "Voice: $VOICE (one-time download from Hugging Face, checked against its SHA-256)"
     "$BIN/phosphor" --get-voice "$VOICE"
@@ -227,7 +288,8 @@ else
     "$VENV/bin/python" -c "
 import sys
 from faster_whisper import WhisperModel
-WhisperModel(sys.argv[1], device='cpu', compute_type='int8')
+from phosphor import whisper_models
+WhisperModel(whisper_models.path_for(sys.argv[1]), device='cpu', compute_type='int8')
 print('whisper', sys.argv[1], 'ready')
 " "$WHISPER"
 fi

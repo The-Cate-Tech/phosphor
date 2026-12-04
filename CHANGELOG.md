@@ -19,6 +19,31 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.15.0 (2026-12-04): runs on a computer with no internet
+
+- **Offline packs, made by one command** (`scripts/make-offline-packs.sh`, once, on a
+  computer that is online). Everything Phosphor would download, in numbered parts under
+  2 GB:
+  every Python package (Python 3.12 and 3.13), Kokoro and the Piper voice, every Whisper
+  model, llama.cpp b12774 in every build with NVIDIA's runtime, stable-diffusion.cpp,
+  a starter chat model, and the picture models' parts. Unpack them beside the release and
+  `./install.sh` installs with nothing fetched, checking every file's SHA-256 first. Any
+  subset works.
+- **A starter model in the box:** Gemma 4 E4B heretic (refusals removed), 5.3 GB, Q4_K_M,
+  with its vision file. Apache-2.0. Fast on an 8 GB card or a processor alone.
+- **Whisper models kept by Phosphor** in `~/.local/share/phosphor/whisper`, loaded by
+  path so faster-whisper never looks online. **`/whisper`** lists them with what each is
+  good for, and switches.
+- **CH6: ⤓ SAVE AS… and ▤ FOLDER** in the glass's top-right corner. SAVE AS copies the
+  picture or video shown, with its settings, wherever you choose (Ctrl+S).
+- **MODERN is the look for everyone who never picked one.** A look you chose stays.
+- **llama.cpp b12774 (v1.1.0) is now the tested build** for new installs.
+- **Fixed: folder models never got their vision file.** llama-server was started without
+  `--mmproj`, so a model with its "eyes" beside it couldn't see pictures. Phosphor now
+  passes the one that surely belongs to it (named for it, or alone with it in its own
+  folder), and MODEL marks such models as seeing pictures. A loose `mmproj-F16.gguf` in a
+  folder of many models is used by none of them: a wrong one stops a model loading.
+
 ## 0.14.3 (2026-12-03): llama.cpp updates work again
 
 - **Fixed: ⟳ UPDATE TO NEWEST and `/llama update` failed with a 404.** Since v1.0.0,

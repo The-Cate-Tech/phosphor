@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+"""Whisper models kept by Phosphor itself, so speech-to-text never needs the internet.
+
+The offline packs (and install.sh) put each model in ~/.local/share/phosphor/whisper/
+<name>/ (model.bin, config.json, the tokenizer). A model there is loaded from there,
+by path: faster-whisper never looks online for it. A name that isn't there falls back
+to faster-whisper's own download (and its cache), as before.
+
+/whisper lists them and picks one; the choice is kept in whisper.json.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .config import DATA_DIR
+
+# name -> (about, size in MB): what each is good for, in words
+ABOUT = {
+    "tiny.en": ("English, fastest, least accurate", 75),
+    "base.en": ("English, fast", 145),
+    "small.en": ("English, the default: good and quick on a processor", 485),
+    "medium.en": ("English, more accurate, wants a graphics card", 1530),
+    "tiny": ("99 languages, fastest", 75),
+    "base": ("99 languages, fast", 145),
+    "small": ("99 languages, good", 485),
+    "medium": ("99 languages, accurate, wants a graphics card", 1530),
+    "large-v3": ("99 languages, the most accurate, slow without a graphics card", 3090),
+    "large-v3-turbo": ("99 languages, nearly large-v3's accuracy at several times its speed",
+                       1620),
+    "distil-large-v3": ("English, large-v3's accuracy at medium's speed", 1515),
+}
+
+
+def root(data_dir: Path | None = None) -> Path:
+    return (data_dir or DATA_DIR) / "whisper"
+
+
+def installed(data_dir: Path | None = None) -> list[str]:
+    """The models on disk, in ABOUT's order, then any others."""
+    r = root(data_dir)
+    have = [d.name for d in r.iterdir() if (d / "model.bin").is_file()] if r.is_dir() else []
+    return [n for n in ABOUT if n in have] + sorted(n for n in have if n not in ABOUT)
+
+
+def path_for(name: str, data_dir: Path | None = None) -> str:
+    """What to give WhisperModel: the folder when Phosphor keeps the model, else the name
+    (faster-whisper then uses its own cache, or downloads it)."""
+    d = root(data_dir) / name
+    return str(d) if (d / "model.bin").is_file() else name
+
+
+def _state(data_dir: Path | None = None) -> Path:
+    return (data_dir or DATA_DIR) / "whisper.json"
+
+
+def chosen(cfg: dict, data_dir: Path | None = None) -> str:
+    """The model /whisper picked, else config.toml's [stt] model."""
+    try:
+        name = json.loads(_state(data_dir).read_text()).get("model", "")
+    except (OSError, ValueError, AttributeError):
+        name = ""
+    return name or str((cfg.get("stt") or {}).get("model") or "small.en")
+
+
+def choose(name: str, data_dir: Path | None = None) -> None:
+    p = _state(data_dir)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"model": name}))

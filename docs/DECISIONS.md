@@ -898,3 +898,53 @@ bNNNNN" marks all keep working. The version name is said once ("v1.1.0 is build 
 when it is followed. Offline, a version name can't be followed, so the script asks for
 the build name from the archive instead of guessing.
 
+## 0.15.0: offline first
+
+Dennis: "the least things it has to fetch, the better ... so seamless that it can run
+with a PC that has zero internet." He chose one big bundle over a kit built on his own
+PC, all the Whisper models, every llama.cpp build, the picture engine and parts, and a
+starter model of about 5 GB with its refusals removed.
+
+**Built on his computer, not sent through the chat.** This chat delivers files of at most
+500 MiB, so the 40 GB bundle would have been about 85 downloads clicked one by one.
+Dennis had chosen "the fattest tarball you can send", with a kit built on his own PC as
+the idea for later; the limit decided it. One command on a computer that is online makes
+exactly the parts that would have been sent, from the same publishers, checked the same
+way, and they are his to keep.
+
+**Parts under 2 GB, not one tarball.** GitHub caps a release file at 2 GB, and a 40 GB
+single file is fragile to carry: one bad byte means fetching all of it again. Parts are
+whole tar files that unpack side by side into the release's folder; a file bigger than a
+part (Whisper large-v3, the starter, the picture encoders) comes in numbered pieces that
+`offline-join.sh` joins. Every file is checked against its publisher's SHA-256 (Hugging
+Face's LFS hash; a hash taken at download for GitHub files) before anything installs.
+
+**Install by moving, not copying.** 40 GB copied would need 80 GB free. The packs sit on
+the same disk as the home folder in the usual case, so a move is instant and free; the
+`.tar` parts stay as the copy to carry elsewhere.
+
+**Python 3.12 and 3.13 wheels.** Rocky and RHEL 10 ship 3.12; the 2026 releases of
+Fedora, Debian and Ubuntu ship 3.13. Both sets were installed here with the network
+blocked before they shipped.
+
+**Whisper by path.** faster-whisper takes a folder as well as a name. A model in
+Phosphor's own folder is given by path, so nothing reaches Hugging Face even to check
+for a newer copy; a name that isn't there behaves as before. The choice lives in
+whisper.json (like voice.json), so `/whisper` needs no config edit.
+
+**The starter: Gemma 4 E4B heretic.** Asked for: about 5 GB, refusals removed, for
+people starting out. E4B (5.3 GB at Q4_K_M) answers quickly on an 8 GB card or on a
+processor alone, which a 9B at the same size can't, and it sees pictures. Apache-2.0
+like Gemma 4. It goes in the packs, not in PICK FOR ME's catalogue, whose rule (Apache
+models from their publishers, listed with sources) is unchanged.
+
+**Licences.** NVIDIA's CUDA runtime comes as llama.cpp publishes it; NVIDIA's terms let
+it travel with the software that uses it. Qwen Image 2.1's research-only VAE and
+MiniMax-H3's community-licensed VAEs are in the pictures pack because Dennis has models
+that need them; the README says to keep that pack to your own computers unless you've
+read the terms.
+
+**MODERN for everyone who never chose.** Since 0.8 people who had used Phosphor before
+kept CRT unless they changed it; the panel was redesigned for MODERN in 0.14. A saved
+choice still stays.
+
