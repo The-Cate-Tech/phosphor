@@ -19,6 +19,23 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.14.3 (2026-12-03): llama.cpp updates work again
+
+- **Fixed: ⟳ UPDATE TO NEWEST and `/llama update` failed with a 404.** Since v1.0.0,
+  llama.cpp's newest release is a version name (v1.1.0) that carries no programs, only a
+  note naming the numbered build that has them (b12774). Phosphor now follows that note
+  and installs b12774, and its "a newer llama.cpp is out" check compares build numbers,
+  so it never offers v1.1.0 to someone who has b12774. That build's CUDA package is
+  CUDA 13.5 (0.14.2's check for the CUDA minor, now working against the right build).
+  b12774 runs Inkling's `inkling2_loop` and Qwen3.8-Flash's Q2_0 weights.
+- **The ENGINE window names the build in use:** *● IN USE: CUDA 13.4 (NVIDIA)*, *set
+  aside, ready to switch back: Vulkan*, *downloads kept: CUDA 13.4 (NVIDIA), Vulkan*.
+  Before, the kind in use was never named, so the only kind shown looked like the engine
+  running. Long rows wrap instead of scrolling sideways.
+
+Confirmed by Dennis on 0.14.2: dolphin3-8b went from 14.4 to 117 tok/s on the 4070 Ti
+SUPER (llama-bench: 120), all 33 layers on the GPU.
+
 ## 0.14.2 (2026-12-03): slower since the second card
 
 Found by Dennis: every model slower since the RTX 3050 went in, even with it off.
