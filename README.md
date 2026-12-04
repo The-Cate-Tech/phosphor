@@ -485,7 +485,7 @@ Settings, all optional, under `[pictures]` in `config.toml`: `free_chat = false`
 
 stable-diffusion.cpp adds no content filter and no watermark, and Phosphor adds neither, as with any model you bring.
 
-## Phosphor Link: your phone, Workstation, over Tailscale
+## Phosphor Link: your phone, your other computers, over Tailscale
 
 `/link on` lets your phone (the Phosphor app for Android and GrapheneOS) or another computer use this Phosphor: chat with its models, switch between them, talk through its Whisper and hear its voice, run a benchmark and get the stats image. `/link pair` shows a QR code to scan.
 
@@ -495,7 +495,7 @@ The API is the OpenAI one for chat plus a few Phosphor endpoints: `docs/LINK-API
 
 ### Using another Phosphor's models: `/remote`
 
-On the workstation: `/link on`, then `/link pair`. On the laptop: `/remote add` and the code Workstation showed (`phosphor+link://...`). the workstation's models appear on MODEL's **REMOTE** tab; pick one and Workstation loads it and answers, while speech to text and the voice stay on the laptop. A laptop with an 8 GB card can talk to a 35B model on a 16 GB desktop this way, from anywhere on your tailnet.
+On the workstation: `/link on`, then `/link pair`. On the laptop: `/remote add` and the code the workstation showed (`phosphor+link://...`). The workstation's models appear on MODEL's **REMOTE** tab; pick one and the workstation loads it and answers, while speech to text and the voice stay on the laptop. A laptop with an 8 GB card can talk to a 35B model on a 16 GB desktop this way, from anywhere on your tailnet.
 
 ## Other models (LM Studio and friends)
 
@@ -609,7 +609,7 @@ When one answers, the model can draw ("draw me a lighthouse at dusk"). `/image a
 
 ComfyUI needs a workflow. Without one of yours, Phosphor builds the standard text-to-image graph around the first checkpoint in ComfyUI's `models/checkpoints` (SD 1.5, SDXL, Pony, Illustrious...), sizing it for the model (1024 for SDXL-class, 512 for SD 1.5, fewer steps for turbo and lightning models). Flux, Qwen-Image and other GGUF image models need loaders that graph doesn't have: build the workflow in ComfyUI, save it with **Workflow > Export (API)**, and set `comfy_workflow` under `[images]`. Phosphor puts the prompt into the text node wired to the sampler (or wherever you typed `{{prompt}}`) and a fresh seed into every sampler.
 
-On a laptop with one 8 GB card, a chat model and an image model compete for the same memory: ComfyUI may run slowly or fail with "out of memory" while a big chat model is loaded. A small chat model (or the workstation's, through `/remote`) leaves room.
+On a laptop with one 8 GB card, a chat model and an image model compete for the same memory: ComfyUI may run slowly or fail with "out of memory" while a big chat model is loaded. A small chat model (or a bigger computer's, through `/remote`) leaves room.
 
 ## Task buttons
 

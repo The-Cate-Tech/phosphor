@@ -28,7 +28,7 @@ def test_every_catalog_model_is_open_licensed_and_complete():
 @pytest.mark.parametrize("vram,ram,task,best,fit", [
     (8, 30, "chat", "qwen3.6-35b-a3b", "good"),     # Dennis's laptop: MoE with RAM
     (8, 30, "code", "qwen3-coder-30b-a3b", "good"),
-    (16, 125, "story", "mistral-nemo-12b", "fast"),  # Workstation
+    (16, 125, "story", "mistral-nemo-12b", "fast"),  # the reference workstation
     (16, 125, "write", "mistral-small-3.2-24b", "fast"),
     (0, 16, "chat", "qwen3.5-4b", "cpu"),             # no graphics card
     (0.5, 8, "study", "qwen3.5-4b", "cpu"),           # iGPU and 8 GB

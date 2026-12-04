@@ -99,16 +99,18 @@ scope for now.
 | Machine | CPU | Graphics | RAM | What it proves |
 |---|---|---|---|---|
 | MSI A15 Thin (travel laptop) | Ryzen 7 7735HS, Zen 3+ | RTX 4060 Laptop, 8 GB | 32 GB DDR5 | the 8 GB card path (Strata's `--mtp off --context 8k`), laptop power reading N/A, 7–8B folder models fully on the card |
-| Workstation (workstation) | Ryzen 9 5900X, Zen 3 | RTX 4070 Ti Super 16 GB, plus an RTX 4060 when it goes in | 128 GB DDR4 | two cards: `/gpu 0`, `/gpu 1`, `/gpu all`, Whisper on the spare card, big MoE models with `/moe all`, the PCIe column (below) |
+| Reference workstation: Rocky Linux 10.3 (RHEL 10 family), MSI MAG B550 Tomahawk | Ryzen 9 5900X, Zen 3 (12 cores) | RTX 4070 Ti SUPER 16 GB (PCIe 4.0 x16) + RTX 3050 6 GB (PCIe 3.0 x4, chipset slot), NVIDIA driver 620 | 128 GB DDR4 (125 GB usable) | two unequal cards: the fastest card first, `/gpu`, Whisper on the spare card, big MoE models split over both, the PCIe column (below), CH6 pictures |
 | 8700G mini-ITX rig | Ryzen 7 8700G, Zen 4 | Radeon 780M (integrated) | | the AMD sysfs reader, integrated graphics, Vulkan on an APU, the starter models as the low-end proof of concept |
 | 9900X rig | Ryzen 9 9900X, Zen 5 | RTX 4060 desktop | | AVX-512 and Zen 5 detection, CUDA on a desktop 4060 |
 
-**the workstation's second card slot.** On the MSI MAG B550 Tomahawk the top full-length slot is
+**The reference workstation's second card slot.** On the MSI MAG B550 Tomahawk the top full-length slot is
 PCIe 4.0 x16 from the CPU, and the second is PCIe 3.0 x4 from the B550 chipset
 (AnandTech's B550 overview). A card there should show `Gen3 x4` under load against
 `Gen4 x16` for the top card. Loading a model to it takes longer and splitting one model
 across both cards adds some traffic over the slower link. The `/bench full` numbers
-should show it, which makes Workstation the reference test for the PCIe column.
+should show it, which makes this machine the reference test for the PCIe column. Measured
+on it (0.15.4, llama.cpp b12977): Qwen4-35B-A3B IQ4_NL split over both cards, all 42 layers
+on the cards, 62 tok/s; Dolphin 3.0 8B Q4_K_M on the 4070 alone, about 117 tok/s.
 
 **Not in the lab yet**, and needed for the 2019+ claim: an AMD discrete card (RX 6000 or
 7000) for the amdgpu reader with real VRAM and for Vulkan against ROCm; a 12th or 13th
@@ -119,7 +121,7 @@ generation.
 
 | Distribution | Base | How Phosphor installs | What to watch |
 |---|---|---|---|
-| Rocky Linux 10.2 | RHEL 10 | dnf for missing tools | the reference: built for it |
+| Rocky Linux 10.3 | RHEL 10 | dnf for missing tools | the reference: built for it |
 | Fedora (current release) | | dnf | newer Python and Mesa than Rocky |
 | Bazzite | Fedora Atomic (image-based) | everything in your home folder; a missing system tool needs `rpm-ostree install` and a reboot, or a Distrobox, and the installer says so | NVIDIA images ship the driver; check that Vulkan sees the card |
 | CachyOS | Arch | pacman | the newest Python: PySide6, ctranslate2 (Whisper) and Piper need wheels for it. If one is missing, install python3.12 and run the installer again; it prefers 3.13 and 3.12 |
@@ -130,11 +132,10 @@ generation.
 Fill a cell with the `/testlog` result: **ok**, **partial** (with a note) or **fail**.
 `/testlog list` prints these rows from the test log, ready to paste.
 
-| | Rocky 10.2 | Fedora | Bazzite | CachyOS | Mint 22 |
+| | Rocky 10.3 | Fedora | Bazzite | CachyOS | Mint 22 |
 |---|---|---|---|---|---|
 | A15 Thin (7735HS + 4060 Laptop) | not yet | not yet | not yet | not yet | not yet |
-| Workstation (5900X + 4070 Ti Super) | not yet | not yet | not yet | not yet | not yet |
-| Workstation with the 4060 added | not yet | | | | |
+| Reference workstation (5900X + 4070 Ti SUPER + 3050) | partial: chat, two-card split, CH6 pictures (0.15.4); offline packs not yet | not yet | not yet | not yet | not yet |
 | 8700G (780M) | not yet | not yet | not yet | not yet | not yet |
 | 9900X (+ 4060) | not yet | | | | |
 | Intel 12th gen iGPU (gate) | | not yet | | | not yet |

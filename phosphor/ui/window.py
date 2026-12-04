@@ -152,7 +152,7 @@ WHATS_NEW = """## NEW IN PHOSPHOR 0.12: THE FIRST PUBLIC RELEASE
   /bench all    every model in your folders, one after another, saved as CSV
                 and JSON in Downloads (phosphor --bench-all without a window)
   /manifest     SHA256SUMS for your models; /verify checks nothing changed
-  /link         Phosphor Link: your phone (or Workstation) uses this Phosphor over
+  /link         Phosphor Link: your phone (or another computer) uses this Phosphor over
                 Tailscale only. /remote uses another Phosphor's models
   /setup        fetches the engine and voice (the AppImage asks on first start)
 ## ALSO IN 0.10

@@ -133,7 +133,7 @@ say so in the `/testlog` note.
       `nvidia-smi`'s.
 - [ ] Open Resolve or a game, then MODEL > PICK FOR ME: the line at the top names it
       and the picks get smaller. Close it: they come back.
-- [ ] Workstation with two cards (4070 Ti Super + 4060): both cards listed, the engine's split
+- [ ] The reference workstation with two cards (4070 Ti SUPER + 3050): both cards listed, the engine's split
       on the right one (`/gpu 1`, then CH5).
 - [ ] `/licence` reads right. `phosphor --check` shows the voice and its licence.
 - [ ] `scripts/build-appimage.sh`: the AppImage and `Phosphor-0.12.0-sources.tar` both
@@ -201,7 +201,7 @@ say so in the `/testlog` note.
 
 - [ ] `/bench` on the starter model and on the main model.
 - [ ] `/bench full` on the main model: three runs, reading speed, power, PCIe while busy.
-      Compare the PCIe line with what the slot should do (the workstation's second slot: Gen3 x4).
+      Compare the PCIe line with what the slot should do (the reference workstation's second slot: Gen3 x4).
 - [ ] CH3's bench table shows both. `~/.local/share/phosphor/bench.csv` has the rows.
 - [ ] `/doctor` after `/bench full`: its findings make sense for this machine (try a model
       that spills into RAM, and the laptop on battery).
