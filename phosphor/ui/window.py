@@ -16,7 +16,8 @@ from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, QTimer, QUrl, Signa
 from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTextBrowser,
+    QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter,
+    QStackedWidget, QTextBrowser,
     QVBoxLayout, QWidget,
 )
 
@@ -123,6 +124,11 @@ WHATS_NEW = """## NEW IN PHOSPHOR 0.12: THE FIRST PUBLIC RELEASE
   KOKORO        a far more natural voice (Apache-2.0), still on the
                 processor. /voice switches, /voice list has 28, /voice test
                 times it. Piper and espeak-ng stay as lighter choices
+  SIMPLE VIEW   ▭ SIMPLE VIEW under SYSTEM: a plain chat window with a mic,
+                pictures and settings; "Open full panel" comes back. The model
+                and the conversation stay as they are (0.16)
+  /search       web searches on a SearXNG of your own, on this computer: no
+                limits, no account (README: one Podman command) (0.16)
   CH6 PICTURES  Alt+6 or ▣ PICTURES / VIDEO: draw with Z-Image, Qwen Image
                 or Wan from your folder (stable-diffusion.cpp, asked first) (0.14)
   GPU BUTTONS   one per card under MODEL: click to switch a card off or on
@@ -355,7 +361,11 @@ class MainWindow(QMainWindow):
         theme.set_ui_font(typefaces.chosen(self.cfg["ui"])[1].family)
         self.setStyleSheet(theme.STYLESHEET)
         root = QWidget(objectName="root")
-        self.setCentralWidget(root)
+        # two views of one Phosphor: the instrument panel (Full) and a plain chat (Simple).
+        # Both stay built; switching shows the other and touches nothing else.
+        self.views = QStackedWidget(objectName="views")
+        self.views.addWidget(root)
+        self.setCentralWidget(self.views)
         outer = QHBoxLayout(root)
         outer.setContentsMargins(10, 10, 10, 6)
         split = QSplitter(Qt.Horizontal)
@@ -529,6 +539,11 @@ class MainWindow(QMainWindow):
             "errors, freezes, the engine's log; no conversation) to ~/Phosphor/bug-reports "
             "and copies it, for you to pass on. Phosphor sends it nowhere. (/bug)")
         self.bug_btn.clicked.connect(lambda: self.commands.cmd_bug(""))
+        self.simple_btn = FitButton("▭ SIMPLE VIEW", short="▭ SIMPLE")
+        self.simple_btn.setToolTip("A plain chat window: just the conversation, a mic, "
+                                   "pictures and settings. The model and the conversation "
+                                   "stay as they are; 'Open full panel' brings this back.")
+        self.simple_btn.clicked.connect(lambda: self.set_view("simple"))
 
         # Grouped by job: talking, the model and the cards it runs on, making pictures,
         # and Phosphor itself. Strata has no buttons of its own: MODEL starts it like any
@@ -555,8 +570,9 @@ class MainWindow(QMainWindow):
         col.addLayout(self.gpu_row)
         col.addLayout(_row(self.engine_btn, self.bench_btn, self.card_btn))
         group("◉ MAKE", [[(self.pictures_btn, 2), self.tools_btn]])
-        group("◉ SYSTEM", [[self.look_btn, self.font_btn, self.shell_btn, self.bug_btn]])
-        for b in (self.voice_btn, self.ptt_btn, self.hush_btn, self.effort_btn,
+        group("◉ SYSTEM", [[(self.simple_btn, 2), (self.look_btn, 2)],
+                           [self.font_btn, self.shell_btn, self.bug_btn]])
+        for b in (self.simple_btn, self.voice_btn, self.ptt_btn, self.hush_btn, self.effort_btn,
                   self.forget_btn, self.model_btn, self.unload_btn, self.tools_btn,
                   self.card_btn, self.engine_btn, self.bench_btn, self.pictures_btn,
                   self.look_btn, self.font_btn, self.shell_btn, self.bug_btn,
@@ -593,6 +609,30 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.stats_label)
         self._update_buttons()
         self._show_model()
+        from .simpleview import SimpleView
+        self.simple = SimpleView(self)
+        self.views.addWidget(self.simple)
+        self.view = "full"
+        if saved_view() == "simple":
+            self.set_view("simple", save=False)
+
+    # ---------------------------------------------------------------- the two views
+    def set_view(self, name: str, save: bool = True) -> str:
+        """Simple (a plain chat) or Full (the instrument panel). Only what is on screen
+        changes: the model stays loaded, the conversation, the voice and any picture being
+        drawn carry on (tests/test_simpleview.py checks it)."""
+        name = "simple" if name == "simple" else "full"
+        self.view = name
+        self.views.setCurrentWidget(self.simple if name == "simple" else
+                                    self.views.widget(0))
+        self.statusBar().setVisible(name == "full")
+        if save:
+            save_view(name)
+        if name == "simple":
+            self.simple.input.setFocus()
+        else:
+            self.term.setFocus()
+        return name
 
     # ---------------------------------------------------------------- strata
     def _launch(self) -> None:
@@ -821,6 +861,10 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- fonts
     def show_font_menu(self) -> None:
+        self.font_menu().exec(self.font_btn.mapToGlobal(self.font_btn.rect().bottomLeft()))
+
+    def font_menu(self) -> QMenu:
+        """The FONT menu (the Simple view's ⚙ menu shows it too)."""
         from .. import typefaces
         cur_screen, cur_ui, cur_size = typefaces.chosen(self.cfg["ui"])
         menu = QMenu(self)
@@ -841,7 +885,7 @@ class MainWindow(QMainWindow):
                        lambda: self.set_fonts(size=min(36, cur_size + 1)))
         menu.addAction("Smaller", lambda: self.set_fonts(size=max(7, cur_size - 1)))
         menu.addAction("Back to the defaults", lambda: self.commands.handle("/font reset"))
-        menu.exec(self.font_btn.mapToGlobal(self.font_btn.rect().bottomLeft()))
+        return menu
 
     def set_fonts(self, screen=None, interface=None, size: int | None = None) -> tuple:
         """/font: another screen font, interface font or size, live, and remembered.
@@ -1565,6 +1609,7 @@ class MainWindow(QMainWindow):
             except OSError:
                 pass
         QTimer.singleShot(1500, self._voice_licence_note)
+        QTimer.singleShot(2500, self._offer_searxng)
         from .. import desktop
         app = desktop.appimage()
         if app is not None:  # the menu entry and the link follow the AppImage if it moved
@@ -1584,12 +1629,15 @@ class MainWindow(QMainWindow):
                                      "it.", "note")
         from . import welcomedlg
         if welcomedlg.ENABLED and (not seen or (app is not None and not desktop.asked())):
-            QTimer.singleShot(400, lambda: self.show_welcome(then=after_welcome))
+            # the view question only on a true first start (and /welcome): someone who has
+            # used Phosphor already keeps the view they have
+            QTimer.singleShot(400, lambda: self.show_welcome(then=after_welcome,
+                                                             ask_view=not seen))
         else:
             after_welcome()
 
     # ---------------------------------------------------------------- the welcome screen
-    def show_welcome(self, then=None) -> None:
+    def show_welcome(self, then=None, ask_view: bool = True) -> None:
         """Where are your models (and, on the AppImage, the menu entry). Not modal for the
         whole app: it opens over the window and the answer arrives in _welcome_done."""
         from .. import desktop
@@ -1599,8 +1647,11 @@ class MainWindow(QMainWindow):
             old.raise_()
             return
         added = [f for f in models.load_state().get("folders") or []]
+        # a new user starts with Just chat picked; /welcome later shows the view in use
+        view = getattr(self, "view", "full") if saved_view_chosen() else "simple"
         dlg = self._welcome = WelcomeDialog(self, llamacpp.DEFAULT_FOLDER, desktop.appimage(),
-                                            start_in=Path(added[0]) if added else None)
+                                            start_in=Path(added[0]) if added else None,
+                                            view=view if ask_view else None)
         dlg.finished.connect(lambda result: self._welcome_done(dlg, result, then))
         dlg.open()
 
@@ -1614,6 +1665,8 @@ class MainWindow(QMainWindow):
             choice = dlg.choice()
             self.apply_welcome(choice)
             desktop.mark_asked(choice, __version__)
+            if choice.get("view"):
+                self.set_view(choice["view"])
         self._welcome = None
         if then is not None:
             then()
@@ -1652,6 +1705,31 @@ class MainWindow(QMainWindow):
             lines.append(f"could not write it: {exc}")
         for line in lines:
             say("MENU: " + line + ".")
+
+    def _offer_searxng(self) -> None:
+        """Once: a SearXNG is running on this computer and searches still go to DuckDuckGo,
+        so say it can be used. Only 127.0.0.1 is asked; nothing is switched by itself."""
+        from .. import tools as tools_mod
+        marker = DATA_DIR / "searxng-offered"
+        if marker.exists() or tools_mod.search_engine()[0] == "searxng":
+            return
+
+        def look() -> bool:
+            return tools_mod.searxng_answers()
+
+        def told(running) -> None:
+            if running is not True:
+                return
+            try:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(__version__ + "\n")
+            except OSError:
+                pass
+            self.term.chat_print(f"SEARCH: a SearXNG is running on this computer "
+                                 f"({tools_mod.SEARXNG_URL}). /search searxng sends web "
+                                 "searches there instead of DuckDuckGo: no limit on how "
+                                 "often, and no one engine sees them all.", "note")
+        self.run_bg(look, told)
 
     def _voice_licence_note(self, tries: int = 6) -> None:
         """Say so, once per start, when the voice speaking was trained on recordings that
@@ -1964,9 +2042,32 @@ class MainWindow(QMainWindow):
         img = QImage(str(pic.path))
         caption = (f"{pic.server.label}" + (f" · {pic.model}" if pic.model else "")
                    + f" · {pic.seconds:.0f} s · {where}   (/image opens it)")
+        self.simple.add_media(pic.path, caption)
         if img.isNull():
             self.term.chat_event("tool_result", caption, False)
             return
+        self.term.chat_event("picture", picture_cells(img, 48), caption)
+
+    def picture_reply(self, kind: str, *args) -> None:
+        """What CH6 says about a picture asked for with /image (or the Simple view's 🖼):
+        its notes on CH2, and the finished picture or video inline in both views."""
+        if kind == "note":
+            self.term.chat_print(f"PICTURE: {args[0]}", "note")
+            return
+        if kind != "media":
+            return
+        from PySide6.QtGui import QImage
+        path, seconds = Path(args[0]), float(args[1] if len(args) > 1 else 0)
+        where = str(path).replace(str(Path.home()), "~", 1)
+        self.session.append(("tool", f"picture: {where}"))
+        model = self.pictures.model.stem if self.pictures.model is not None else ""
+        caption = f"{model} · {seconds:.0f} s · {where}"
+        self.simple.add_media(path, caption)
+        img = QImage(str(path))
+        if img.isNull():  # a video: CH6 plays it; here, where it is
+            self.term.chat_print(f"PICTURE: the video is at {where} (CH6 plays it).", "note")
+            return
+        # the CRT's cells for CH2 (the Simple view skips "picture": it has the real one)
         self.term.chat_event("picture", picture_cells(img, 48), caption)
 
     def set_task(self, name: str | None, say: bool = True) -> None:
@@ -2430,6 +2531,16 @@ def tools_menu(win):
             act.triggered.connect(lambda _=False, n=name, m=m: win.commands.set_tool(n, m))
         sub.menuAction().setToolTip(f"{tool.label}: {state} right now")
     menu.addSeparator()
+    from .. import tools as tools_mod
+    engine, url = tools_mod.search_engine()
+    where = menu.addMenu("Web search goes to")
+    for key, label in (("duckduckgo", "DuckDuckGo (no account; limits how often you search)"),
+                       ("searxng", "SearXNG on this computer (/search explains)")):
+        act = where.addAction(label)
+        act.setCheckable(True)
+        act.setChecked(key == engine)
+        act.triggered.connect(lambda _=False, k=key: win.commands.cmd_search(k))
+    menu.addSeparator()
     reset = menu.addAction("Everything on AUTO")
     reset.triggered.connect(lambda: win.commands.cmd_tools("auto"))
     again = menu.addAction("Look for an image server again")
@@ -2459,5 +2570,34 @@ def save_task(name: str | None) -> None:
     try:
         _task_path().parent.mkdir(parents=True, exist_ok=True)
         _task_path().write_text(json.dumps({"task": name}))
+    except OSError:
+        pass
+
+
+def _view_path() -> Path:
+    return DATA_DIR / "view.json"
+
+
+def saved_view_chosen() -> bool:
+    """Whether a view was ever chosen (on the welcome screen or with the switch)."""
+    return _view_path().exists()
+
+
+def saved_view() -> str:
+    """'simple' or 'full'. Someone who never chose (everyone before 0.16) keeps Full: the
+    welcome screen is where a new user picks."""
+    import json
+    try:
+        name = json.loads(_view_path().read_text()).get("view")
+    except (OSError, ValueError, AttributeError):
+        return "full"
+    return "simple" if name == "simple" else "full"
+
+
+def save_view(name: str) -> None:
+    import json
+    try:
+        _view_path().parent.mkdir(parents=True, exist_ok=True)
+        _view_path().write_text(json.dumps({"view": name}))
     except OSError:
         pass

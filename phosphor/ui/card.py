@@ -69,8 +69,10 @@ def default_name() -> str:
 def card_lines(d: dict) -> dict:
     """The text on the card, from plain data (kept separate so it can be tested):
     d: model, quant, params, arch, engine, build, context, mode, runs, tok_s, prompt_tok_s,
-    first_token_s, counts, gpu, gpu_mem, pcie_now, pcie_max, power_avg, temp_max,
-    cpu, cpu_gen, ram_gb, distro, version, date."""
+    first_token_s, counts, gpu, gpu_mem, pcie_now (one link, or "Gen4 x16 + Gen3 x4" for a
+    split model), pcie_max, power_avg, temp_max, cpu, cpu_gen, cpu_util (% busy during the
+    run), ram_gb, model_ram_gb (the model's weights held in system RAM), distro, version,
+    date."""
     model = d.get("model") or "?"
     params = d.get("params") or ""
     if params.rstrip("BbMm") in ("0", "0.0"):
@@ -109,8 +111,15 @@ def card_lines(d: dict) -> dict:
     cpu = [d.get("cpu") or "?"]
     if d.get("cpu_gen"):
         cpu[0] += f", {d['cpu_gen']}"
+    if d.get("cpu_util") is not None:
+        # what the processor did during the run: with experts or layers in system RAM it
+        # does real work, and that is part of the number
+        cpu.append(f"{d['cpu_util']:.0f}% busy")
     if d.get("ram_gb"):
-        cpu.append(f"{d['ram_gb']:.0f} GB RAM")
+        ram = f"{d['ram_gb']:.0f} GB RAM"
+        if d.get("model_ram_gb") and d["model_ram_gb"] >= 0.1:
+            ram += f" ({d['model_ram_gb']:.1f} GB of the model in it)"
+        cpu.append(ram)
     if d.get("distro"):
         cpu.append(d["distro"])
     return {

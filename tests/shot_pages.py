@@ -197,10 +197,17 @@ snap(win, "screenshot.png")
 # CH2: the conversation
 win.term.show_channel("chat")
 win.term.clear_chat_screen()
+win.simple.clear()
 win._send_text("why does a CRT glow green?")
 pump(lambda: win._stats["answers"] == 2, 20)
 pump(lambda: False, 1.5)
 snap(win, "screenshot-chat.png")
+
+# the same conversation in the Simple view (0.16): a plain chat window
+win.set_view("simple")
+pump(lambda: False, 1.0)
+snap(win, "screenshot-simple.png")
+win.set_view("full")
 
 # CH2: the doctor (the stand-in Strata goes away first: it would be "still running")
 srv.shutdown()

@@ -75,7 +75,7 @@ def _small(text: str) -> QLabel:
 
 class WelcomeDialog(QDialog):
     def __init__(self, parent, default_folder: Path, app: Path | None,
-                 start_in: Path | None = None) -> None:
+                 start_in: Path | None = None, view: str | None = None) -> None:
         super().__init__(parent)
         self.default_folder = default_folder
         self.app = app
@@ -116,6 +116,25 @@ class WelcomeDialog(QDialog):
             col.addWidget(_small(f"{' and '.join(libs)} {'has' if len(libs) == 1 else 'have'}"
                                  " models on this computer too: /import can bring them over "
                                  "later."))
+
+        # Simple or Full: asked on a first start (view = the one to start picked), else not
+        self.simple = self.full = None
+        if view is not None:
+            col.addSpacing(10)
+            col.addWidget(QLabel("◉ HOW DO YOU WANT TO START?", objectName="plate"))
+            self.simple = QRadioButton("Just chat: a plain chat window, with a mic and "
+                                       "pictures")
+            self.full = QRadioButton("Full instrument panel: channels, gauges, experts, "
+                                     "memory and benchmarks")
+            views = QButtonGroup(self)
+            views.addButton(self.simple)
+            views.addButton(self.full)
+            (self.full if view == "full" else self.simple).setChecked(True)
+            col.addWidget(self.simple)
+            col.addWidget(self.full)
+            col.addWidget(_small("   Either way the other is one click away: ⚙ → Open the "
+                                 "full panel, or SIMPLE VIEW in the panel. Nothing else "
+                                 "changes when you switch."))
 
         self.menu = self.command = None
         if app is not None:
@@ -200,8 +219,13 @@ class WelcomeDialog(QDialog):
         self.go.setEnabled(ok)
 
     def choice(self) -> dict:
-        """What was chosen: folder (None = the default one), menu and command (bools)."""
-        return {"folder": str(self.folder()) if self.have.isChecked() and self.folder()
+        """What was chosen: folder (None = the default one), menu and command (bools), and
+        view ("simple", "full", or None when it wasn't asked)."""
+        view = None
+        if self.simple is not None:
+            view = "simple" if self.simple.isChecked() else "full"
+        return {"view": view,
+                "folder": str(self.folder()) if self.have.isChecked() and self.folder()
                 else None,
                 "menu": bool(self.menu is not None and self.menu.isEnabled()
                              and self.menu.isChecked()),

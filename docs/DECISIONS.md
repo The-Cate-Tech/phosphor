@@ -971,3 +971,55 @@ that fixes it.
 27b" narrows instead of widening. Typing anywhere starts it: the list's own type-ahead
 jumped to the first letter only, which is useless among fifty "Qwen3.x-…" names.
 
+
+## 0.16.0: a Simple view; your own search engine
+
+Grok proposed a "Simple" mode for newcomers. Dennis and Claude went through it item by item
+(the list is in ROADMAP history and the 0.16.0 changelog); what was built, and the parts
+changed, with why:
+
+**A view, not a look.** Grok's version was a fifth look beside CRT, MODERN, GLASS and
+SYNTHWAVE. A look is colours and fonts; Simple is a layout. Tying the two together means
+no MODERN-coloured simple chat and no CRT panel in GLASS. As two separate switches, every
+look works in both views. Simple takes the look's colours and font but not its scanlines
+and glow: they are the point of the CRT panel, and they make a long chat harder to read.
+
+**One conversation, shown twice.** Every chat event already passed through one place (the
+CRT terminal's chat_event, chat_print and status line). The Simple view is one more
+listener on that stream, and what you type there goes to the window's own send. So there
+is no second chat pipeline, no second command system, no second voice or picture engine,
+and switching views can't unload a model or drop a message (tests/test_simpleview.py
+switches four times and checks the model, the session and the engine's history). Grok
+asked to "extend the looks system rather than a parallel UI": a message list can't come
+from re-colouring a terminal, so Simple has one new widget, the list, and nothing else of
+its own.
+
+**Just chat first, for new users only.** The welcome screen asks, with Just chat picked: a
+newcomer lands in something familiar and finds the panel one click away. Someone upgrading
+keeps the panel they know; the question appears only on a first start and with /welcome.
+Grok's extra sentence in the /start text was left out: the welcome screen already asks.
+
+**Click to talk.** The Simple view's mic is click, talk, click again to send: a visible on/off
+state and no chance of the mic staying open by accident. The panel keeps hold-to-talk (F9)
+and always-listening VOICE.
+
+**/image uses the picture model you already have.** Before, /image only reached an outside
+image server (ComfyUI, Forge). With CH6 Phosphor has its own picture engine, so /image now
+uses it whenever a picture model is in your folder, and shows the picture inline. No second
+picture system: CH6's code draws it, with CH6's own steps (the engine, missing parts, freeing
+the card).
+
+**SearXNG, on this computer only.** DuckDuckGo limits how often one computer may search, and a
+model that searches a lot hits that limit. The other searches that tolerate programs (Brave's
+API, Kagi, Tavily) need an account and a key, which Phosphor never keeps. SearXNG is free
+software you run yourself: it needs neither, and spreads searches over many engines. Phosphor
+only talks to it on 127.0.0.1 (another address is refused: your searches shouldn't go to a
+stranger's server because a setting said so), never starts or installs it (the README gives
+the command; a program that runs containers for you is a program you have to trust with
+your system), and never falls back to DuckDuckGo when it is down: you chose to keep your
+searches here, so a stopped SearXNG is an error you can see. The same release enforces the
+pause after DuckDuckGo refuses (0.15.4): the model was told to stop and searched anyway.
+
+**The stats image shows both links, the CPU and RAM.** A split model waits on the slower
+card's link for its share of every token, and a model with experts in system RAM makes the
+processor do real work. A number shown without them can't be compared with someone else's.

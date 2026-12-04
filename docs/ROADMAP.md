@@ -5,9 +5,9 @@ reasons behind each choice go in DECISIONS.md once it is built.
 
 ## Next
 
-0. **0.16.0, after the 0.15.x hardware test passes.** Agreed 2026-12-04 and checked item
-   by item against Grok's handoff (anything from it not listed here stays out, including
-   the welcome-text sentence about Simple):
+0. **0.16.0: built** (2026-12-04; see CHANGELOG and DECISIONS). Kept here as the agreed
+   list it was built from, checked item by item against Grok's handoff (anything from it
+   not listed here stays out, including the welcome-text sentence about Simple):
    - A **View** setting, Simple / Full, separate from the looks (every look works in
      both). Not "Simple" as another look.
    - The first welcome screen asks "Just chat" or "Full instrument panel", with **Just

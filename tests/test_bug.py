@@ -219,7 +219,7 @@ def test_the_engine_window_never_reads_the_disk_on_the_windows_thread(app, win, 
     release.set()
     assert pump(app, lambda: dlg.list.count() > 0, 5)
     assert where and main not in where  # read on another thread
-    assert "isn't in your archive yet" in dlg.summary.text()
+    assert "has no backup yet: SAVE CURRENT ENGINE AS BACKUP" in dlg.summary.text()
     dlg.close()
 
 

@@ -71,7 +71,7 @@ say so in the `/testlog` note.
 
 - [ ] ENGINE window (`/llama settings`) with the archive on a drive that is asleep (or
       the NAS): it opens at once and says "Reading your builds and archive...", then
-      fills in. USE, KEEP A COPY and UPDATE a few times in a row: the window keeps
+      fills in. USE, SAVE … AS BACKUP and UPDATE a few times in a row: the window keeps
       answering, and ■ STOP ends a download.
 - [ ] If anything still freezes for a second or more: CH2 says so afterwards. Press
       ⚑ BUG REPORT and send the file. The FREEZES section names the line.
@@ -248,6 +248,27 @@ say so in the `/testlog` note.
       memory, and whether the WebM has sound (needs ffmpeg; else an AVI).
 - [ ] The DeepSeek model that was loading during the failed update has no ✗ in MODEL.
 - [ ] Close Phosphor: `pgrep sd-server` shows nothing left running.
+
+## Simple view and search (0.16.0)
+
+- [ ] A fresh user (`mv ~/.local/share/phosphor ~/.local/share/phosphor.bak`, then start):
+      the welcome screen asks "Just chat" / "Full instrument panel", Just chat picked.
+      CONTINUE opens the Simple view. (Move the folder back afterwards.)
+- [ ] Simple view: type a question; the answer streams into a bubble, thoughts fold into
+      "▸ Thinking", the speed shows under it. `/help` works from its box.
+- [ ] 🎤: click, talk, click again: what you said is sent. The button shows ■ while it
+      listens.
+- [ ] 🖼 with a description typed: the picture appears in the chat (the chat model unloads
+      first if the card needs the room, as on CH6). `/image a lighthouse` does the same.
+- [ ] ⚙ → Look → each look: colours change, no scanlines. ⚙ → Open the full panel, then
+      ▭ SIMPLE VIEW, several times in the middle of an answer: the answer carries on,
+      nothing reloads, no message lost. Close and start again: the same view comes back.
+- [ ] SearXNG: run the README's Podman command, restart Phosphor: it says once that
+      SearXNG is running. `/search searxng`, ask something current with web tools on:
+      results come back; `podman stop searxng` and ask again: "SearXNG isn't answering"
+      (not DuckDuckGo). `/search duckduckgo` goes back.
+- [ ] ⤓ STATS on a model split over both cards: "PCIe Gen4 x16 + Gen3 x4", "% busy" and
+      the model's share of RAM on the CPU line.
 
 ## Offline (0.15.0)
 

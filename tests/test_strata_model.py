@@ -63,7 +63,8 @@ def test_there_are_no_strata_buttons_and_the_panel_is_grouped_by_job(app, win):
     assert same_row(win.model_btn, win.unload_btn)
     assert same_row(win.engine_btn, win.bench_btn, win.card_btn)
     assert same_row(win.pictures_btn, win.tools_btn)
-    assert same_row(win.look_btn, win.font_btn, win.shell_btn, win.bug_btn)
+    assert same_row(win.simple_btn, win.look_btn)  # 0.16: the view switch beside the look
+    assert same_row(win.font_btn, win.shell_btn, win.bug_btn)
     y = lambda b: b.mapTo(win, b.rect().topLeft()).y()  # noqa: E731
     assert y(win.hush_btn) < y(win.model_btn) < y(win.engine_btn) < y(win.pictures_btn) \
         < y(win.look_btn)

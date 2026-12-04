@@ -6,13 +6,15 @@ fonts, a small screen, 125% scaling): "◑ LOOK: SYNTHWAVE" becomes "◑ SYNTHWA
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QPushButton
 
 PADDING = 22  # the stylesheet's left and right padding, the border, a little air
 
 
 class FitButton(QPushButton):
+    label_changed = Signal(str)  # the full label, whenever it is set (the Simple view copies it)
+
     def __init__(self, text: str = "", *args, short: str = "", **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._full = ""
@@ -22,6 +24,7 @@ class FitButton(QPushButton):
     def setText(self, text: str) -> None:  # noqa: N802  (Qt's name)
         self._full = text
         self._fit()
+        self.label_changed.emit(text)
 
     def text(self) -> str:
         return self._full

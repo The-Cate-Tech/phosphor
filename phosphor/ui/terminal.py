@@ -339,6 +339,7 @@ class CRTTerminal(QWidget):
         self.page_streams = {name: pyte.Stream(scr) for name, scr in self.page_screens.items()}
         self.page_render: dict = {}  # name -> callable(cols, rows) -> text, set by the window
         self._page_seen: dict = {}
+        self.mirrors: list = []  # other views of the conversation (the Simple view)
         self.tape = ChatTape(self.cols, thought_cap=int(ui_cfg.get("crt_thoughts_max", 600)),
                              cps=int(ui_cfg.get("crt_type_cps", 160)))
         self.channel = "strata"
@@ -453,7 +454,18 @@ class CRTTerminal(QWidget):
         self.page_render[name] = lambda cols, rows, t=text: t
         self.refresh_page(name)
 
+    def _mirror(self, *what) -> None:
+        """Hand a chat event to every other view of the conversation (the Simple view):
+        one stream, shown twice, so switching views loses nothing."""
+        for fn in getattr(self, "mirrors", ()):
+            try:
+                fn(*what)
+            except Exception:  # a view's fault must never stop the conversation
+                import traceback
+                traceback.print_exc()
+
     def chat_event(self, kind: str, *args) -> None:
+        self._mirror("event", kind, *args)
         self.tape.add(kind, *args)
         if kind == "done":
             self.tape.flush()
@@ -466,6 +478,7 @@ class CRTTerminal(QWidget):
 
     def chat_print(self, text: str, style: str = "note") -> None:
         """Print lines on CH2 straight away (command output, help, explanations)."""
+        self._mirror("print", text, style)
         self.tape.add("print", text, style)
         if not self._type_timer.isActive():
             self._last_tick = time.monotonic()
@@ -482,6 +495,7 @@ class CRTTerminal(QWidget):
         if text == self.chat_status:
             return
         self.chat_status = text
+        self._mirror("status", text)
         if self.channel == "chat":
             self.update(self._prompt_rect().toAlignedRect())
 

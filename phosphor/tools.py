@@ -324,7 +324,8 @@ def ddg_search(query: str, n: int = 6, timeout: float = 12.0) -> list[Result]:
             "web search is being refused right now (" + "; ".join(dict.fromkeys(errors))
             + "). DuckDuckGo limits how often one computer may search. Do not search "
             "again for this question: use wikipedia, or read_page on a link you already "
-            "have, or answer from what you know and say that the search failed.")
+            "have, or answer from what you know and say that the search failed. (For the "
+            "person: a SearXNG of your own avoids this; /search explains.)")
 
 
 def _format_results(results: list[Result], limit: int) -> str:
@@ -338,8 +339,116 @@ def _format_results(results: list[Result], limit: int) -> str:
 
 # ------------------------------------------------------------------ tools
 
+# --------------------------------------------------------------------- SearXNG
+# A search engine of your own (searxng.org, AGPL-3.0), run on this computer: it asks many
+# engines (Brave, Mojeek, Bing, Wikipedia...) and merges what they say, so no one engine
+# sees a stream of searches from you, and nothing needs an account or a key. Phosphor only
+# ever talks to it on this computer (127.0.0.1); it never starts or stops it.
+SEARXNG_URL = "http://127.0.0.1:8888"
+def search_engine() -> tuple[str, str]:
+    """('duckduckgo', '') or ('searxng', its address), as chosen with /search."""
+    try:
+        j = json.loads(_search_path().read_text())
+    except (OSError, ValueError):
+        return "duckduckgo", ""
+    if isinstance(j, dict) and j.get("engine") == "searxng":
+        return "searxng", str(j.get("url") or SEARXNG_URL)
+    return "duckduckgo", ""
+
+
+def set_search_engine(engine: str, url: str = "") -> tuple[str, str]:
+    if engine == "searxng":
+        url = (url or SEARXNG_URL).rstrip("/")
+        if not loopback(url):
+            raise ToolError("SearXNG must run on this computer (127.0.0.1 or localhost): "
+                            "Phosphor doesn't send searches to someone else's server")
+    else:
+        engine, url = "duckduckgo", ""
+    path = _search_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"engine": engine, "url": url}))
+    return engine, url
+
+
+def _search_path() -> Path:
+    from .config import DATA_DIR
+    return DATA_DIR / "search.json"
+
+
+def loopback(url: str) -> bool:
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+def searxng_answers(url: str = SEARXNG_URL, timeout: float = 1.5) -> bool:
+    """Is a SearXNG with its JSON answers switched on running at `url` (this computer
+    only)? Used to offer it; asks nothing of the internet."""
+    if not loopback(url):
+        return False
+    try:
+        searxng_search("phosphor", url=url, n=1, timeout=timeout)
+        return True
+    except ToolError as exc:
+        return "no results" in str(exc)
+
+
+def searxng_search(query: str, url: str = SEARXNG_URL, n: int = 6,
+                   timeout: float = 12.0) -> list[Result]:
+    if not loopback(url):
+        raise ToolError("SearXNG must run on this computer (127.0.0.1)")
+    q = urllib.parse.urlencode({"q": query, "format": "json", "safesearch": 0})
+    req = urllib.request.Request(f"{url.rstrip('/')}/search?{q}",
+                                 headers={"User-Agent": USER_AGENT,
+                                          "Accept": "application/json"})
+    # straight to this computer: no proxy, and no following a redirect somewhere else
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            raw = resp.read(4_000_000)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 403:
+            raise ToolError(f"SearXNG at {url} refuses JSON: add  formats: [html, json]  "
+                            "under  search:  in its settings.yml (the README shows it)"
+                            ) from None
+        raise ToolError(f"SearXNG at {url} answered HTTP {exc.code}") from None
+    except (urllib.error.URLError, OSError) as exc:
+        raise ToolError(f"SearXNG isn't answering at {url} ({exc}). Is its container "
+                        "running? (podman start searxng) /search duckduckgo goes back"
+                        ) from None
+    try:
+        items = json.loads(raw).get("results") or []
+    except (ValueError, AttributeError):
+        raise ToolError(f"SearXNG at {url} didn't answer with JSON") from None
+    out = [Result(str(r.get("title") or ""), str(r.get("url") or ""),
+                  str(r.get("content") or "")[:300])
+           for r in items if isinstance(r, dict) and r.get("url")]
+    if not out:
+        raise ToolError("SearXNG found no results for that")
+    return out[:n]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def search(query: str, n: int = 6, timeout: float = 12.0) -> list[Result]:
+    """The search engine you chose: DuckDuckGo, or your own SearXNG. A SearXNG that
+    isn't running is an error, never a quiet fall back to DuckDuckGo: you chose to keep
+    your searches on this computer."""
+    engine, url = search_engine()
+    if engine == "searxng":
+        try:
+            return searxng_search(query, url=url, n=n, timeout=timeout)
+        except ToolError as exc:
+            if "no results" in str(exc):
+                return []
+            raise
+    return ddg_search(query, n=n, timeout=timeout)
+
+
 def web_search(query: str, limit: int = 2500, timeout: float = 12.0) -> str:
-    return _format_results(ddg_search(query, timeout=timeout), limit)
+    return _format_results(search(query, timeout=timeout), limit)
 
 
 def wikipedia(topic: str, limit: int = 2500, timeout: float = 12.0) -> str:
@@ -372,7 +481,7 @@ def vatican_documents(query: str, limit: int = 2500, timeout: float = 12.0) -> s
         host = urllib.parse.urlsplit(url).hostname or ""
         return any(host == h or host.endswith("." + h) for h in VATICAN_HOSTS)
 
-    results = [r for r in ddg_search(f"site:vatican.va {query}", n=10, timeout=timeout)
+    results = [r for r in search(f"site:vatican.va {query}", n=10, timeout=timeout)
                if official(r.url)]
     english = [r for r in results if _EN_URL.search(r.url)]
     picked = (english or results)[:5]

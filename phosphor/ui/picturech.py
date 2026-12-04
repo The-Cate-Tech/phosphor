@@ -67,6 +67,7 @@ class PictureChannel(QObject):
         self.busy = False
         self._cancel: threading.Event | None = None
         self._want: str = ""  # a prompt waiting for the steps above
+        self.reply = None  # for /image: callable(kind, *args) told what happens, inline
         self.hint = ""
         self._comfy_checked: Path | None = None
         self._player = None
@@ -172,6 +173,8 @@ class PictureChannel(QObject):
         self.notes.append(text)
         del self.notes[:-6]
         self.refresh()
+        if self.reply is not None:  # a picture asked for in the chat: say it there too
+            self.reply("note", text)
 
     def set_status(self, text: str) -> None:
         self.status = text
@@ -250,14 +253,16 @@ class PictureChannel(QObject):
         return out
 
     # ------------------------------------------------------------ choosing a model
-    def open_model(self, path: str, arch: str, hint: str = "") -> None:
-        """Make this picture model the one Enter draws with, and show CH6."""
+    def open_model(self, path: str, arch: str, hint: str = "", show: bool = True) -> None:
+        """Make this picture model the one Enter draws with, and show CH6 (show=False: the
+        Simple view's picture menu chooses it without leaving the chat)."""
         new = Path(path)
         if self.engine is not None and self.model != new:
             self.stop_engine()
         self.model, self.arch, self.hint = new, arch, hint
         self.plan = pictures.plan_for(new, arch, self.model_folders(), hint)
-        self.term.show_channel("pictures")
+        if show:
+            self.term.show_channel("pictures")
         if self.plan is None:
             self.say(f"{new.name}: Phosphor doesn't know how to run this kind of picture model.")
             return
@@ -440,7 +445,10 @@ class PictureChannel(QObject):
         self.say(f"Deleted {gone.name}.")
 
     # ------------------------------------------------------------ drawing
-    def draw(self, prompt: str) -> None:
+    def draw(self, prompt: str, reply=None) -> None:
+        """Draw `prompt` with the picture model chosen. reply (from /image): told each
+        note and, at the end, ("media", path, seconds), so the chat shows the picture."""
+        self.reply = reply
         if self.busy:
             self.say("Still busy; Esc or HUSH stops it.")
             return
@@ -645,7 +653,10 @@ class PictureChannel(QObject):
         def done(res) -> None:
             self.items = pictures.gallery(self.folder())
             self.show(res.path)
+            reply, self.reply = self.reply, None
             self.say(f"Done in {res.seconds:.0f} s: {res.path.name}")
+            if reply is not None:
+                reply("media", res.path, res.seconds)
         self._background(f"Drawing a {kind}", job, done)
 
     def _on_progress(self, st) -> None:
@@ -687,6 +698,7 @@ class PictureChannel(QObject):
                 self._want = ""
                 msg = str(result) or type(result).__name__
                 self.say("Stopped." if msg == "stopped" else f"{what} failed: {msg}")
+                self.reply = None
                 return
             done(result)
         self.win.run_bg(lambda: work(prog, cancel), finish)
