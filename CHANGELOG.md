@@ -19,6 +19,38 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.16.0 (2026-12-04): a Simple view, your own search engine, a fuller stats image
+
+- **Simple view: Phosphor as a plain chat window.** Message bubbles, a box to type in, and
+  a small bar: the model, 🎤 (click to talk, click again to send), 🖼 (draw what you
+  typed, or choose the picture model), ⚙ (look, font, reading answers aloud, web tools,
+  new conversation, engine, bug report) and **Open full panel**. It is a *view*, not a
+  look: every look works in both views, and Simple takes the look's colours and font
+  without scanlines or glow. **▭ SIMPLE VIEW** under SYSTEM in the panel switches the
+  other way. Switching never unloads the model or loses the conversation: both views
+  show one conversation from one engine. The view you were in comes back next time.
+- **The welcome screen asks "Just chat" or "Full instrument panel"**, with Just chat
+  picked to start with. Only a first start (and /welcome) asks; anyone who used Phosphor
+  before 0.16 keeps the panel.
+- **`/image` draws with your own picture model.** With a picture model in your folder,
+  `/image a lighthouse at dusk` uses CH6's engine (unloading the chat model if the card
+  needs the room, as CH6 does) and shows the picture right in the chat, in both views.
+  With several picture models and none chosen, it asks which. With none, it asks your
+  image server, as before.
+- **Search on your own computer: SearXNG.** `/search searxng` sends web searches to a
+  SearXNG running on this computer (127.0.0.1 only, never anyone else's server); it asks
+  many engines and merges them, with no account, no key and no limit on how often.
+  `/search duckduckgo` goes back; the TOOLS menu has the same choice. The README gives
+  the one Podman command; Phosphor never starts containers. When one is running and
+  searches still go to DuckDuckGo, Phosphor says so once. A SearXNG that stops answering
+  is an error, never a quiet switch back to DuckDuckGo.
+- **The stats image shows the whole machine.** A model split over two cards shows both
+  links ("PCIe Gen4 x16 + Gen3 x4"), the CPU line says how busy the processor was during
+  the run, and how much of the model sat in system RAM ("125 GB RAM (10.0 GB of the
+  model in it)"): with experts or layers in RAM, the CPU is part of the number.
+- **"Save current engine as backup"**: the engine window's KEEP A COPY says what it does
+  (and names the build when you picked another one in the list).
+
 ## 0.15.4 (2026-12-04): models that ran out of graphics memory load again
 
 - **Phosphor stopped switching off llama.cpp's own memory fitting.** llama.cpp's --fit

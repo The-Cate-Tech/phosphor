@@ -85,6 +85,10 @@ def summarise(result: dict) -> dict:
         busiest = main_gpu(gpus)
         used = cards_used(gpus)
         out["gpus_used"] = [g["name"] for g in used]
+        # every working card's link, in the same order: a split model waits on the slow
+        # card's link too (a 3050 on Gen3 x4 beside a 4070 on Gen4 x16)
+        out["pcie_each"] = [pcie_text(g["pcie_gen"]["max"], g["pcie_width"]["max"])
+                            for g in used]
         out.update({
             "gpu": busiest["name"],
             "gpu_util_avg": busiest["util"]["avg"], "gpu_util_max": busiest["util"]["max"],

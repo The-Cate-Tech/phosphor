@@ -149,7 +149,7 @@ def test_it_asks_and_nothing_is_chosen_for_you(app, tmp_path):
     (folder / "One.gguf").write_bytes(b"x")
     d.path.setText(str(folder))
     assert d.have.isChecked() and d.go.isEnabled() and "1 model found" in d.found.text()
-    assert d.choice() == {"folder": str(folder), "menu": False, "command": False}
+    assert d.choice() == {"view": None, "folder": str(folder), "menu": False, "command": False}
     d.path.setText(str(tmp_path / "nowhere"))
     assert not d.go.isEnabled() and "isn't a folder" in d.found.text()
     d.none.setChecked(True)
@@ -167,7 +167,7 @@ def test_on_the_appimage_both_boxes_start_unticked_and_name_their_files(app, app
     assert not d2.menu.isEnabled() and not d2.command.isEnabled()
     d2.none.setChecked(True)
     d2.menu.setChecked(True)  # even ticked, a taken entry isn't written
-    assert d2.choice() == {"folder": None, "menu": False, "command": False}
+    assert d2.choice() == {"view": None, "folder": None, "menu": False, "command": False}
 
 
 # ------------------------------------------------------------------ in the window

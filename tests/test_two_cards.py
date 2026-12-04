@@ -284,3 +284,24 @@ def test_the_stats_image_says_where_the_layers_ran():
     assert "all 33 layers on the GPU" in card.card_lines(
         {**base, "layers_on_gpu": 33, "layers_total": 33})["second"]
     assert "layers" not in card.card_lines(base)["second"]
+
+
+def test_the_stats_image_shows_both_links_and_the_cpu_side():
+    from phosphor import bench
+    from phosphor.ui import card
+
+    def gpu(name, util, vram, gen, width):
+        st = lambda v: {"avg": v, "max": v}  # noqa: E731
+        return {"name": name, "util": st(util), "power": st(50), "vram_used_mb": st(vram),
+                "temp": st(40), "pcie_gen": st(gen), "pcie_width": st(width),
+                "pcie_gen_max": 4, "pcie_width_max": 16}
+    s = bench.summarise({"runs": [{"gen_tok_s": 62.1}], "monitor": {
+        "gpus": [gpu("RTX 3050", 60, 5000, 3, 4), gpu("RTX 4070 Ti SUPER", 80, 14000, 4, 16)],
+        "cpu_util": {"avg": 34.0, "max": 60.0}}})
+    assert s["gpus_used"] == ["RTX 4070 Ti SUPER", "RTX 3050"]
+    assert s["pcie_each"] == ["Gen4 x16", "Gen3 x4"]
+    t = card.card_lines({"model": "m", "tok_s": 62.1, "gpu": "RTX 4070 Ti SUPER + RTX 3050",
+                         "pcie_now": "Gen4 x16 + Gen3 x4", "cpu": "Ryzen 9 5900X",
+                         "cpu_util": 34.0, "ram_gb": 125, "model_ram_gb": 10.0})
+    assert "PCIe Gen4 x16 + Gen3 x4" in t["gpu"]
+    assert "34% busy" in t["cpu"] and "125 GB RAM (10.0 GB of the model in it)" in t["cpu"]

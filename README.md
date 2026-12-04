@@ -6,6 +6,14 @@ A retro voice front-end for local AI that stands on its own: drop any `.gguf` mo
 
 It's also built to pull newcomers in: `/start` walks a first-timer from nothing to a running, measured model in seven small steps, `/import` brings over the models LM Studio or Alpaca already have, the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, `/compare` puts two models' answers side by side, `/card` makes a picture of a benchmark to share, and `/read` lets a model read your own files without them leaving the machine. `/get` fetches a small starter model, so a machine with only integrated graphics can try local AI too. Three more CRT channels show the numbers: **CH3 STATS** (speed, memory, power, the PCIe link of every card), **CH4 EXPERTS** (where a model's experts live: graphics memory, system RAM or the disk, and what each costs per token) and **CH5 VRAM** (every megabyte of graphics memory and who holds it). **CH6 PICTURES** draws pictures and short videos with picture models from your own folder (Z-Image, Qwen Image, Wan 2.2), using stable-diffusion.cpp.
 
+**Two ways to use it.** Start simple, and open the full panel whenever you want to see what is going on underneath. Switching never unloads the model or loses the conversation.
+
+| **Simple view**: a plain chat window, with a mic, pictures and settings | **Full instrument panel**: channels, gauges, experts, memory, benchmarks |
+|---|---|
+| ![Simple view](docs/screenshot-simple-modern.png) | ![Full panel](docs/screenshot-chat-modern.png) |
+
+The welcome screen asks which you want ("Just chat" is picked to start with). Later, **⚙ → Open the full panel** in the Simple view, or **▭ SIMPLE VIEW** under SYSTEM in the panel, switches. The view is separate from the look: every look (CRT, MODERN, GLASS, SYNTHWAVE) works in both, and the Simple view uses its colours and font without the scanlines and glow.
+
 | CH1: the engine at work (llama-server loading a model) | CH2: the conversation as a terminal session |
 |---|---|
 | ![CH1](docs/screenshot.png) | ![CH2](docs/screenshot-chat.png) |
@@ -544,7 +552,7 @@ The **⚒ TOOLS** button (beside SPEAK) sets what the model may use. Each tool i
 
 | Tool | Source | AUTO offers it when | Used for |
 |---|---|---|---|
-| `web_search` | DuckDuckGo | this computer is online | current events, anything that may have changed |
+| `web_search` | DuckDuckGo, or your own SearXNG (`/search`) | this computer is online | current events, anything that may have changed |
 | `wikipedia` | English Wikipedia | online | background facts |
 | `vatican_documents` | vatican.va, English pages only | online | encyclicals, the Catechism, council documents |
 | `read_page` | any public link | online | opening a result |
@@ -552,7 +560,19 @@ The **⚒ TOOLS** button (beside SPEAK) sets what the model may use. Each tool i
 
 "Online" is read from the kernel's routing table, so nothing is sent to find out. The top of the menu, **Use tools with this model**, switches them all off for the model in use (some small models get confused by tools): then nothing leaves the machine. `/tools` lists them with what each is doing right now; `/tools image on`, `/tools web off`, `/tools off` and `/tools auto` change them. Your choices are remembered.
 
-While a lookup runs, the WEB lamp lights and it says "Searching the web.", "Checking Wikipedia." and so on. **What leaves your machine:** only those queries, to DuckDuckGo, Wikipedia and vatican.va, and every one is printed in the transcript (`WEB › …`).
+### Search on your own computer: SearXNG
+
+`web_search` asks DuckDuckGo, which needs no account but limits how often one computer may search: a model that searches a lot gets refused for a while (Phosphor then pauses searching for two minutes rather than making it worse). The way around it that keeps everything private is a search engine of your own: [SearXNG](https://docs.searxng.org/) (AGPL-3.0) runs on your computer, asks Brave, Mojeek, Bing, Wikipedia and others, and merges what they find, so no single engine sees all your searches. It needs no account and no key. Phosphor only ever talks to it on `127.0.0.1`, and never starts, stops or installs it.
+
+Set it up once (Terminal; Podman is in Rocky, Fedora and RHEL, and `docker` works the same way):
+
+```bash
+mkdir -p ~/.config/searxng ~/.cache/searxng && printf 'use_default_settings: true\nserver:\n  secret_key: "%s"\n  limiter: false\nsearch:\n  formats: [html, json]\n' "$(openssl rand -hex 32)" > ~/.config/searxng/settings.yml && podman run -d --name searxng -p 127.0.0.1:8888:8080 -v ~/.config/searxng:/etc/searxng:Z -v ~/.cache/searxng:/var/cache/searxng:Z docker.io/searxng/searxng:latest
+```
+
+`formats: [html, json]` lets programs like Phosphor read its answers; `127.0.0.1:8888` keeps it reachable from this computer only. The next time Phosphor starts it notices SearXNG and says so once; `/search searxng` switches to it (or **⚒ TOOLS → Web search goes to**), `/search duckduckgo` goes back, and `/search` alone says which is in use. While SearXNG is chosen and not running, a search fails with "SearXNG isn't answering" instead of quietly going to DuckDuckGo: you chose to keep your searches here. After a reboot, `podman start searxng` starts it again.
+
+While a lookup runs, the WEB lamp lights and it says "Searching the web.", "Checking Wikipedia." and so on. **What leaves your machine:** only those queries, to DuckDuckGo (or, through your SearXNG, the engines it asks), Wikipedia and vatican.va, and every one is printed in the transcript (`WEB › …`).
 
 Safety limits for the web tools:
 
@@ -573,7 +593,7 @@ servers = ["comfyui http://127.0.0.1:8188", "a1111 http://127.0.0.1:7860",
            "openai http://127.0.0.1:7861"]
 ```
 
-When one answers, the model can draw ("draw me a lighthouse at dusk"), and `/image a lighthouse at dusk, oil painting` draws one directly. The picture appears on CH2 in half-block characters, is saved to `~/Pictures/Phosphor` with the prompt inside the PNG, and `/image` alone opens the last one. The prompt goes only to the server you listed, never through a proxy. HUSH stops a picture and tells the server to stop too.
+When one answers, the model can draw ("draw me a lighthouse at dusk"). `/image a lighthouse at dusk, oil painting` draws one directly: with a picture model in your own folder it uses CH6's engine (below) and shows the picture right in the chat, in both views (the Simple view's 🖼 button does the same); with none, it asks your image server. The picture appears on CH2 in half-block characters, is saved to `~/Pictures/Phosphor` with the prompt inside the PNG, and `/image` alone opens the last one. The prompt goes only to the server you listed, never through a proxy. HUSH stops a picture and tells the server to stop too.
 
 ComfyUI needs a workflow. Without one of yours, Phosphor builds the standard text-to-image graph around the first checkpoint in ComfyUI's `models/checkpoints` (SD 1.5, SDXL, Pony, Illustrious...), sizing it for the model (1024 for SDXL-class, 512 for SD 1.5, fewer steps for turbo and lightning models). Flux, Qwen-Image and other GGUF image models need loaders that graph doesn't have: build the workflow in ComfyUI, save it with **Workflow > Export (API)**, and set `comfy_workflow` under `[images]`. Phosphor puts the prompt into the text node wired to the sampler (or wherever you typed `{{prompt}}`) and a fresh seed into every sampler.
 
@@ -640,7 +660,7 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, about 300 tests, plus offscreen screenshots and CPU measurements):
+Tested in a Linux sandbox (`python -m pytest`, about 600 tests, plus offscreen screenshots and CPU measurements):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools

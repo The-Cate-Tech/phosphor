@@ -4,7 +4,7 @@
 
 Opened from MODEL (⚙ ENGINE) or /llama settings. It lists the builds installed and the
 releases in your archive (with or without their source code), and lets you switch to one,
-keep a copy of one, update to the newest, and switch on a once-a-day check that only ever
+save one as a backup, update to the newest, and switch on a once-a-day check that only ever
 tells you about a newer release. Everything it does runs through /llama, so CH2 shows the
 same lines.
 """
@@ -45,9 +45,11 @@ class EngineDialog(QDialog):
         self.use_btn.setToolTip("Switch Phosphor to the selected release. From your archive "
                                 "this works with no internet.")
         self.use_btn.clicked.connect(self._use)
-        self.keep_btn = QPushButton("⤓ KEEP A COPY")
-        self.keep_btn.setToolTip("Put the selected release, and its source code, in your "
-                                 "archive (~/Phosphor/engines). Downloads it once.")
+        self.keep_btn = QPushButton("⤓ SAVE CURRENT ENGINE AS BACKUP")
+        self.keep_btn.setToolTip("Save the selected build (the one in use, to start with) and "
+                                 "its source code as a backup in your archive "
+                                 "(~/Phosphor/engines), so you can go back to it with no "
+                                 "internet. Downloads it once if it isn't here.")
         self.keep_btn.clicked.connect(self._keep)
         self.update_btn = QPushButton("⟳ UPDATE TO NEWEST")
         self.update_btn.setToolTip("Fetch the newest llama.cpp release (same kind of build). "
@@ -170,8 +172,8 @@ class EngineDialog(QDialog):
         self.list.blockSignals(False)
         from pathlib import Path
         shown = str(root).replace(str(Path.home()), "~", 1)
-        warn = (f"! {cur}, the build in use, isn't in your archive yet: KEEP A COPY keeps it "
-                "(and its source)" if cur and cur not in archived else "")
+        warn = (f"! {cur}, the build in use, has no backup yet: SAVE CURRENT ENGINE AS BACKUP "
+                "keeps it (and its source)" if cur and cur not in archived else "")
         self.summary.setText(f"Archive: {shown}. Every release Phosphor downloads is kept "
                              "there with its source code, so you can switch back or build it "
                              "yourself with no internet.\n" + warn)
@@ -185,6 +187,9 @@ class EngineDialog(QDialog):
         busy = self._busy()
         self.use_btn.setEnabled(bool(r) and not r["current"] and not busy)
         self.keep_btn.setEnabled(bool(r) and not (r["kept"] and r["source"]) and not busy)
+        # say which build it saves: the one in use, or another you picked in the list
+        self.keep_btn.setText("⤓ SAVE CURRENT ENGINE AS BACKUP" if not r or r["current"]
+                              else f"⤓ SAVE {r['tag']} AS BACKUP")
         self.update_btn.setEnabled(not busy)
         self.stop_btn.setVisible(busy)
 

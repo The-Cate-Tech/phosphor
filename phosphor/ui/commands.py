@@ -49,7 +49,8 @@ HELP = """## PHOSPHOR COMMANDS
   /temp [0-2]        how adventurous the answers are
   /think [level]     none, low, medium or high (Strata)
   /tools [name mode] what the model may use: auto, on or off, each or all
-  /image [prompt]    draw a picture on your image server; alone: open the last one
+  /image [prompt]    draw a picture (your picture model, else your image server); alone: open the last one
+  /search [engine]   where web searches go: duckduckgo, or searxng (your own, on this computer)
   /web [on|off]      tools on or off for this model (same as the TOOLS menu's top)
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory
@@ -125,10 +126,10 @@ Things to try:
 # commands whose words after the name go in the journal (/bug): the ones about Phosphor
 # itself. /draw, /compare, /persona and the rest carry your own words, so only their
 # names are kept.
-JOURNAL_ARGS = {"/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
+JOURNAL_ARGS = {"/search", "/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
                 "/theme", "/vram", "/bench", "/link", "/get", "/import", "/doctor"}
 
-COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
+COMMANDS = ["/help", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/mtp", "/font", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
@@ -490,6 +491,49 @@ class Commands:
         self.say(f"{tool.label or name}: {mode.upper()} ({now}"
                  + (f": {why}" if why else "") + ").")
 
+    def cmd_search(self, arg: str) -> None:
+        """/search: which engine web_search uses. DuckDuckGo needs nothing, but limits how
+        often one computer may search; a SearXNG of your own doesn't."""
+        from .. import tools as tools_mod
+        words = arg.split()
+        if words and words[0].lower() in ("searxng", "searx", "own", "local"):
+            url = words[1] if len(words) > 1 else tools_mod.SEARXNG_URL
+            try:
+                tools_mod.set_search_engine("searxng", url)
+            except tools_mod.ToolError as exc:
+                self.out(f"/search: {exc}", "error")
+                return
+            ok = tools_mod.searxng_answers(url)
+            self.say(f"Web searches now go to your SearXNG at {url}. "
+                     + ("It answers." if ok else "It isn't answering yet: start its "
+                        "container (podman start searxng). Until it answers, a search "
+                        "fails rather than going to DuckDuckGo.")
+                     + " /search duckduckgo goes back.")
+            return
+        if words and words[0].lower() in ("duckduckgo", "ddg", "default"):
+            tools_mod.set_search_engine("duckduckgo")
+            self.say("Web searches go to DuckDuckGo again (no account; it limits how often "
+                     "one computer may search).")
+            return
+        if words:
+            self.out("Use /search duckduckgo, or /search searxng [http://127.0.0.1:8888].",
+                     "error")
+            return
+        engine, url = tools_mod.search_engine()
+        now = f"your SearXNG at {url}" if engine == "searxng" else "DuckDuckGo"
+        running = tools_mod.searxng_answers()
+        self.say(
+            f"Web searches go to {now}.\n\nDuckDuckGo needs no account, but it limits how "
+            "often one computer may search, and refuses for a while after a burst. SearXNG "
+            "is a search engine you run on this computer (searxng.org): it asks Brave, "
+            "Mojeek, Bing, Wikipedia and others and merges the results, so no single "
+            "engine sees all your searches, and it needs no account or key. Phosphor only "
+            "ever talks to it on 127.0.0.1 and never starts it for you; the README's "
+            "\"Search on your own computer\" section has the one Podman command.\n\n"
+            + (f"A SearXNG is running at {tools_mod.SEARXNG_URL} now: /search searxng "
+               "uses it." if running and engine != "searxng" else
+               "/search searxng switches to it; /search duckduckgo goes back."))
+
     def cmd_tools(self, arg: str) -> None:
         from .. import images
         box = self.win.engine.toolbox
@@ -829,6 +873,21 @@ class Commands:
                 return
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(pic.path)))
             self.say(f"Opened {llamacpp_home(pic.path)}.")
+            return
+        pics = self.win.pictures
+        if pics.model is not None or pics.picture_models():
+            # Phosphor's own picture engine (CH6), with the picture model from your folder:
+            # the same one CH6 draws with, its notes and the picture right here in the chat
+            if pics.busy:
+                self.say("Still drawing the last one. HUSH (Ctrl+C) stops it.")
+                return
+            found = pics.picture_models()
+            if pics.model is None and len(found) > 1:  # several, and none chosen yet
+                names = "\n".join(f"  {i}. {p.name}" for i, p in enumerate(found, 1))
+                self.out("Which picture model? Choose one under 🖼 in the Simple view, or "
+                         "with /model N on CH6 (Alt+6), then /image again:\n" + names)
+                return
+            pics.draw(arg, reply=self.win.picture_reply)
             return
         if getattr(self.win, "_drawing", None):
             self.say("Still drawing the last one. HUSH (Ctrl+C) stops it.")
@@ -2376,12 +2435,16 @@ class Commands:
                         None)
         gpu = hw_gpu(s.get("gpu") or "")
         used = s.get("gpus_used") or []
+        pcie_now, pcie_max = s.get("pcie_now"), s.get("pcie_max")
         if len(used) > 1:  # a split model: every card it ran on, each with its memory
             parts = []
             for name in used:
                 g = hw_gpu(name)
                 parts.append(f"{g.short} {g.mem_text}" if g else name)
             gpu_text, gpu_mem = " + ".join(parts), ""
+            each = [x for x in (s.get("pcie_each") or []) if x]
+            if len(each) == len(used):  # each card's link, in the same order as the cards
+                pcie_now, pcie_max = " + ".join(each), ""
         else:
             gpu_text = gpu.short if gpu else (s.get("gpu") or "")
             gpu_mem = gpu.mem_text if gpu else ""
@@ -2396,8 +2459,11 @@ class Commands:
                 "prompt_tok_s": s.get("prompt_tok_s"), "first_token_s": s.get("first_token_s"),
                 "counts": s.get("counts"),
                 "gpu": gpu_text, "gpu_mem": gpu_mem,
-                "pcie_now": s.get("pcie_now"), "pcie_max": s.get("pcie_max"),
+                "pcie_now": pcie_now, "pcie_max": pcie_max,
                 "power_avg": s.get("gpu_power_avg"), "temp_max": s.get("gpu_temp_max"),
+                "cpu_util": s.get("cpu_util_avg"),
+                "model_ram_gb": (rep.cpu_mb / 1024 if rep is not None and rep.cpu_mb
+                                 else None),
                 "layers_on_gpu": rep.layers_offloaded if rep is not None else None,
                 "layers_total": rep.layers_total if rep is not None else None,
                 "cpu": win.hw.cpu_short, "cpu_gen": win.hw.cpu_generation,
