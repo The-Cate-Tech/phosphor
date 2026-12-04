@@ -16,6 +16,14 @@ from . import __version__, config, hardware
 from .audio import playback_command, record_command
 
 
+def _fetch_hint(what: str) -> str:
+    """How to get what is missing: the AppImage's first-start SET UP (or /setup), or
+    install.sh for an install from source."""
+    if os.environ.get("PHOSPHOR_APPIMAGE"):
+        return f"start Phosphor and press SET UP, or /setup ({what})"
+    return f"run install.sh again ({what})"
+
+
 def check(cfg: dict) -> int:
     ok = True
 
@@ -107,13 +115,13 @@ def check(cfg: dict) -> int:
                  if tag in kept else
                  f"{tag} not kept yet: /llama archive in Phosphor keeps a copy with its source")
     else:
-        line(None, "llama-server", "not installed: run install.sh again (it fetches it) "
+        line(None, "llama-server", "not installed: " + _fetch_hint("it fetches it") + " "
              "(only needed for models in your own folder)")
     for folder in models.model_folders(cfg):
         mine = models.scan_folders([folder]) if folder.is_dir() else []
         line(True if mine else None, "models folder",
              f"{folder}: {len(mine)} models" if folder.is_dir() else
-             f"{folder} does not exist yet (install.sh creates it)")
+             f"{folder} does not exist yet ({_fetch_hint('it is made then')})")
 
     hw = hardware.detect()
     print("\nThis machine")

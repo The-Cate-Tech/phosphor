@@ -15,6 +15,7 @@
 #   ./install.sh --no-archive    don't keep a copy of the llama.cpp download (and its
 #                                source) in ~/Phosphor/engines: for a small disk
 #   PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh   skip the voice, Whisper and llama.cpp downloads
+#   PHOSPHOR_SEARXNG=yes|no ./install.sh  answer the private-search question ahead of time
 #
 # With the offline packs unpacked here (an offline/ folder beside this script), nothing is
 # downloaded at all: Python packages, voices, every Whisper model, llama.cpp,
@@ -333,5 +334,24 @@ echo "Phosphor is in your app menu (search for Phosphor). Right-click it for 'St
 
 say "Self-check"
 "$BIN/phosphor" --check || true
+
+# Optional: a search engine of your own (SearXNG) for web search. Asked once, default no,
+# only when Podman is here, someone is at the keyboard, and the computer is online.
+# PHOSPHOR_SEARXNG=yes or no answers it ahead of time.
+if command -v podman >/dev/null && ! podman container exists searxng 2>/dev/null \
+        && [ "${PHOSPHOR_SKIP_DOWNLOADS:-0}" != 1 ]; then
+    answer="${PHOSPHOR_SEARXNG:-}"
+    if [ -z "$answer" ] && [ -t 0 ]; then
+        say "Private web search (optional)"
+        echo "Phosphor's web search asks DuckDuckGo, which limits how often one computer may"
+        echo "search. SearXNG is a search engine you run on this computer instead: no account,"
+        echo "no limit, reachable from this computer only (a Podman container, about 200 MB)."
+        read -r -p "Set up SearXNG now? [y/N] " answer || answer=""
+    fi
+    case "$answer" in
+        y|Y|yes|YES) "$SRC/scripts/setup-searxng.sh" || echo "SearXNG wasn't set up; later: $SRC/scripts/setup-searxng.sh" ;;
+        *) if [ -t 0 ]; then echo "Not set up. Any time later: $SRC/scripts/setup-searxng.sh"; fi ;;
+    esac
+fi
 
 say "Done. Start it from the menu or run: phosphor   (or: phosphor --launch)"

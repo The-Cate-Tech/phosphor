@@ -28,26 +28,38 @@ The welcome screen asks which you want ("Just chat" is picked to start with). La
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.15.1-x86_64.AppImage`, then
+Phosphor runs on **Linux, on 64-bit Intel and AMD processors** (x86_64): Rocky, Fedora, RHEL, Ubuntu, Mint, Debian, Arch and the rest. Not Windows or macOS.
+
+**The AppImage** (nothing to install): download `Phosphor-0.16.0-x86_64.AppImage` from the [newest release](https://github.com/The-Cate-Tech/phosphor/releases/latest), then
 
 ```bash
-chmod +x Phosphor-0.15.1-x86_64.AppImage && ./Phosphor-0.15.1-x86_64.AppImage
+chmod +x Phosphor-0.16.0-x86_64.AppImage && ./Phosphor-0.16.0-x86_64.AppImage
 ```
+
+Every AppImage is built by GitHub from the tagged source, in public ([the build file](.github/workflows/appimage.yml), and each build's log under Actions), and the release's `SHA256SUMS` checks it: `sha256sum -c SHA256SUMS --ignore-missing`.
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
 
 It carries its own Python and Qt, and the licences and notices of everything inside (`--appimage-extract`, then `usr/share/doc/phosphor`). On its first start it asks once to fetch the engine (llama.cpp, about 40 MB) and the voice (Kokoro, 326 MB); Whisper fetches its model the first time you talk. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
 
-**One line** (once the release is on GitHub; it checks the download against the release's `SHA256SUMS`, then runs `install.sh`):
+**From source, with git** (the full install: Whisper on the graphics card too):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cate-tech/phosphor/main/scripts/get-phosphor.sh | bash
+git clone https://github.com/The-Cate-Tech/phosphor && cd phosphor && ./install.sh
 ```
 
-**From the archive:**
+At the end it offers, once, to set up a private search engine of your own (SearXNG, below); the answer is no unless you type y.
+
+**One line** (it downloads the newest release, checks it against the release's `SHA256SUMS`, then runs `install.sh`; read it first if you like, as you should with any `curl | bash`):
 
 ```bash
-tar xzf phosphor.tar.gz && cd phosphor && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/The-Cate-Tech/phosphor/main/scripts/get-phosphor.sh | bash
+```
+
+**From a release's source archive:**
+
+```bash
+tar xzf phosphor-0.16.0.tar.gz && cd phosphor-0.16.0 && ./install.sh
 ```
 
 **With no internet at all: the offline packs.** Make them once on any computer that is online (the release's own folder, about 40 GB for all of them; name packs to make fewer):
@@ -564,7 +576,7 @@ The **⚒ TOOLS** button (beside SPEAK) sets what the model may use. Each tool i
 
 `web_search` asks DuckDuckGo, which needs no account but limits how often one computer may search: a model that searches a lot gets refused for a while (Phosphor then pauses searching for two minutes rather than making it worse). The way around it that keeps everything private is a search engine of your own: [SearXNG](https://docs.searxng.org/) (AGPL-3.0) runs on your computer, asks Brave, Mojeek, Bing, Wikipedia and others, and merges what they find, so no single engine sees all your searches. It needs no account and no key. Phosphor only ever talks to it on `127.0.0.1`, and never starts, stops or installs it.
 
-Set it up once (Terminal; Podman is in Rocky, Fedora and RHEL, and `docker` works the same way):
+Set it up once: `scripts/setup-searxng.sh` does it (install.sh offers to run it), or by hand in a terminal (Podman is in Rocky, Fedora and RHEL, and `docker` works the same way):
 
 ```bash
 mkdir -p ~/.config/searxng ~/.cache/searxng && printf 'use_default_settings: true\nserver:\n  secret_key: "%s"\n  limiter: false\nsearch:\n  formats: [html, json]\n' "$(openssl rand -hex 32)" > ~/.config/searxng/settings.yml && podman run -d --name searxng -p 127.0.0.1:8888:8080 -v ~/.config/searxng:/etc/searxng:Z -v ~/.cache/searxng:/var/cache/searxng:Z docker.io/searxng/searxng:latest

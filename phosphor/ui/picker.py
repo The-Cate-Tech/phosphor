@@ -15,6 +15,7 @@ context, and whether a mixture of experts keeps its experts in system RAM.
 from __future__ import annotations
 
 import copy
+import os
 import html
 import shutil
 import subprocess
@@ -486,7 +487,7 @@ class ModelPicker(QDialog):
                        f"<p style='color:{theme.DIM}'>You can still double-click to try "
                        "it.</p>"))
             rows += row("engine", f"Phosphor's llama-server ({llamacpp.backend_of(exe)} build)"
-                        if exe else "llama-server is not installed: run install.sh again",
+                        if exe else ("llama-server is not installed: /setup fetches it" if os.environ.get("PHOSPHOR_APPIMAGE") else "llama-server is not installed: run install.sh again"),
                         theme.LABEL if exe else theme.RED)
             rows += row("makes", makes(p))
             if _looped(p):

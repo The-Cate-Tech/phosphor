@@ -50,6 +50,15 @@ Nothing yet.
   model in it)"): with experts or layers in RAM, the CPU is part of the number.
 - **"Save current engine as backup"**: the engine window's KEEP A COPY says what it does
   (and names the build when you picked another one in the list).
+- **On GitHub, built in public.** github.com/The-Cate-Tech/phosphor, with the full history
+  back to 0.1.0. Every version tag carries its CHANGELOG entry. Each tag's AppImage is
+  built by GitHub from that tag's source (`.github/workflows/appimage.yml`), with the
+  source of everything inside it and a SHA256SUMS on the release page.
+- **install.sh offers private search once**: "Set up SearXNG now? [y/N]", only when Podman
+  is installed; `scripts/setup-searxng.sh` does it any time. `PHOSPHOR_SEARXNG=yes|no`
+  answers ahead. Phosphor itself still never runs containers.
+- The self-check and MODEL tell an AppImage user to press SET UP (or `/setup`), not to run
+  an install.sh they don't have.
 
 ## 0.15.4 (2026-12-04): models that ran out of graphics memory load again
 

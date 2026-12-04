@@ -1023,3 +1023,19 @@ pause after DuckDuckGo refuses (0.15.4): the model was told to stop and searched
 **The stats image shows both links, the CPU and RAM.** A split model waits on the slower
 card's link for its share of every token, and a model with experts in system RAM makes the
 processor do real work. A number shown without them can't be compared with someone else's.
+
+**Published on GitHub, built in public (0.16.0).** github.com/The-Cate-Tech/phosphor carries
+the whole history from 0.1.0, because the history is the project's notes: Dennis's own
+copies of the early versions were lost with an old computer, and the private history
+bundle was the only one left. Old commit messages were not rewritten: anything added to
+them now would be a guess at work nobody wrote down at the time. Instead every version tag
+carries that version's CHANGELOG entry, and docs/HISTORY.md tells the story in order.
+Before the first push, every commit was searched for user and computer names, home paths,
+e-mail addresses, keys, tokens and Tailscale addresses.
+
+The AppImage is built by GitHub from the tagged source, not uploaded from someone's
+computer: for a program whose whole claim is "nothing leaves your machine", a download
+anyone can trace back to its source and build log matters more than convenience. Only
+GitHub's own actions run in that build. The offline packs are not published: they hold
+other people's model weights under their own licences, and hosting them would make
+Cate-Tech their distributor. They stay a script you run on your own computer.

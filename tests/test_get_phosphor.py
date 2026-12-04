@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-if [ $head = 1 ]; then printf '%s' "https://github.com/cate-tech/phosphor/releases/tag/$FAKE_TAG"; exit 0; fi
+if [ $head = 1 ]; then printf '%s' "https://github.com/The-Cate-Tech/phosphor/releases/tag/$FAKE_TAG"; exit 0; fi
 f="$FAKE_GH/${url##*/}"
 [ -f "$f" ] || exit 22
 cp "$f" "$out"
