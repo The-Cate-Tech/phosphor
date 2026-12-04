@@ -888,7 +888,7 @@ class Commands:
                 self.out("Which picture model? Choose one under 🖼 in the Simple view, or "
                          "with /model N on CH6 (Alt+6), then /image again:\n" + names)
                 return
-            pics.draw(arg, reply=self.win.picture_reply)
+            self.win.draw_in_chat(arg)
             return
         if getattr(self.win, "_drawing", None):
             self.say("Still drawing the last one. HUSH (Ctrl+C) stops it.")

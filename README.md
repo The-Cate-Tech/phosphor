@@ -36,7 +36,7 @@ Phosphor runs on **Linux, on 64-bit Intel and AMD processors** (x86_64): Rocky, 
 chmod +x Phosphor-0.16.0-x86_64.AppImage && ./Phosphor-0.16.0-x86_64.AppImage
 ```
 
-Every AppImage is built by GitHub from the tagged source, in public ([the build file](.github/workflows/appimage.yml), and each build's log under Actions), and the release's `SHA256SUMS` checks it: `sha256sum -c SHA256SUMS --ignore-missing`.
+It carries Whisper small.en, so the mic works from the first start with nothing to download (`/whisper` fetches bigger ones). Every AppImage is built by GitHub from the tagged source, in public ([the build file](.github/workflows/appimage.yml), and each build's log under Actions), and the release's `SHA256SUMS` checks it: `sha256sum -c SHA256SUMS --ignore-missing`.
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
 

@@ -13,6 +13,7 @@ to faster-whisper's own download (and its cache), as before.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from .config import DATA_DIR
@@ -38,18 +39,39 @@ def root(data_dir: Path | None = None) -> Path:
     return (data_dir or DATA_DIR) / "whisper"
 
 
+def bundled_root() -> Path | None:
+    """The models the AppImage carries (small.en), read-only inside it: there from the
+    first start, so the mic works with no download. None outside the AppImage."""
+    share = os.environ.get("PHOSPHOR_SHARE")
+    return Path(share) / "whisper" if share else None
+
+
+def _roots(data_dir: Path | None = None) -> list[Path]:
+    out = [root(data_dir)]
+    b = bundled_root() if data_dir is None else None
+    if b is not None:
+        out.append(b)
+    return out
+
+
 def installed(data_dir: Path | None = None) -> list[str]:
     """The models on disk, in ABOUT's order, then any others."""
-    r = root(data_dir)
-    have = [d.name for d in r.iterdir() if (d / "model.bin").is_file()] if r.is_dir() else []
+    have: list[str] = []
+    for r in _roots(data_dir):
+        if r.is_dir():
+            have += [d.name for d in r.iterdir()
+                     if (d / "model.bin").is_file() and d.name not in have]
     return [n for n in ABOUT if n in have] + sorted(n for n in have if n not in ABOUT)
 
 
 def path_for(name: str, data_dir: Path | None = None) -> str:
     """What to give WhisperModel: the folder when Phosphor keeps the model, else the name
     (faster-whisper then uses its own cache, or downloads it)."""
-    d = root(data_dir) / name
-    return str(d) if (d / "model.bin").is_file() else name
+    for r in _roots(data_dir):  # your own copy first, then the AppImage's
+        d = r / name
+        if (d / "model.bin").is_file():
+            return str(d)
+    return name
 
 
 def _state(data_dir: Path | None = None) -> Path:

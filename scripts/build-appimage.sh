@@ -148,6 +148,24 @@ say "Launcher, menu entry and icon"
 mkdir -p "$APPDIR/usr/share/phosphor"
 cp "$SRC/scripts/get-llama.sh" "$APPDIR/usr/share/phosphor/"
 cp "$SRC/config.example.toml" "$APPDIR/usr/share/phosphor/"
+# Whisper small.en inside the AppImage (about 485 MB, MIT): the mic works from the first
+# start, with no download. Fetched from Systran's faster-whisper repository on Hugging
+# Face, each file checked against the SHA-256 the repository lists.
+if [ "${PHOSPHOR_APPIMAGE_WHISPER:-small.en}" != none ]; then
+    say "Whisper ${PHOSPHOR_APPIMAGE_WHISPER:-small.en}, built in"
+    "$PYBIN" -I - "$SRC/scripts" "$APPDIR/usr/share/phosphor" \
+        "${PHOSPHOR_APPIMAGE_WHISPER:-small.en}" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import offline_packs as op
+name = sys.argv[3]
+p = op.Pack(Path(sys.argv[2]))
+p.hf(op.WHISPER[name], op.whisper_files(name), "whisper", "MIT")
+if not (Path(sys.argv[2]) / "whisper" / name / "model.bin").is_file():
+    sys.exit(f"Whisper {name} didn't arrive")
+PY
+fi
 # the icons the welcome screen copies when you ask for a menu entry (/menu add)
 cp "$SRC/data/phosphor.svg" "$SRC/data/phosphor-256.png" "$SRC/data/phosphor-48.png" \
     "$APPDIR/usr/share/phosphor/"
