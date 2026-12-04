@@ -169,13 +169,13 @@ class ModelPicker(QDialog):
         # Phosphor's own engine (folder models): where and how it runs
         self.device_box = QComboBox()
         self.device_box.setToolTip("Which graphics card llama-server uses for this model.")
-        self.device_box.addItem("auto: every card it sees", "auto")
+        self.device_box.addItem("auto: the fastest card, others only if it doesn't fit", "auto")
         for g in (hw.gpus if hw is not None else []):
             label = f"GPU {g.index}: {g.short} ({g.mem_text}" + (
                 f", PCIe {g.pcie}" if g.pcie else "") + (", integrated" if g.integrated else "") + ")"
             self.device_box.addItem(label, f"gpu:{g.index}")
         if hw is not None and len([g for g in hw.gpus if not g.integrated]) > 1:
-            self.device_box.addItem("all cards, split by layers", "gpu:all")
+            self.device_box.addItem("all cards, split by layers, the fastest first", "gpu:all")
         self.device_box.addItem("CPU only (no graphics card)", "cpu")
         self.ctx = QSpinBox()
         self.ctx.setRange(0, 1_048_576)

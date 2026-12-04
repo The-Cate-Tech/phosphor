@@ -82,7 +82,9 @@ def summarise(result: dict) -> dict:
     mon = result.get("monitor") or {}
     gpus = mon.get("gpus") or []
     if gpus:
-        busiest = max(gpus, key=lambda g: (g["util"]["avg"] or 0, g["vram_used_mb"]["max"] or 0))
+        busiest = main_gpu(gpus)
+        used = cards_used(gpus)
+        out["gpus_used"] = [g["name"] for g in used]
         out.update({
             "gpu": busiest["name"],
             "gpu_util_avg": busiest["util"]["avg"], "gpu_util_max": busiest["util"]["max"],
@@ -105,6 +107,26 @@ def summarise(result: dict) -> dict:
     if mon.get("cpu_util"):
         out["cpu_util_avg"] = mon["cpu_util"]["avg"]
     return out
+
+
+USED_UTIL = 10  # % peak load: below this, a card only showed the desktop
+
+
+def cards_used(gpus: list[dict]) -> list[dict]:
+    """The cards that worked on the model during the run, the one holding the most of it
+    first. A card at idle (the desktop's) isn't one of them."""
+    used = [g for g in gpus if (g["util"]["max"] or 0) >= USED_UTIL]
+    return sorted(used, key=lambda g: -(g["vram_used_mb"]["max"] or 0))
+
+
+def main_gpu(gpus: list[dict]) -> dict:
+    """The card a run is reported by: of those that worked, the one holding the most of
+    the model. Not the busiest: when a model is split, the slower card is busier for its
+    smaller share, and the run used to be reported as if it ran there."""
+    used = cards_used(gpus)
+    if used:
+        return used[0]
+    return max(gpus, key=lambda g: (g["util"]["avg"] or 0, g["vram_used_mb"]["max"] or 0))
 
 
 def _r(v, nd: int = 0):
@@ -266,7 +288,7 @@ def result_lines(result: dict, s: dict | None = None) -> list[str]:
             more = json.loads(s.get("gpus") or "[]")
         except ValueError:
             more = []
-        for g in more[1:] if len(more) > 1 else []:
+        for g in more:  # every other card, wherever it is in the list
             if g["name"] == s["gpu"]:
                 continue
             out.append(f"  {g['name']}: load {g['util_avg'] or 0:.0f}% avg / "

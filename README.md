@@ -20,10 +20,10 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.12.4-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.12.5-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.12.4-x86_64.AppImage && ./Phosphor-0.12.4-x86_64.AppImage
+chmod +x Phosphor-0.12.5-x86_64.AppImage && ./Phosphor-0.12.5-x86_64.AppImage
 ```
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.

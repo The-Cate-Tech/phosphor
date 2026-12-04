@@ -27,6 +27,17 @@ say so in the `/testlog` note.
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
 
+## New in 0.12.5
+
+1. **The card choice.** Load a model that fits on the 4070 Ti SUPER: CH1 says
+   "Graphics card: RTX 4070 Ti SUPER alone". `nvidia-smi` should show llama-server on
+   the 4070 only. Load one bigger than 16 GB: it is split, the 4070 first.
+2. **The benchmark.** /bench names the 4070 first, and lists the 3050 only if it worked.
+3. **The stats image after a switch.** Benchmark model A, switch to model B, press
+   ⤓ STATS IMAGE: it must offer a new benchmark, and the picture must show model B's
+   numbers and both cards if B was split.
+4. **/gpu 1** (or whichever is the 3050) still forces the 3050 when you ask for it.
+
 ## New in 0.12.4
 
 1. **Lookups end in an answer.** With web search on and an LFM2 model, ask three things

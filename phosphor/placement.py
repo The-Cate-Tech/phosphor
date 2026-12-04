@@ -73,6 +73,10 @@ def gpu_for_device(dev: str, gpus: list):
     """The hardware.GPU behind a llama.cpp device id. CUDA counts NVIDIA cards, ROCm
     AMD cards, Vulkan every card, each in bus order (how both sides enumerate)."""
     import re
+    from . import llamacpp
+    named = llamacpp.gpu_for_id(dev, gpus)  # what llama-server said the device is
+    if named is not None:
+        return named
     m = re.match(r"([A-Za-z]+)(\d+)$", dev)
     if not m:
         return None

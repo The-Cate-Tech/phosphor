@@ -143,12 +143,88 @@ def match_device(devices: list[Device], gpu, all_gpus: list | None = None) -> De
     return by_mem[0] if len(by_mem) == 1 else None
 
 
-def resolve_device(spec: str, exe: str, gpus: list, say=None) -> str:
+def device_speed(dev: Device) -> tuple:
+    """How fast a card runs a model: its memory bandwidth (what token generation waits
+    on), then its size. An unknown card ranks by size alone, after the known ones."""
+    from . import learn
+    bw = learn.gpu_bandwidth(dev.name)
+    return (bw is not None, bw or 0.0, dev.total_mb)
+
+
+def fastest_first(devs: list[Device]) -> list[Device]:
+    return sorted(devs, key=device_speed, reverse=True)
+
+
+def usable_mb(dev: Device, engine_running: bool = False) -> int:
+    """Room for a model on a card. While Phosphor's own llama-server holds a model it is
+    about to replace, the card's free memory undercounts, so its size is used instead,
+    less what a desktop typically keeps."""
+    if engine_running:
+        return int(dev.total_mb * 0.92) - 700
+    return min(dev.free_mb, int(dev.total_mb * 0.95)) - 300
+
+
+def choose_auto(devs: list[Device], need_mb: int, engine_running: bool = False
+                ) -> tuple[str, str]:
+    """What 'auto' means with more than one card: the fastest card alone when the model
+    fits there (splitting a model that fits makes it wait on the slower card for its
+    share of every token); otherwise every card, the fastest first, so it takes the
+    biggest share and the output layer. Returns (llama.cpp devices, why, for the log)."""
+    if len(devs) < 2:
+        return "auto", ""
+    ranked = fastest_first(devs)
+    best = ranked[0]
+    names = " + ".join(d.name.replace("NVIDIA GeForce ", "") for d in ranked)
+    if need_mb > 0 and need_mb <= usable_mb(best, engine_running):
+        return best.id, (f"{best.name.replace('NVIDIA GeForce ', '')} alone: the model "
+                         f"(about {need_mb / 1024:.1f} GB with its context) fits on the "
+                         "fastest card.")
+    why = (f"split across {names}, the fastest first: "
+           + (f"the model (about {need_mb / 1024:.1f} GB with its context) is bigger "
+              "than the fastest card." if need_mb > 0 else "the model's size is unknown."))
+    return ",".join(d.id for d in ranked), why
+
+
+def gpu_for_id(dev_id: str, gpus: list):
+    """The hardware.GPU behind a llama.cpp device id, by the name and memory llama-server
+    reported for it (--list-devices), not by position: Vulkan's numbering need not follow
+    the PCI bus. None when it was never listed."""
+    for _, devs in list(_devices_cache.values()):
+        d = next((x for x in devs if x.id == dev_id), None)
+        if d is None:
+            continue
+        named = [g for g in gpus if g.short and g.short.lower() in d.name.lower()]
+        if len(named) == 1:
+            return named[0]
+        pool = named or list(gpus)
+        by_mem = [g for g in pool if abs(g.vram_mb - d.total_mb) < 600]
+        if len(by_mem) == 1:
+            return by_mem[0]
+        if named:  # identical cards: both sides count them in the same order
+            same = [x for x in devs if x.name == d.name]
+            k = same.index(d)
+            return named[min(k, len(named) - 1)]
+    return None
+
+
+def resolve_device(spec: str, exe: str, gpus: list, say=None, need_mb: int = 0,
+                   engine_running: bool = False) -> str:
     """The picker stores what you meant ('auto', 'cpu', 'gpu:1', 'gpu:all'); llama-server
     wants its own device names ('CUDA0', 'Vulkan1,Vulkan0'). Already-real names pass
-    through. When a GPU can't be matched, 'auto' is used and the reason said."""
+    through. When a GPU can't be matched, 'auto' is used and the reason said.
+
+    'auto' with two or more cards: the fastest card alone when the model fits
+    (need_mb), every card fastest first when not (choose_auto)."""
     spec = (spec or "auto").strip()
-    if spec in ("auto", "cpu", "none") or not spec.startswith("gpu:"):
+    if spec == "auto":
+        devs = list_devices(exe)
+        if len(devs) < 2:
+            return "auto"
+        chosen, why = choose_auto(devs, need_mb, engine_running)
+        if say and why:
+            say("Graphics card: " + why + " (/gpu chooses another.)")
+        return chosen
+    if spec in ("cpu", "none") or not spec.startswith("gpu:"):
         return "cpu" if spec == "none" else spec
     devs = list_devices(exe)
     if not devs:
@@ -159,12 +235,13 @@ def resolve_device(spec: str, exe: str, gpus: list, say=None) -> str:
     want = spec[4:]
     pool = [g for g in gpus if not g.integrated] or list(gpus)
     if want == "all":
-        ids = []
+        found = []
         for g in pool:
             d = match_device(devs, g, gpus)
-            if d is not None and d.id not in ids:
-                ids.append(d.id)
-        return ",".join(ids) if ids else "auto"
+            if d is not None and d not in found:
+                found.append(d)
+        # the fastest first: it takes the biggest share of the layers, and the output
+        return ",".join(d.id for d in fastest_first(found)) if found else "auto"
     try:
         idx = int(want)
     except ValueError:
@@ -183,11 +260,11 @@ def resolve_device(spec: str, exe: str, gpus: list, say=None) -> str:
 def describe_device(spec: str, gpus: list) -> str:
     """'GPU 1: RTX 4060' for the picker and the STATS page."""
     if spec in ("", "auto"):
-        return "auto (every card it sees)"
+        return "auto (the fastest card; the others too only when the model doesn't fit)"
     if spec in ("cpu", "none"):
         return "CPU only"
     if spec == "gpu:all":
-        return "all cards, split by layers"
+        return "all cards, split by layers, the fastest first"
     if spec.startswith("gpu:"):
         try:
             idx = int(spec[4:])

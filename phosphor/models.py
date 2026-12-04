@@ -1057,8 +1057,6 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
     extra = lc.get("extra_args") or []
     if isinstance(extra, str):
         extra = extra.split()
-    device = llamacpp.resolve_device(profile.device or "auto", exe,
-                                     getattr(hw, "gpus", []) or [], say)
     # Without a choice, llama.cpp's own default is the model's full window (131,072 for
     # many), which --fit then stretches to fill the card: a 2B model holding 5 GB of
     # context nobody uses. A chat needs far less, so the default is 32k (or the model's
@@ -1067,6 +1065,18 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
     if not ctx:
         cap = int(lc.get("default_context") or 32768)
         ctx = min(cap, int(profile.max_context or cap)) if cap > 0 else 0
+    from . import learn
+    size_gb = float(getattr(profile, "size_gb", 0) or 0)
+    if not size_gb:
+        try:
+            size_gb = os.path.getsize(profile.path) / 1024 ** 3
+        except OSError:
+            size_gb = 0.0
+    need_mb = int(learn.need_gb(size_gb, ctx or 32768) * 1024) if size_gb else 0
+    cur_srv = llamacpp.current
+    device = llamacpp.resolve_device(profile.device or "auto", exe,
+                                     getattr(hw, "gpus", []) or [], say, need_mb=need_mb,
+                                     engine_running=cur_srv is not None and cur_srv.running)
     extra = list(extra)
     if "-np" not in extra and "--parallel" not in extra:
         extra += ["-np", "1"]  # one person is talking: one slot, not four
