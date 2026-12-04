@@ -131,11 +131,15 @@ def what_it_is(info) -> str:
         return "a vision projector (it goes with a chat model, not on its own)"
     if info.general_type.lower() == "adapter":
         return "a LoRA adapter (it changes a model it is loaded with, not on its own)"
-    return f"an image or video model ({info.arch or 'no architecture named'})"
+    from . import pictures
+    kind = pictures.what_kind(info.arch, info.path, getattr(info, "family_hint", ""))
+    noun = "a video model" if "video" in kind else "an image model" if "image" in kind \
+        else "an image or video model"
+    return f"{noun} ({info.arch or 'no architecture named'})"
 
 
 def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
-          header_error: str = "", new_quants: str = "") -> Verdict | None:
+          header_error: str = "", new_quants: str = "", family_hint: str = "") -> Verdict | None:
     """Everything known about whether the file at `path` (whose header said `arch`) will
     run on the llama-server `exe`. None: nothing against it."""
     from . import llamacpp, loadfail
@@ -148,17 +152,22 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
                        "still be copying, be cut short, or not be a GGUF file at all.")
     if not_chat:
         from . import pictures
-        fam = pictures.family_of(arch, path)
+        fam = pictures.family_of(arch, path, family_hint)
         if fam is not None:
-            return Verdict("picture", f"{'video' if fam.kind == 'video' else 'picture'} model: opens in CH6",
-                           f"This is {fam.title}, a {'video' if fam.kind == 'video' else 'picture'}"
-                           " model. stable-diffusion.cpp runs it in CH6 PICTURES / VIDEO "
-                           "(Alt+6): double-click it there or here. It is not a chat model, "
-                           "so the chat speed estimate doesn't apply.", blocks=True)
-        return Verdict("not_chat", "not a chat model",
-                       f"This is {not_chat}: it has no text tokenizer, so llama.cpp can't "
-                       "chat with it. Image models run in tools such as ComfyUI or "
-                       "stable-diffusion.cpp.", blocks=True)
+            untested = "" if fam.tested else " Not yet tried on a real card."
+            return Verdict("picture", f"{fam.does}: opens in CH6",
+                           f"This is {fam.title}: {fam.does}. stable-diffusion.cpp runs it in "
+                           "CH6 PICTURES / VIDEO (Alt+6): double-click it here, or /model on "
+                           "CH6. It is not a chat model, so no chat speed estimate."
+                           + untested, blocks=True)
+        if "projector" in not_chat or "adapter" in not_chat:
+            return Verdict("not_chat", "not a chat model",
+                           f"This is {not_chat}: it has no text tokenizer, so llama.cpp can't "
+                           "chat with it.", blocks=True)
+        kind = pictures.what_kind(arch, path, family_hint)
+        return Verdict("not_chat", f"{kind}: CH6 can't run it yet",
+                       f"This is {not_chat}: {kind}. It doesn't chat. "
+                       f"{pictures.why_not(arch, path)} ComfyUI runs it today.", blocks=True)
     failed = loadfail.get(path, build or "?") if exe else None
     if failed:
         crashed = failed.get("crashed")
@@ -190,7 +199,8 @@ def check_file(path: str, exe: str | None) -> Verdict | None:
     from .gguf_info import NEW_GGML_TYPES
     return check(path, exe, arch=info.arch, header_error=info.error,
                  not_chat="" if info.error or is_chat_model(info) else what_it_is(info),
-                 new_quants=", ".join(NEW_GGML_TYPES.get(t, f"type {t}") for t in info.new_types))
+                 new_quants=", ".join(NEW_GGML_TYPES.get(t, f"type {t}") for t in info.new_types),
+                 family_hint=info.family_hint)
 
 
 def check_profile(profile, exe: str | None) -> Verdict | None:
@@ -198,4 +208,5 @@ def check_profile(profile, exe: str | None) -> Verdict | None:
         return None
     return check(profile.path, exe, arch=profile.arch, not_chat=profile.not_chat,
                  header_error=profile.header_error,
-                 new_quants=getattr(profile, "new_quants", ""))
+                 new_quants=getattr(profile, "new_quants", ""),
+                 family_hint=getattr(profile, "family_hint", ""))

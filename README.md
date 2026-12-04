@@ -20,10 +20,10 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.14.0-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.14.1-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.14.0-x86_64.AppImage && ./Phosphor-0.14.0-x86_64.AppImage
+chmod +x Phosphor-0.14.1-x86_64.AppImage && ./Phosphor-0.14.1-x86_64.AppImage
 ```
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
@@ -415,6 +415,7 @@ Phosphor runs these with [stable-diffusion.cpp](https://github.com/leejet/stable
 | Qwen Image 2.1 | `qwen-image-2.1-…-BF16.gguf` | Qwen3-VL 8B text encoder (5.0 GB), Qwen Image 2.1 VAE (0.7 GB) | Apache-2.0; the VAE is Qwen's **research licence: non-commercial only** |
 | Qwen Image | `Qwen_Image-Q4_K_M.gguf` | Qwen2.5-VL 7B text encoder (4.7 GB), Qwen Image VAE (0.3 GB) | Apache-2.0 |
 | Wan 2.2 TI2V 5B (video) | `Wan2.2-TI2V-5B-Q8_0.gguf` | UMT5-XXL encoder (6.0 GB), Wan 2.2 VAE (1.4 GB) | Apache-2.0 |
+| MiniMax-H3, e.g. Sulphur-3 (video with sound) | `Sulphur-3-Q5_K_M.gguf` | Qwen3-VL 8B (5.0 GB) with the ClipProj bridge (42 MB), or MiniMax's 32B encoder if you have it; video VAE (5.2 GB), audio VAE (0.6 GB) | encoder Apache-2.0, ClipProj MIT; the VAEs (and the model) **MiniMax-H3 Community License**: free use with restrictions |
 
 A picture model file is only the drawing part. The first time you press Enter, Phosphor checks what else it needs, one step at a time, and **asks before every download**:
 
@@ -423,7 +424,11 @@ A picture model file is only the drawing part. The first time you press Enter, P
 3. **Room on the card.** A chat model holding the card is unloaded first, and Phosphor says so (MODEL or ↻ RELOAD brings it back). `free_chat = false` under `[pictures]` keeps it.
 4. **The engine** starts on 127.0.0.1 only, on the fastest card that is switched on. Whatever doesn't fit in graphics memory goes to system RAM by itself.
 
-Every picture is saved to `~/Pictures/Phosphor` as a PNG with the prompt inside it, and a `.json` beside it with everything that made it (model, size, steps, cfg, seed, seconds), so any picture can be made again. Videos are saved as **WebM** (VP8 video: open and royalty-free, as stable-diffusion.cpp writes it), and play in any browser, VLC or mpv. To convert one for an editor, `ffmpeg -i in.webm -c:v libvpx-vp9 -crf 30 -b:v 0 out.webm` (VP9) or `-c:v libsvtav1` (AV1).
+MODEL says what each model makes: *text → text* for chat models, *text → image*, *text → video*, *text → video with sound*. A picture or video model CH6 can't run yet says so and why (Wan's 14B models, which come as a pair, for one), instead of a bare "not a chat model". Looped models (Inkling's `inkling2_loop`) are marked *↻ looped*: they run their layers several times per token, so they think more than their size suggests and are slower per token.
+
+**Files packed for ComfyUI.** Some GGUFs made for ComfyUI (Sulphur-3 is one) store a few tensors flat and keep their real shape in notes only ComfyUI reads, so stable-diffusion.cpp refuses them. CH6 offers to write the real shapes into the file's header: only the first few kilobytes change, the weights don't, ComfyUI still reads it, and the old header is kept beside the file as `NAME.gguf.comfy-header` (the question shows the one `dd` line that puts it back).
+
+Every picture is saved to `~/Pictures/Phosphor` as a PNG with the prompt inside it, and a `.json` beside it with everything that made it (model, size, steps, cfg, seed, seconds), so any picture can be made again. Videos are saved as **WebM** (VP8 video: open and royalty-free, as stable-diffusion.cpp writes it), and play in any browser, VLC or mpv. Videos with sound come from stable-diffusion.cpp as AVI (MJPEG and PCM); with `ffmpeg` installed Phosphor turns them into WebM with VP9 and Opus, and without it keeps the AVI. In the glass they play silently, on a loop; Ctrl+O plays one with sound. To convert one for an editor, `ffmpeg -i in.webm -c:v libvpx-vp9 -crf 30 -b:v 0 out.webm` (VP9) or `-c:v libsvtav1` (AV1).
 
 On CH6, with nothing typed: **← →** browse, **Delete** moves the shown one to the trash (after asking), **F5** draws it again with a new seed, **Ctrl+O** opens it, **Ctrl+F** opens the folder, **Esc** or **HUSH** stops a drawing. Commands typed on CH6: `/size 1024x768`, `/steps 30`, `/cfg 4`, `/seed 42` (`/seed random`), `/neg blurry`, `/frames 49` and `/fps 16` for video, `/preview on` (a rough picture every step while it draws), `/stop` (stop the engine and free its memory), `/folder`, `/help`.
 

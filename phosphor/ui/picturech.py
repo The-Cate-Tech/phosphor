@@ -8,14 +8,16 @@ underneath, and a command line: type what to draw and press Enter. Lines startin
 
 The order of things when you press Enter, each step only when needed:
   1. stable-diffusion.cpp isn't installed: ask, then fetch the pinned release.
-  2. The model's text encoder or VAE isn't on disk: name the files, ask, then fetch.
-  3. A chat model holds the graphics card: unload it (MODEL brings it back).
-  4. sd-server isn't running this model: start it on the fastest card that is on.
-  5. Draw, with progress on the command line; HUSH or Esc stops it.
+  2. The file was packed for ComfyUI (flattened tensors): ask, then fix its header.
+  3. The model's text encoder or VAE isn't on disk: name the files, ask, then fetch.
+  4. A chat model holds the graphics card: unload it (MODEL brings it back).
+  5. sd-server isn't running this model: start it on the fastest card that is on.
+  6. Draw, with progress on the command line; HUSH or Esc stops it.
 """
 
 from __future__ import annotations
 
+import os
 import random
 import subprocess
 import threading
@@ -63,6 +65,8 @@ class PictureChannel(QObject):
         self.busy = False
         self._cancel: threading.Event | None = None
         self._want: str = ""  # a prompt waiting for the steps above
+        self.hint = ""
+        self._comfy_checked: Path | None = None
         self._player = None
         self._sink = None
         self._progress.connect(self._on_progress)
@@ -109,7 +113,8 @@ class PictureChannel(QObject):
         """Picture and video models in your folders (from the last scan)."""
         out = []
         for p in self.win.known_profiles():
-            if p.is_folder and p.not_chat and pictures.family_of(p.arch, p.path):
+            if p.is_folder and p.not_chat and pictures.family_of(
+                    p.arch, p.path, getattr(p, "family_hint", "")):
                 out.append(p)
         return out
 
@@ -138,10 +143,11 @@ class PictureChannel(QObject):
         else:
             out.append("Picture models in your folders (/model N picks one):")
             for i, p in enumerate(found, 1):
-                fam = pictures.family_of(p.arch, p.path)
+                fam = pictures.family_of(p.arch, p.path, getattr(p, "family_hint", ""))
                 here = "●" if self.model and str(self.model) == p.path else " "
                 out.append(f" {here}{i:2}  {Path(p.path).stem}  ({fam.title}, {p.size_gb:.1f} GB"
                            + ("" if fam.tested else ", untested") + ")")
+                out.append(f"       {fam.does}")
         out += [""] + HELP.splitlines()
         return out
 
@@ -172,19 +178,20 @@ class PictureChannel(QObject):
         return out
 
     # ------------------------------------------------------------ choosing a model
-    def open_model(self, path: str, arch: str) -> None:
+    def open_model(self, path: str, arch: str, hint: str = "") -> None:
         """Make this picture model the one Enter draws with, and show CH6."""
         new = Path(path)
         if self.engine is not None and self.model != new:
             self.stop_engine()
-        self.model, self.arch = new, arch
-        self.plan = pictures.plan_for(new, arch, self.model_folders())
+        self.model, self.arch, self.hint = new, arch, hint
+        self.plan = pictures.plan_for(new, arch, self.model_folders(), hint)
         self.term.show_channel("pictures")
         if self.plan is None:
             self.say(f"{new.name}: Phosphor doesn't know how to run this kind of picture model.")
             return
         fam = self.plan.family
-        note = f"{fam.title}: {new.name}. Type what to draw and press Enter."
+        note = (f"{fam.title} ({fam.does}): {new.name}. Type what "
+                f"{'happens' if fam.kind == 'video' else 'to draw'} and press Enter.")
         if self.plan.missing:
             note += f" It still needs {len(self.plan.missing)} file(s); Enter offers them."
         if fam.note:
@@ -210,7 +217,8 @@ class PictureChannel(QObject):
                 n = int(rest) - 1
                 if not 0 <= n < len(found):
                     raise ValueError(f"there are {len(found)} picture models")
-                self.open_model(found[n].path, found[n].arch)
+                self.open_model(found[n].path, found[n].arch,
+                                getattr(found[n], "family_hint", ""))
             elif word == "size":
                 w, h = (int(x) for x in rest.lower().replace("×", "x").split("x"))
                 if not (64 <= w <= 4096 and 64 <= h <= 4096):
@@ -356,7 +364,8 @@ class PictureChannel(QObject):
         if self.model is None or self.plan is None:
             found = self.picture_models()
             if len(found) == 1:
-                self.open_model(found[0].path, found[0].arch)
+                self.open_model(found[0].path, found[0].arch,
+                                getattr(found[0], "family_hint", ""))
             else:
                 self.say("Pick a picture model first: /model N (the list shows with nothing "
                          "on the screen), or double-click one in MODEL.")
@@ -377,6 +386,11 @@ class PictureChannel(QObject):
         if exe is None:
             self._offer_engine()
             return
+        if self._comfy_checked != self.model:
+            self._comfy_checked = self.model
+            if pictures.comfy_folded(self.model):
+                self._offer_unfold()
+                return
         if self.plan.missing:
             self._offer_parts()
             return
@@ -426,6 +440,36 @@ class PictureChannel(QObject):
         self.say("stable-diffusion.cpp is installed.")
         self._go()
 
+    def _offer_unfold(self) -> None:
+        model = self.model
+        n = pictures.comfy_folded(model)
+        backup = pictures.comfy_backup_path(model)
+        text = (f"{model.name} was packed for ComfyUI: {n} of its tensors are stored flat, "
+                "with their real shape in notes only ComfyUI reads, so stable-diffusion.cpp "
+                "would refuse it.\n\n"
+                "Phosphor can write the real shapes into the file's header: only its first "
+                "few kilobytes change, the weights don't, and ComfyUI still reads it after.\n\n"
+                f"The original header is kept as {backup.name} beside it. To undo:\n"
+                f"dd if=\"{backup}\" of=\"{model}\" conv=notrunc\n\nFix the header now?")
+        if not self.ask_yes("Packed for ComfyUI", text):
+            self._want = ""
+            self._comfy_checked = None
+            self.say("Header left as it is; stable-diffusion.cpp can't load it like that.")
+            return
+        if not os.access(model, os.W_OK):
+            self._want = ""
+            self._comfy_checked = None
+            self.say(f"Phosphor can't write to {model.name}. As yourself: "
+                     f"chmod u+w \"{model}\" (or copy it into your models folder).")
+            return
+        self._background("Fixing the header", lambda prog, cancel:
+                         pictures.unfold_comfy(model, backup), self._unfolded)
+
+    def _unfolded(self, n) -> None:
+        self.say(f"Header fixed: {n} tensors have their real shape (backup: "
+                 f"{pictures.comfy_backup_path(self.model).name}).")
+        self._go()
+
     def _offer_parts(self) -> None:
         plan = self.plan
         lines = [plan.missing_text(), "",
@@ -452,7 +496,7 @@ class PictureChannel(QObject):
         self._background("Downloading", fetch, lambda _ok: self._parts_done())
 
     def _parts_done(self) -> None:
-        self.plan = pictures.plan_for(self.model, self.arch, self.model_folders())
+        self.plan = pictures.plan_for(self.model, self.arch, self.model_folders(), self.hint)
         if self.plan is not None and self.plan.missing:
             self._want = ""
             self.say("Some files are still missing after the download; Enter tries again.")

@@ -64,7 +64,7 @@ def test_image_models_and_projectors_are_not_chat_models(tmp_path):
     assert v.kind == "picture" and v.blocks and "Qwen Image 2.1" in v.why and "CH6" in v.why
     other = gguf_with(tmp_path / "sdxl-thing.gguf", "sdxl", tokenizer=False)
     v = compat.check_file(str(other), exe)
-    assert v.kind == "not_chat" and v.blocks and "image or video model (sdxl)" in v.why
+    assert v.kind == "not_chat" and v.blocks and "an image model (sdxl): text → image" in v.why
     proj = gguf_with(tmp_path / "vision-proj.gguf", "clip", tokenizer=False, general_type="mmproj")
     assert "vision projector" in compat.check_file(str(proj), exe).why
 

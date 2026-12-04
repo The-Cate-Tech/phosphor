@@ -19,6 +19,39 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.14.1 (2026-12-03): what each model makes, Sulphur-3, and llama.cpp v1.1.0
+
+Found by Dennis on the first day of 0.14.0.
+
+- **MODEL says what every model makes:** a *makes* line (`text → text`, `text → image`,
+  `text → video with sound; image → video too`), and picture and video models say it in
+  the list itself: *▣ text → image: opens in CH6*. Picture or video models CH6 can't run
+  yet say what they are and why, instead of "not a chat model": *✗ text → video (or
+  image → video): CH6 can't run it yet*, with the reason (Wan's 14B pair, for one).
+- **MiniMax-H3 video with sound**, so **Sulphur-3** runs in CH6. Phosphor knows it by its
+  tensors, because its header says "wan". Its parts are offered like any other: Qwen3-VL
+  8B with the ClipProj bridge (MIT) in place of the 32B encoder (an official 32B encoder
+  already in your folder is used instead), and MiniMax's video and audio VAEs (MiniMax-H3
+  Community License, said in the question). 864×480, 56 frames at 24 fps by default.
+  Untested on a real card.
+- **Files packed for ComfyUI** (Sulphur-3 and others) keep some tensors flat with their
+  shape in notes only ComfyUI reads, so stable-diffusion.cpp refuses them. CH6 offers to
+  write the real shapes into the header: the first few kilobytes change, the weights
+  don't, ComfyUI still reads it, the old header is kept beside it, and one `dd` line puts
+  it back.
+- **Videos with sound** come out of stable-diffusion.cpp as AVI (MJPEG and PCM). With
+  ffmpeg on the system, Phosphor turns them into WebM with VP9 and Opus; without it, the
+  AVI stays. Videos play silently in the glass; Ctrl+O plays them with sound.
+- **Looped models** (Inkling-2-Mini's `inkling2_loop`) are marked *↻ looped* in MODEL,
+  with how many times the layers repeat when the file says.
+- **Fixed: `/llama update` failed with a 404.** llama.cpp now names releases v1.1.0 and
+  ships its CUDA build as `cuda-13.5`; get-llama.sh asked for `cuda-13.4`. It now asks the
+  release which CUDA 13 (or 12) build it carries. Release names like v1.1.0 are read and
+  ordered after every b-number.
+- **Fixed: a model that was loading when the update started was marked failed** ("killed
+  by signal 15 … this build can't run this model"). Phosphor stopped it itself; that is
+  now said as such and never recorded, and marks recorded that way by 0.14.0 are ignored.
+
 ## 0.14.0 (2026-12-03): pictures and video on CH6, the panel grouped by job
 
 - **CH6 PICTURES / VIDEO** (Alt+6, or ▣ PICTURES / VIDEO): picture and video models from

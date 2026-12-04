@@ -824,3 +824,48 @@ tensor's. That works for any future type, without a table to keep up. Whether th
 llama.cpp build can load the type is read from its ggml library's type names, as the
 architecture check already does for libllama.
 
+## 0.14.1: what each model makes, Sulphur-3, llama.cpp v1.1.0
+
+**"Makes" in words, for every model.** Dennis couldn't tell which model was for what.
+The arrow form (`text → image`, `image → video`) says input and output at once, and
+works for chat models too (`text → text`, and `image → text` for those that see).
+Families CH6 doesn't run get a guess from the architecture and the reason, never only
+"not a chat model".
+
+**Sulphur-3 is MiniMax-H3, whatever its header says.** Its GGUF says `wan`; its tensors
+(`audio_patch_proj`) say MiniMax-H3, and those can't be faked by a converter's label. So
+the header reader records what the tensors say (`family_hint`), and that wins over the
+architecture and the name.
+
+- *ClipProj instead of the 32B encoder by default:* the official encoder is 13 to 18 GB
+  as GGUF, on top of a 14 GB model. Qwen3-VL 8B is already on the list for Qwen Image 2.1
+  (one download serves both), and ClipProj (MIT, 42 MB) is the bridge stable-diffusion.cpp
+  documents for it. It is close to the 32B, not identical, and the question says so. A
+  32B encoder already on disk is preferred.
+- *The licence is disclosed, not judged:* MiniMax-H3's community licence restricts some
+  uses and regions. He brought the model; the question names the licence before the VAEs
+  are fetched, as with Qwen's research VAE. Phosphor lists no model of its own here, and
+  adds no filter, as with every model you bring.
+
+**Fixing ComfyUI headers in place, after asking.** The alternatives were a 14 GB copy (on
+a hard disk, minutes, and twice the space) or asking ComfyUI's converter to change. The
+change is a reshape of F32 tensors whose element count is unchanged, written into the
+same number of header bytes (a padding entry fills the difference), so the data offsets
+don't move. A folded quantised tensor whose rows don't fit its blocks is refused rather
+than guessed at. The old header is saved first and restoring it is one `dd`.
+
+**Sound: AVI out of the engine, WebM VP9 and Opus after.** stable-diffusion.cpp's own
+WebM writer needs FFmpeg for audio, and its AVI writer (MJPEG and PCM) always works. With
+the system's ffmpeg Phosphor makes the open format; without it, the AVI (still open:
+JPEG frames and PCM) is kept rather than losing the sound.
+
+**llama.cpp's new release names.** Releases went from `b12017` to `v1.1.0`, and the CUDA
+minor moved (13.4 to 13.5). Hard-coding the minor again would break at the next bump, so
+get-llama.sh asks the release (a HEAD request per candidate, newest first) which build it
+carries; the archive answers first when the file is there, so offline installs still work.
+
+**A stop is not a failure.** The engine update stops the running llama-server first,
+which killed a load in progress, which was recorded as "this build can't run this model"
+and then shown in MODEL. A server Phosphor stops is now marked as stopped; SIGTERM and
+SIGKILL never count as a model's failure.
+

@@ -80,8 +80,8 @@ def backend_of(exe: str) -> str:
 
 
 def build_of(exe: str) -> str:
-    """The llama.cpp release tag (b12017) when the folder names it, else ''."""
-    m = re.search(r"\b(b\d{4,6})\b", str(Path(exe).resolve()))
+    """The llama.cpp release tag (b12017, v1.1.0) when the folder names it, else ''."""
+    m = re.search(r"(?<![\w.])(b\d{4,6}|v\d+\.\d+\.\d+)(?![\w.])", str(Path(exe).resolve()))
     return m.group(1) if m else ""
 
 
@@ -607,6 +607,7 @@ class Server:
         self.url = f"http://127.0.0.1:{port}"
         self.proc: subprocess.Popen | None = None
         self.lines: list[str] = []
+        self.stopped = False  # Phosphor stopped it (not a failure of the model or build)
         self.report = LoadReport()
         self.started = 0.0
         self.exit_code: int | None = None
@@ -695,6 +696,13 @@ class Server:
                 return self.report.errors[-1]
             tail = [ln for ln in self.lines[-8:] if ln.strip()]
         code = self.proc.poll() if self.proc is not None else self.exit_code
+        if self.stopped or (code is not None and code < 0
+                            and -code in (signal.SIGTERM, signal.SIGKILL)):
+            # Phosphor (an engine update, another load, UNLOAD, closing) or someone with
+            # `kill` stopped it: that says nothing about the build or the model
+            return ("llama-server was stopped before it finished loading (by Phosphor: "
+                    "another load, an engine update, UNLOAD or closing; or by a kill). "
+                    "Nothing is wrong with the model: load it again")
         if code is not None and code != 0 and not self.report.ready:
             how = (f"was killed by signal {-code}" if code < 0 else f"exited with code {code}")
             last = tail[-1].strip()[:90] if tail else "nothing"
@@ -708,6 +716,7 @@ class Server:
         if self.proc is None:
             return
         if self.proc.poll() is None:
+            self.stopped = True  # only a server still running is stopped by us
             try:
                 os.killpg(self.proc.pid, signal.SIGTERM)
             except ProcessLookupError:

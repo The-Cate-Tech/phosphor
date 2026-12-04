@@ -128,6 +128,29 @@ asset() {  # backend -> archive name
     esac
 }
 
+remote_has() {  # is this file in the release? (your archive, else a HEAD request)
+    local url="https://github.com/ggml-org/llama.cpp/releases/download/$TAG/$1"
+    [ -s "$ARCHIVE/$TAG/$1" ] && return 0
+    [ -n "$OFFLINE" ] && return 1
+    if command -v curl >/dev/null; then
+        curl -fsIL --max-time 20 -o /dev/null "$url"
+    else
+        wget -q --spider --timeout=20 "$url"
+    fi
+}
+
+cuda_label() {  # cuda-13.4 -> the CUDA 13 build this release really carries
+    # Releases move to newer CUDA minors (v1.1.0 ships cuda-13.5, not 13.4); a driver
+    # that runs one 13.x runs them all, so take the newest 13.x (or 12.x) on offer.
+    local want="$1" major minor label
+    major="${want#cuda-}"; major="${major%%.*}"
+    for minor in 9 8 7 6 5 4 3 2 1 0; do
+        label="cuda-$major.$minor"
+        if remote_has "$(asset "$label")"; then echo "$label"; return 0; fi
+    done
+    echo "$want"
+}
+
 fetch() {  # url dest
     if command -v curl >/dev/null; then
         curl -fL --retry 3 --progress-bar -o "$2" "$1"
@@ -260,6 +283,9 @@ BACKEND="$(choose)"
 if [ -n "${PHOSPHOR_LLAMA_DRYRUN:-}" ]; then  # print the choice and the archive, nothing else
     echo "$BACKEND $(asset "$BACKEND")"
     exit 0
+fi
+if [[ "$BACKEND" == cuda-* ]]; then
+    BACKEND="$(cuda_label "$BACKEND")"
 fi
 if [ -n "${PHOSPHOR_LLAMA_ARCHIVE_ONLY:-}" ]; then  # keep a copy of this release, install nothing
     tmp="$(mktemp -d)"

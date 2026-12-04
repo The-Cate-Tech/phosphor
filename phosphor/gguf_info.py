@@ -56,7 +56,13 @@ class ModelInfo:
     license: str = ""  # general.license, as the file states it (apache-2.0, mit, llama3.1...)
     mtp_layers: int = 0  # multi-token prediction heads (<arch>.nextn_predict_layers)
     new_types: list[int] = field(default_factory=list)  # quant types newer than gguf-py
+    family_hint: str = ""  # what the tensors say a picture model is ("minimax_h3")
+    loops: int = 0  # a looped model: how many times it runs its layers per token (0: unknown)
     error: str = ""
+
+    @property
+    def looped(self) -> bool:
+        return "loop" in self.arch.lower() or self.loops > 1
 
     @property
     def is_moe(self) -> bool:
@@ -95,6 +101,8 @@ class ModelInfo:
         gb = self.size_bytes / 1e9
         moe = (f", {self.n_expert} experts per layer, {self.n_expert_used} used per token"
                if self.is_moe else ", dense")
+        if self.looped:
+            moe += (f", looped ×{self.loops}" if self.loops else ", looped")
         return (f"{self.arch or '?'} · {self.n_layer} layers{moe} · {gb:.1f} GB"
                 + (f" · {self.file_type}" if self.file_type else ""))
 
@@ -280,6 +288,13 @@ def read_info(path: str | Path) -> ModelInfo:
             info.n_embd = int(_scalar(r, f"{arch}.embedding_length", 0) or 0)
             # MTP: extra layers that draft the next tokens, for llama.cpp's draft-mtp
             info.mtp_layers = int(_scalar(r, f"{arch}.nextn_predict_layers", 0) or 0)
+            # a looped model (Inkling's inkling2_loop) says how often it repeats its layers
+            for key in list(r.fields):
+                if key.startswith(f"{arch}.") and "loop" in key:
+                    v = _scalar(r, key, 0)
+                    if isinstance(v, int) and not isinstance(v, bool) and 1 < v < 1000:
+                        info.loops = int(v)
+                        break
             tpl = str(_scalar(r, "tokenizer.chat_template", "") or "")
             info.think = ("switch" if "enable_thinking" in tpl
                           else "always" if "<think>" in tpl else "")
@@ -291,6 +306,8 @@ def read_info(path: str | Path) -> ModelInfo:
             info.n_params += int(t.n_elements)
             if not info.mtp_layers and ".nextn." in t.name:  # heads without the key
                 info.mtp_layers = 1
+            if t.name.startswith("audio_patch_proj"):  # MiniMax-H3, whatever the header says
+                info.family_hint = "minimax_h3"
             m = _BLOCK.match(t.name)
             if m:
                 ly = layers.setdefault(int(m.group(1)), LayerBytes(int(m.group(1))))

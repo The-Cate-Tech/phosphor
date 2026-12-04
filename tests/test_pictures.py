@@ -169,7 +169,7 @@ def test_every_part_points_at_a_real_looking_hugging_face_file():
     for fam in pictures.FAMILIES.values():
         for part in fam.parts:
             assert part.url.startswith("https://huggingface.co/") and "/resolve/main/" in part.url
-            assert part.size_mb > 100 and part.license and part.note
+            assert part.size_mb > 10 and part.license and part.note
 
 
 def test_the_command_listens_on_localhost_only_with_every_part(tmp_path):
@@ -449,3 +449,148 @@ def test_a_quant_the_build_does_not_know_asks_for_a_newer_llama_cpp(tmp_path):
     v = compat.check(str(path), str(old), arch="qwen38next", new_quants="Q2_0")
     assert v.kind == "newer" and "Q2_0" in v.why and "/llama update" in v.why and not v.blocks
     assert compat.check(str(path), str(new), arch="qwen38next", new_quants="Q2_0") is None
+
+
+# ------------------------------------------------------------------ 0.14.1: Sulphur-3 and friends
+
+def comfy_h3_gguf(path: Path) -> Path:
+    """Like Sulphur-3-Q5_K_M.gguf: a MiniMax-H3 packed for ComfyUI. Its header says "wan",
+    and some F32 tensors are stored flat with their real shape in comfy.gguf.orig_shape."""
+    w = gguf.GGUFWriter(str(path), "wan")
+    flat = np.arange(32 * 8, dtype=np.float32)
+    w.add_tensor("audio_patch_proj.weight", flat)  # really (32, 8)
+    w.add_array("comfy.gguf.orig_shape.audio_patch_proj.weight", [32, 8])
+    w.add_tensor("adaln_t_table", np.ones(5 * 4, dtype=np.float32))  # really (5, 4)
+    w.add_array("comfy.gguf.orig_shape.adaln_t_table", [5, 4])
+    w.add_tensor("blocks.0.attn.out_proj.weight", np.zeros((16, 32), dtype=np.float16))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    return path
+
+
+def test_sulphur_3_is_known_by_its_tensors_whatever_its_header_says(tmp_path):
+    from phosphor import compat
+    m = comfy_h3_gguf(tmp_path / "some-merge-Q5_K_M.gguf")  # no telling name
+    info = gguf_info.read_info(m)
+    assert info.arch == "wan" and info.family_hint == "minimax_h3" and not info.tokenizer
+    v = compat.check_file(str(m), None)
+    assert v.kind == "picture" and v.short.startswith("text → video with sound")
+    assert "MiniMax-H3" in v.why and "Not yet tried" in v.why
+    assert pictures.family_of("wan", "Sulphur-3-Q5_K_M.gguf").key == "minimax-h3-fl2va"
+
+
+def test_every_picture_model_says_what_it_makes_and_unknown_ones_say_why_not(tmp_path):
+    from phosphor import compat
+    for fam in pictures.FAMILIES.values():
+        assert "→" in fam.does and fam.does.startswith("text → ")
+    wan14 = picture_gguf(tmp_path / "Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf", "wan")
+    v = compat.check_file(str(wan14), None)
+    assert v.kind == "not_chat" and v.short == "text → video (or image → video): CH6 can't run it yet"
+    assert "high-noise and a low-noise pair" in v.why and "It doesn't chat" in v.why
+    sdxl = picture_gguf(tmp_path / "juggernaut-xl.gguf", "sdxl")
+    assert compat.check_file(str(sdxl), None).short == "text → image: CH6 can't run it yet"
+
+
+def test_a_comfyui_header_is_fixed_in_place_and_can_be_undone(tmp_path):
+    m = comfy_h3_gguf(tmp_path / "Sulphur-3-Q5_K_M.gguf")
+    before = m.read_bytes()
+    assert pictures.comfy_folded(m) == 2
+    _, tensors, data_start, _, _ = pictures._header(m)
+    backup = pictures.comfy_backup_path(m)
+    assert pictures.unfold_comfy(m, backup) == 2
+    after = m.read_bytes()
+    assert len(after) == len(before) and after[data_start:] == before[data_start:]  # weights untouched
+    assert pictures.comfy_folded(m) == 0
+    r = gguf.GGUFReader(str(m))  # the reference reader takes it, with the real shapes
+    shapes = {t.name: [int(x) for x in t.shape] for t in r.tensors}
+    assert shapes["audio_patch_proj.weight"] == [8, 32] and shapes["adaln_t_table"] == [4, 5]
+    w = [t for t in r.tensors if t.name == "audio_patch_proj.weight"][0]
+    assert np.array_equal(np.asarray(w.data).reshape(-1), np.arange(256, dtype=np.float32))
+    assert gguf_info.read_info(m).family_hint == "minimax_h3"
+    # the backup is exactly the old header: written back, the file is as it was
+    with open(m, "r+b") as fh:
+        fh.write(backup.read_bytes())
+    assert m.read_bytes() == before
+
+
+def test_minimax_h3_parts_flags_and_frames(tmp_path):
+    folder = tmp_path / "pm"
+    folder.mkdir()
+    m = comfy_h3_gguf(folder / "Sulphur-3-Q5_K_M.gguf")
+    plan = pictures.plan_for(m, "wan", [folder], "minimax_h3")
+    assert [p.role for p in plan.missing] == ["llm", "connector", "vae", "audio_vae"]
+    assert "MiniMax-H3 Community License" in plan.missing_text()
+    for name in ("Qwen3VL-8B-Instruct-Q4_K_M.gguf", "mmh3-8b-ClipProj-v3.1.safetensors",
+                 "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors"):
+        (folder / name).write_bytes(b"x")
+    plan = pictures.plan_for(m, "wan", [folder], "minimax_h3")
+    assert plan.ready
+    argv = pictures.command(Path("/x/sd-server"), plan, 8199)
+    for flag in ("--llm", "--embeddings-connectors", "--vae", "--audio-vae"):
+        assert flag in argv
+    # the official 32B encoder, when it is there, needs no bridge
+    (folder / "qwen3vl_32b_minimax_h3-Q2_K_M.gguf").write_bytes(b"x")
+    plan = pictures.plan_for(m, "wan", [folder], "minimax_h3")
+    assert plan.ready and plan.found["llm"].name.startswith("qwen3vl_32b")
+    assert "connector" not in plan.found and "--embeddings-connectors" not in pictures.command(
+        Path("/x/sd-server"), plan, 8199)
+    body = pictures.request(plan.family, pictures.Ask("rain on a tin roof", frames=50, fps=8))
+    assert body["video_frames"] == 56 and body["fps"] == 24 and body["output_format"] == "avi"
+
+
+def test_a_video_with_sound_becomes_webm_when_ffmpeg_is_there(tmp_path, monkeypatch):
+    folder = tmp_path / "pm"
+    folder.mkdir()
+    m = comfy_h3_gguf(folder / "Sulphur-3-Q5_K_M.gguf")
+    for name in ("Qwen3VL-8B-Instruct-Q4_K_M.gguf", "mmh3-8b-ClipProj-v3.1.safetensors",
+                 "minimax_h3_video_vae_fp16.safetensors", "minimax_h3_audio_vae_fp32.safetensors"):
+        (folder / name).write_bytes(b"x")
+    plan = pictures.plan_for(m, "wan", [folder], "minimax_h3")
+    eng = pictures.Engine(stand_in(tmp_path), plan, port=free_port())
+    eng.start(timeout=30)
+    try:
+        monkeypatch.setattr(pictures.shutil, "which", lambda name: None)
+        res = pictures.run(eng, pictures.Ask("waves", seed=1), tmp_path / "out", poll=0.05)
+        assert res.path.suffix == ".avi" and res.settings["codec"] == "MJPEG and PCM sound in AVI"
+        ff = tmp_path / "ffmpeg"
+        ff.write_text("#!/bin/sh\nfor a; do out=$a; done\nprintf 'WEBM-VP9-OPUS' > \"$out\"\n")
+        ff.chmod(0o755)
+        monkeypatch.setattr(pictures.shutil, "which", lambda name: str(ff))
+        res = pictures.run(eng, pictures.Ask("waves", seed=2), tmp_path / "out", poll=0.05)
+        assert res.path.suffix == ".webm" and res.path.read_bytes() == b"WEBM-VP9-OPUS"
+        assert res.settings["codec"] == "VP9 and Opus sound in WebM"
+    finally:
+        eng.stop()
+
+
+def test_a_looped_model_says_so(tmp_path):
+    from phosphor import models
+    from phosphor.ui import picker
+    path = tmp_path / "Inkling-2-Mini-26B-IQ4_NL.gguf"
+    w = gguf.GGUFWriter(str(path), "inkling2_loop")
+    w.add_block_count(1)
+    w.add_tokenizer_model("gpt2")
+    w.add_uint32("inkling2_loop.loop_count", 4)
+    w.add_tensor("blk.0.attn_q.weight", np.zeros((8, 8), dtype=np.float16))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    info = gguf_info.read_info(path)
+    assert info.looped and info.loops == 4 and "looped ×4" in info.summary()
+    prof = [p for p in models.scan_folders([tmp_path]) if p.name.startswith("Inkling")][0]
+    assert prof.loops == 4 and picker._looped(prof) and picker.makes(prof) == "text → text"
+
+
+def test_a_load_phosphor_stopped_is_not_a_failure(tmp_path, monkeypatch):
+    from phosphor import loadfail
+    monkeypatch.setattr(loadfail, "PATH", tmp_path / "loadfail.json")
+    model = tmp_path / "DeepSeek-Q8_0.gguf"
+    model.write_bytes(b"GGUF....")
+    loadfail.record(str(model), "b12017", "llama-server was killed by signal 15 without "
+                    "saying why (its last line: loading model tensors)", crashed=False)
+    assert loadfail.get(str(model), "b12017") is None  # recorded by 0.14.0: ignored now
+    loadfail.record(str(model), "b12017", "unknown model architecture: 'x'", crashed=False)
+    assert loadfail.get(str(model), "b12017") is not None

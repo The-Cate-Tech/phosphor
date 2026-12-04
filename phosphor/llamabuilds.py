@@ -170,8 +170,15 @@ def archived(root: Path | None = None) -> list[Kept]:
 
 
 def tag_number(tag: str) -> int:
+    """For ordering releases: b12017 is build 12017. Since v1.0.0 llama.cpp names its
+    releases by version (v1.1.0), and every one of those is newer than every b-number."""
     m = re.match(r"^b(\d+)$", tag or "")
-    return int(m.group(1)) if m else -1
+    if m:
+        return int(m.group(1))
+    m = re.match(r"^v(\d+)\.(\d+)\.(\d+)$", tag or "")
+    if m:
+        return 100_000_000 + int(m.group(1)) * 1_000_000 + int(m.group(2)) * 1_000 + int(m.group(3))
+    return -1
 
 
 def newest_release(timeout: float = 15.0) -> str:

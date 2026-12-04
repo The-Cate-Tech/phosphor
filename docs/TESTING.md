@@ -240,7 +240,13 @@ say so in the `/testlog` note.
 - [ ] HUSH while it draws: it stops, and CH6 says so.
 - [ ] A Wan 2.2 TI2V 5B file, if you get one: `/frames 33`, a prompt; the WebM plays in
       the glass and in a browser.
-- [ ] `/llama update`, then Inkling-2-Mini and Qwen3.8-Flash load.
+- [ ] `/llama update` (0.14.1): it fetches v1.1.0's `cuda-13.5` build. Then Inkling-2-Mini
+      (marked ↻ looped) and Qwen3.8-Flash load.
+- [ ] MODEL: every model has a *makes* line; Sulphur-3 says *text → video with sound*.
+- [ ] Sulphur-3 on CH6: it offers to fix the ComfyUI header (yes), then the parts (Qwen3-VL
+      8B, ClipProj, two MiniMax VAEs, licence named). A short prompt: note the seconds and
+      memory, and whether the WebM has sound (needs ffmpeg; else an AVI).
+- [ ] The DeepSeek model that was loading during the failed update has no ✗ in MODEL.
 - [ ] Close Phosphor: `pgrep sd-server` shows nothing left running.
 
 ## After

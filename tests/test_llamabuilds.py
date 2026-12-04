@@ -264,3 +264,44 @@ def test_archive_check_and_the_engine_window(app, win, tmp_path, monkeypatch):
                                  dlg.list.item(i).text() for i in range(dlg.list.count())), 5)
     assert "the newest llama.cpp release is b12500" in dlg.log.toPlainText()
     dlg.close()
+
+
+def test_a_release_with_a_newer_cuda_minor_is_found(tmp_path):
+    """v1.1.0 ships cuda-13.5 where Phosphor asked for cuda-13.4: 404 before 0.14.0.
+    get-llama.sh now asks the release which CUDA 13 build it has."""
+    import tarfile
+    bin_ = _fake_github(tmp_path, tags=("v1.1.0",))
+    rel = tmp_path / "releases"
+    cuda = tmp_path / "build-cuda" / "build" / "bin"
+    cuda.mkdir(parents=True)
+    (cuda / "llama-server").write_text("#!/bin/sh\necho 'version: 1 (cuda)'\nexit 0\n")
+    (cuda / "llama-server").chmod(0o755)
+    with tarfile.open(rel / "llama-v1.1.0-bin-ubuntu-cuda-13.5-x64.tar.gz", "w:gz") as t:
+        t.add(cuda.parent, arcname="build")
+    rt = tmp_path / "rt"
+    rt.mkdir()
+    (rt / "libcudart.so.13").write_text("x")
+    with tarfile.open(rel / "cudart-llama-v1.1.0-bin-ubuntu-cuda-13.5-x64.tar.gz", "w:gz") as t:
+        t.add(rt, arcname="rt")
+    # HEAD requests (-I) answer from the same folder
+    curl = (bin_ / "curl").read_text().replace(
+        'cp "$f" "$out"', '[ -z "$out" ] || [ "$out" = /dev/null ] && exit 0\ncp "$f" "$out"')
+    (bin_ / "curl").write_text(curl)
+    smi = bin_ / "nvidia-smi"
+    smi.write_text("#!/bin/sh\ncase \"$*\" in *driver_version*) echo 580.95;; "
+                   "*compute_cap*) echo 8.9;; *) echo ok;; esac\n")
+    smi.chmod(0o755)
+    import subprocess
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "scripts" / "get-llama.sh"
+    env = dict(os.environ, PHOSPHOR_DATA=str(tmp_path / "data"),
+               PHOSPHOR_ENGINES=str(tmp_path / "engines"), PATH=f"{bin_}:{os.environ['PATH']}",
+               PHOSPHOR_LLAMA_TAG="v1.1.0", PHOSPHOR_LLAMA_NOFALLBACK="1")
+    r = subprocess.run(["bash", str(script), "cuda"], env=env, capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / "data" / "llama.cpp" / "current").resolve().name == "v1.1.0-cuda-13.5"
+    from phosphor import llamabuilds, llamacpp
+    assert llamacpp.build_of(str(tmp_path / "data" / "llama.cpp" / "current" / "llama-server")) \
+        == "v1.1.0"
+    assert llamabuilds.tag_number("v1.1.0") > llamabuilds.tag_number("b12017")

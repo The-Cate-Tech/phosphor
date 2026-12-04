@@ -199,6 +199,8 @@ class Profile:
     not_chat: str = ""  # why it isn't a chat model ("an image or video model"), or ""
     header_error: str = ""  # the header could not be read
     new_quants: str = ""  # quant types newer than gguf-py ("Q2_0"): the build may not know them
+    family_hint: str = ""  # what a picture model's tensors say it is ("minimax_h3")
+    loops: int = 0  # a looped model's repeats per token (0: not looped, or not stated)
     license: str = ""  # general.license from the header (see learn.license_text)
 
     @property
@@ -727,6 +729,7 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 not_chat=not_chat, header_error=info.error, license=info.license,
                 new_quants=", ".join(gguf_info.NEW_GGML_TYPES.get(t, f"type {t}")
                                      for t in info.new_types),
+                family_hint=info.family_hint, loops=info.loops,
                 mtp_heads=info.mtp_layers,
             ).with_style("plain")
     return list(out.values())
@@ -1138,7 +1141,10 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
     from . import loadfail
     if srv is None:
         failed = llamacpp.last_failed
-        if not (cancel is not None and cancel.is_set()) and failed is not None:
+        code = failed.proc.poll() if failed is not None and failed.proc is not None else (
+            failed.exit_code if failed is not None else None)
+        stopped = failed is not None and (failed.stopped or code in (-15, -9))
+        if not (cancel is not None and cancel.is_set()) and failed is not None and not stopped:
             # remember it, so the picker can say so before you try again
             loadfail.record(profile.path, llamacpp.build_of(exe), failed.last_error(),
                             crashed=failed.crashed)
