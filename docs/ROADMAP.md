@@ -5,19 +5,24 @@ reasons behind each choice go in DECISIONS.md once it is built.
 
 ## Next
 
-0. **0.16.0, after the 0.15.x hardware test passes.** Agreed 2026-12-04; to be checked
-   item by item against Grok's original handoff before building (anything from it not
-   listed here stays out):
+0. **0.16.0, after the 0.15.x hardware test passes.** Agreed 2026-12-04 and checked item
+   by item against Grok's handoff (anything from it not listed here stays out, including
+   the welcome-text sentence about Simple):
    - A **View** setting, Simple / Full, separate from the looks (every look works in
      both). Not "Simple" as another look.
    - The first welcome screen asks "Just chat" or "Full instrument panel", with **Just
      chat** pre-selected; changeable any time.
+   - The switch lives in the ⚙ menu and as a SIMPLE VIEW button in the Full panel's
+     SYSTEM group. No /view command, no keyboard shortcut.
    - Simple view: a real chat window (message bubbles) on the same engine, with a bar:
      model, 🎤 (click to talk, click again to send), 🖼, a ⚙ menu, "Open full panel".
+     It takes the look's colors and font but no scanlines or glow (those stay in Full).
+     Voice lights (LISTEN/HEAR/STT/THINK) only in Full.
+   - `/image PROMPT` in Simple view makes a picture inline, the same as the 🖼 button.
    - Pictures appear inline in the chat, made by CH6's engine (no second picture system).
    - Switching views never unloads the model or loses the conversation (with a test).
    - README: Simple and Full screenshots side by side; a DECISIONS entry (view, not look).
-   - Wording: KEEP A COPY reads as "save as backup".
+   - Wording: KEEP A COPY reads "Save current engine as backup".
    - Optional **SearXNG** search on your own computer: `[web] search = "searxng"`, on
      127.0.0.1 only, no account or key. The README gives one Podman command; Phosphor
      notices it running and offers to switch. Phosphor never runs containers itself.
