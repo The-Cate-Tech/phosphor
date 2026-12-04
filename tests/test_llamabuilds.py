@@ -257,7 +257,8 @@ def test_archive_check_and_the_engine_window(app, win, tmp_path, monkeypatch):
     dlg = win._engine_dlg
     assert pump(app, lambda: dlg.list.count() > 0, 5)  # read off the window's thread
     rows = [dlg.list.item(i).text() for i in range(dlg.list.count())]
-    assert any(r.startswith("b12017") and "● IN USE" in r and "source ✓" in r for r in rows)
+    assert any(r.startswith("b12017") and "● IN USE: " in r and "source ✓" in r for r in rows)
+    assert dlg.list.wordWrap()
     dlg._run("latest")
     assert pump(app, lambda: "llama.cpp is now b12500" in printed(win), 20)
     assert pump(app, lambda: any("b12500" in dlg.list.item(i).text() and "● IN USE" in
@@ -266,26 +267,28 @@ def test_archive_check_and_the_engine_window(app, win, tmp_path, monkeypatch):
     dlg.close()
 
 
-def test_a_release_with_a_newer_cuda_minor_is_found(tmp_path):
-    """v1.1.0 ships cuda-13.5 where Phosphor asked for cuda-13.4: 404 before 0.14.0.
-    get-llama.sh now asks the release which CUDA 13 build it has."""
+def test_a_versioned_release_installs_the_build_it_names_with_its_cuda_minor(tmp_path):
+    """llama.cpp's v1.1.0 release has no programs, only nightly-tag.txt saying b12774;
+    b12774 ships cuda-13.5 where Phosphor asked for cuda-13.4. Both were a 404 before."""
     import tarfile
-    bin_ = _fake_github(tmp_path, tags=("v1.1.0",))
+    bin_ = _fake_github(tmp_path, tags=("b12774",))
+    vdir = tmp_path / "releases"
+    (vdir / "nightly-tag.txt").write_text("b12774\n")
     rel = tmp_path / "releases"
     cuda = tmp_path / "build-cuda" / "build" / "bin"
     cuda.mkdir(parents=True)
     (cuda / "llama-server").write_text("#!/bin/sh\necho 'version: 1 (cuda)'\nexit 0\n")
     (cuda / "llama-server").chmod(0o755)
-    with tarfile.open(rel / "llama-v1.1.0-bin-ubuntu-cuda-13.5-x64.tar.gz", "w:gz") as t:
+    with tarfile.open(rel / "llama-b12774-bin-ubuntu-cuda-13.5-x64.tar.gz", "w:gz") as t:
         t.add(cuda.parent, arcname="build")
     rt = tmp_path / "rt"
     rt.mkdir()
     (rt / "libcudart.so.13").write_text("x")
-    with tarfile.open(rel / "cudart-llama-v1.1.0-bin-ubuntu-cuda-13.5-x64.tar.gz", "w:gz") as t:
+    with tarfile.open(rel / "cudart-llama-b12774-bin-ubuntu-cuda-13.5-x64.tar.gz", "w:gz") as t:
         t.add(rt, arcname="rt")
     # HEAD requests (-I) answer from the same folder
     curl = (bin_ / "curl").read_text().replace(
-        'cp "$f" "$out"', '[ -z "$out" ] || [ "$out" = /dev/null ] && exit 0\ncp "$f" "$out"')
+        'cp "$f" "$out"', '[ -z "$out" ] && {{ cat "$f"; exit 0; }}\n[ "$out" = /dev/null ] && exit 0\ncp "$f" "$out"'.replace("{{", "{").replace("}}", "}"))
     (bin_ / "curl").write_text(curl)
     smi = bin_ / "nvidia-smi"
     smi.write_text("#!/bin/sh\ncase \"$*\" in *driver_version*) echo 580.95;; "
@@ -300,8 +303,40 @@ def test_a_release_with_a_newer_cuda_minor_is_found(tmp_path):
     r = subprocess.run(["bash", str(script), "cuda"], env=env, capture_output=True, text=True,
                        timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert (tmp_path / "data" / "llama.cpp" / "current").resolve().name == "v1.1.0-cuda-13.5"
+    assert "llama.cpp v1.1.0 is build b12774" in r.stdout
+    assert (tmp_path / "data" / "llama.cpp" / "current").resolve().name == "b12774-cuda-13.5"
     from phosphor import llamabuilds, llamacpp
     assert llamacpp.build_of(str(tmp_path / "data" / "llama.cpp" / "current" / "llama-server")) \
-        == "v1.1.0"
+        == "b12774"
     assert llamabuilds.tag_number("v1.1.0") > llamabuilds.tag_number("b12017")
+
+
+def test_the_newest_release_is_told_by_its_build_number(monkeypatch):
+    """So "b12774 is out" is compared with the b12774 you installed, never v1.1.0."""
+    import io
+    import urllib.request
+
+    class R(io.BytesIO):
+        def __init__(self, data, url):
+            super().__init__(data)
+            self._url = url
+
+        def geturl(self):
+            return self._url
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.close()
+
+    def fake(req, timeout=0):
+        url = req.full_url
+        if url.endswith("/releases/latest"):
+            return R(b"", "https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0")
+        if url.endswith("/v1.1.0/nightly-tag.txt"):
+            return R(b"b12774\n", url)
+        raise AssertionError(url)
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    from phosphor import llamabuilds
+    assert llamabuilds.newest_release() == "b12774"

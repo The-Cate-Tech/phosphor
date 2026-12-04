@@ -36,6 +36,7 @@ class EngineDialog(QDialog):
         self.summary.setTextFormat(Qt.PlainText)
         col.addWidget(self.summary)
         self.list = QListWidget()
+        self.list.setWordWrap(True)  # one long row wraps instead of scrolling sideways
         self.list.currentRowChanged.connect(self._on_select)
         self.list.itemDoubleClicked.connect(lambda _i: self._use())
         col.addWidget(self.list, 3)
@@ -145,14 +146,16 @@ class EngineDialog(QDialog):
         self.list.clear()
         for r in self._rows:
             bits = []
+            kinds = ", ".join(_kind(b) for b in r["installed"])
             if r["current"]:
-                bits.append("● IN USE")
+                bits.append(f"● IN USE: {kinds}" if kinds else "● IN USE")
             if r["installed"] and not r["current"]:
-                bits.append("installed")
+                bits.append(f"installed: {kinds}")
             if r.get("set_aside"):
-                bits.append("kept build: " + ", ".join(r["set_aside"]))
+                bits.append("set aside, ready to switch back: "
+                            + ", ".join(_kind(b) for b in r["set_aside"]))
             if r["kept"]:
-                bits.append("archived: " + ", ".join(r["kept"]))
+                bits.append("downloads kept: " + ", ".join(_kind(b) for b in r["kept"]))
             bits.append("source ✓" if r["source"] else "no source kept")
             if r["tag"] == pin:
                 bits.append("pinned (tested with this Phosphor)")
@@ -232,3 +235,12 @@ class EngineDialog(QDialog):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             self.log.append(f"The archive is at {root}")
+
+
+def _kind(backend: str) -> str:
+    """cuda-13.4 -> 'CUDA 13.4 (NVIDIA)'; vulkan -> 'Vulkan'; cpu -> 'CPU only'."""
+    b = backend.lower()
+    if b.startswith("cuda-"):
+        return f"CUDA {b[5:]} (NVIDIA)"
+    return {"vulkan": "Vulkan", "cpu": "CPU only", "rocm": "ROCm (AMD)"}.get(b, backend)
+

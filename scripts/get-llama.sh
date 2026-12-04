@@ -62,6 +62,18 @@ latest_tag() {  # the newest release, from where github.com/.../releases/latest 
     echo "$tag"
 }
 
+build_of_version() {  # v1.1.0 -> b12774: a versioned release names the build that has the files
+    local t=""
+    if command -v curl >/dev/null; then
+        t="$(curl -fsL --max-time 30 "https://github.com/ggml-org/llama.cpp/releases/download/$1/nightly-tag.txt" 2>/dev/null)"
+    else
+        t="$(wget -qO- --timeout=30 "https://github.com/ggml-org/llama.cpp/releases/download/$1/nightly-tag.txt" 2>/dev/null)"
+    fi
+    t="$(printf '%s' "$t" | tr -d '[:space:]')"
+    [[ "$t" =~ ^b[0-9]+$ ]] || return 1
+    echo "$t"
+}
+
 ARCHIVE="${PHOSPHOR_ENGINES:-$HOME/Phosphor/engines}/llama.cpp"
 BUILDS="${PHOSPHOR_ENGINES:-$HOME/Phosphor/engines}/builds"  # installed builds, set aside
 OFFLINE="${PHOSPHOR_LLAMA_OFFLINE:-}"
@@ -76,6 +88,17 @@ case "$ASKED" in
     "") TAG="$( [ -s "$CHOSEN" ] && tr -d '[:space:]' < "$CHOSEN" || echo "$PINNED")" ;;
     *) TAG="$ASKED" ;;
 esac
+# Since v1.0.0 llama.cpp also makes versioned releases (v1.1.0). They carry no programs,
+# only nightly-tag.txt naming the numbered build (b12774) that has them; that build is
+# what gets fetched, kept and installed.
+if [[ "$TAG" =~ ^v[0-9] ]]; then
+    if [ -n "$OFFLINE" ]; then
+        echo "offline: $TAG is a version name; name its build (bNNNNN) from your archive instead"; exit 3
+    fi
+    BUILD="$(build_of_version "$TAG")" || { echo "could not find which build llama.cpp $TAG is (no connection to github.com?)"; exit 3; }
+    say "llama.cpp $TAG is build $BUILD"
+    TAG="$BUILD"
+fi
 BASE="https://github.com/ggml-org/llama.cpp/releases/download/$TAG"
 PREV="$(readlink -f "$ROOT/current" 2>/dev/null || true)"
 

@@ -888,3 +888,13 @@ doesn't see: compute buffers, MTP heads, the desktop.
 token table in RAM even when every layer is on the GPU, so a byte count would always
 show a small "in RAM" share and mislead.
 
+## 0.14.3: versioned llama.cpp releases
+
+llama.cpp kept its numbered builds (b12774) and added versioned releases on top (v1.1.0),
+which hold one file, nightly-tag.txt, naming their build. Phosphor installs, archives and
+compares by build number: one kind of name for every release it has ever kept, so
+ordering, the archive folders, the "newer is out" check and the picker's "failed on
+bNNNNN" marks all keep working. The version name is said once ("v1.1.0 is build b12774")
+when it is followed. Offline, a version name can't be followed, so the script asks for
+the build name from the archive instead of guessing.
+

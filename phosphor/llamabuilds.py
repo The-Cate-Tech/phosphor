@@ -192,7 +192,28 @@ def newest_release(timeout: float = 15.0) -> str:
     tag = final.rstrip("/").rsplit("/", 1)[-1]
     if not re.match(r"^[bv][0-9][0-9.]*$", tag):
         raise OSError(f"unexpected answer from GitHub: {final}")
+    if tag.startswith("v"):
+        tag = build_of_version(tag, timeout)
     return tag
+
+
+def build_of_version(version: str, timeout: float = 15.0) -> str:
+    """v1.1.0 -> b12774. llama.cpp's versioned releases carry no programs, only
+    nightly-tag.txt naming the numbered build that has them; Phosphor installs and
+    compares by that build number. Raises OSError when it can't be told."""
+    import urllib.error
+    import urllib.request
+    url = (f"https://github.com/ggml-org/llama.cpp/releases/download/{version}/"
+           "nightly-tag.txt")
+    req = urllib.request.Request(url, headers={"User-Agent": "Phosphor"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            text = r.read(64).decode("ascii", "replace").strip()
+    except (urllib.error.URLError, ValueError) as exc:
+        raise OSError(f"could not find which build llama.cpp {version} is: {exc}") from exc
+    if not re.match(r"^b\d+$", text):
+        raise OSError(f"llama.cpp {version} names no build (got {text[:20]!r})")
+    return text
 
 
 # ---- the optional "a newer llama.cpp is out" check: off unless you switch it on
