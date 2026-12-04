@@ -102,6 +102,16 @@ PICK FOR ME and `/get` list only Apache-2.0 models (`phosphor/catalog.py`, check
 against Hugging Face when each entry was added). Models you bring yourself keep their own
 licences, which MODEL shows from each file's header.
 
+### Picture models (0.14.0)
+
+Phosphor lists no picture model; it runs the ones you bring, with stable-diffusion.cpp
+(MIT, a separate program like llama.cpp). A picture model also needs a text encoder and a
+VAE. When one is missing, Phosphor names the file, its size, its source and its licence,
+and fetches it only on yes. All are Apache-2.0 except Qwen Image 2.1's VAE, which is
+under Qwen's research licence (non-commercial use only): the question says so, because
+someone who has that model should know what its pictures may be used for. Phosphor never
+offers that VAE on its own, only for a Qwen Image 2.1 file already in your folder.
+
 ## What the GPL asks of each release, and how Phosphor does it
 
 | obligation | how |

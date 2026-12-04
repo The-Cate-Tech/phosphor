@@ -92,6 +92,32 @@ def knows_arch(arch: str, exe: str | None) -> bool | None:
     return found
 
 
+def _ggml_lib(exe: str | None) -> Path | None:
+    if not exe:
+        return None
+    folder = Path(exe).resolve().parent
+    for pattern in ("libggml-base.so*", "libggml.so*"):
+        for lib in sorted(folder.glob(pattern)):
+            if lib.is_file():
+                return lib
+    return None
+
+
+def knows_quant(name: str, exe: str | None) -> bool | None:
+    """Whether the build's ggml knows a quantisation type ('Q2_0'), from the type names
+    it carries (q2_0). None when that can't be told."""
+    lib = _ggml_lib(exe)
+    if lib is None or not name:
+        return None
+    try:
+        blob = _blob(lib)
+    except (OSError, MemoryError):
+        return None
+    if not (b"q4_0\0" in blob and b"q8_0\0" in blob):
+        return None
+    return (name.lower().encode() + b"\0") in blob
+
+
 def is_chat_model(info) -> bool:
     """A text model carries a tokenizer; image models and projectors don't."""
     if info.general_type.lower() in ("mmproj", "adapter", "imatrix"):
@@ -109,7 +135,7 @@ def what_it_is(info) -> str:
 
 
 def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
-          header_error: str = "") -> Verdict | None:
+          header_error: str = "", new_quants: str = "") -> Verdict | None:
     """Everything known about whether the file at `path` (whose header said `arch`) will
     run on the llama-server `exe`. None: nothing against it."""
     from . import llamacpp, loadfail
@@ -121,6 +147,14 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
                        f"Phosphor could not read the file's header ({header_error}). It may "
                        "still be copying, be cut short, or not be a GGUF file at all.")
     if not_chat:
+        from . import pictures
+        fam = pictures.family_of(arch, path)
+        if fam is not None:
+            return Verdict("picture", f"{'video' if fam.kind == 'video' else 'picture'} model: opens in CH6",
+                           f"This is {fam.title}, a {'video' if fam.kind == 'video' else 'picture'}"
+                           " model. stable-diffusion.cpp runs it in CH6 PICTURES / VIDEO "
+                           "(Alt+6): double-click it there or here. It is not a chat model, "
+                           "so the chat speed estimate doesn't apply.", blocks=True)
         return Verdict("not_chat", "not a chat model",
                        f"This is {not_chat}: it has no text tokenizer, so llama.cpp can't "
                        "chat with it. Image models run in tools such as ComfyUI or "
@@ -134,6 +168,13 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
                        + f" on llama.cpp {failed.get('build', '?')}: "
                        + f"{failed.get('why', '')[:200]} A newer llama.cpp (/llama update) "
                        "gives it a fresh try.")
+    unknown = [q.strip() for q in new_quants.split(",")
+               if q.strip() and knows_quant(q.strip(), exe) is False]
+    if unknown:
+        return Verdict("newer", "needs a newer llama.cpp",
+                       f"Its weights use {', '.join(unknown)}, a quantisation newer than "
+                       f"llama.cpp {build or 'here'}. /llama update fetches the newest "
+                       "llama.cpp (the current one is kept; /llama use goes back).")
     known = knows_arch(arch, exe)
     if known is False:
         return Verdict("newer", "needs a newer llama.cpp",
@@ -146,12 +187,15 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
 def check_file(path: str, exe: str | None) -> Verdict | None:
     from . import gguf_info
     info = gguf_info.read_info(Path(path))
+    from .gguf_info import NEW_GGML_TYPES
     return check(path, exe, arch=info.arch, header_error=info.error,
-                 not_chat="" if info.error or is_chat_model(info) else what_it_is(info))
+                 not_chat="" if info.error or is_chat_model(info) else what_it_is(info),
+                 new_quants=", ".join(NEW_GGML_TYPES.get(t, f"type {t}") for t in info.new_types))
 
 
 def check_profile(profile, exe: str | None) -> Verdict | None:
     if not getattr(profile, "is_folder", False) or not profile.path:
         return None
     return check(profile.path, exe, arch=profile.arch, not_chat=profile.not_chat,
-                 header_error=profile.header_error)
+                 header_error=profile.header_error,
+                 new_quants=getattr(profile, "new_quants", ""))

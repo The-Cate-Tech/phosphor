@@ -113,14 +113,15 @@ def page(w, name) -> str:
     return w.term.screen_text() if w.term.channel == name else ""
 
 
-def test_alt_keys_and_buttons_reach_all_five_channels(app, win):
+def test_alt_keys_and_buttons_reach_all_six_channels(app, win):
     for key, name in ((Qt.Key_3, "stats"), (Qt.Key_4, "experts"), (Qt.Key_5, "vram"),
-                      (Qt.Key_2, "chat"), (Qt.Key_1, "strata")):
+                      (Qt.Key_6, "pictures"), (Qt.Key_2, "chat"), (Qt.Key_1, "strata")):
         ev = QKeyEvent(QKeyEvent.KeyPress, key, Qt.AltModifier)
         win.eventFilter(win.term, ev)
         assert win.term.channel == name
     labels = [lbl for _, lbl, _ in win.term._channel_buttons()]
-    assert labels == ["CH1 ENGINE", "CH2 CHAT", "CH3 STATS", "CH4 EXPERTS", "CH5 VRAM"]
+    assert labels == ["CH1 ENGINE", "CH2 CHAT", "CH3 STATS", "CH4 EXPERTS", "CH5 VRAM",
+                      "CH6 PICTURES"]
     rects = [r for _, _, r in win.term._channel_buttons()]
     assert all(a.right() < b.left() for a, b in zip(rects, rects[1:]))  # no overlap
 
@@ -307,14 +308,14 @@ def test_pages_wrap_at_words_and_ignore_colour_codes():
     assert all(len(p) <= 40 for p in long_word) and "".join(p.strip() for p in long_word) == "x" * 100
 
 
-def test_integrated_gpu_shows_reserved_memory_and_no_pcie(app, win):
+def test_integrated_gpu_shows_reserved_memory_and_no_pcie(app, win, monkeypatch):
     from phosphor import hardware
     from phosphor.ui import screens
     igpu = hardware.GPU(index=1, name="AMD Radeon 680M", vram_mb=512, used_mb=512, vendor="amd",
                         integrated=True, gtt_mb=15000, pcie_gen=4, pcie_width=16,
                         pcie_gen_max=4, pcie_width_max=16)
     assert screens._mem_gb(512) == "0.5" and screens._mem_gb(8188) == "8" and screens._mem_gb(16376) == "16"
-    win.hw.gpus = [igpu]
+    monkeypatch.setattr(win.hw, "gpus", [igpu])  # HW is shared: put its cards back after
     win.term.show_channel("stats")
     text = page(win, "stats")
     assert "0.5 GB reserved" in text and "of system RAM" in text

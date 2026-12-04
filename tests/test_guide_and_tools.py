@@ -66,7 +66,7 @@ def test_doctor_reads_the_running_folder_model(app, win):
 def test_engines_hide_and_show(app, win):
     win._send_text("/engines phosphor")
     text = printed(win)
-    assert "PHOSPHOR   on" in text and "LM STUDIO  off" in text and "STRATA     off" in text
+    assert "LLAMA.CPP  on" in text and "LM STUDIO  off" in text and "STRATA     off" in text
     assert models.sources(win.cfg) == ["phosphor"]
     assert pump(app, lambda: win.models_scanned())
     assert all(p.is_folder for p in win.known_profiles())

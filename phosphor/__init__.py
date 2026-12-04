@@ -2,4 +2,4 @@
 # Copyright (C) 2026 Dennis Godowsky
 """Phosphor: a retro voice front-end for the Strata local LLM engine."""
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"

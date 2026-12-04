@@ -220,6 +220,29 @@ say so in the `/testlog` note.
       opens in Downloads; save; the next time it opens where that one went.
 - [ ] A model that crashes llama-server shows ✗ in MODEL and `/model`, with the reason.
 
+## Pictures and video (0.14.0)
+
+- [ ] The panel: TALK, MODEL with one GPU button per card (● 4070 Ti SUPER, ● 3050), MAKE,
+      SYSTEM. Click the 3050's button: it shows ○, CH2 says it is off, a folder model
+      reloads on the 4070 alone. Click again: ●. `/gpu off 1` moves the button too.
+- [ ] MODEL → ⚙ ENGINE: the engine window takes clicks, and CLOSE closes it.
+- [ ] MODEL lists z-anime-base and qwen-image-2.1 as *▣ picture model: opens in CH6*,
+      with no tok/s estimate. Double-click z-anime-base: CH6 opens with it.
+- [ ] Type a prompt on CH6, Enter: Phosphor asks to download stable-diffusion.cpp
+      (37 MB). Yes. If it then names missing system libraries, install what it says.
+- [ ] It asks for Z-Image's parts (Qwen3 4B, ae.safetensors) unless they're already in a
+      models folder. Yes. Then the chat model unloads, the engine starts ("on NVIDIA
+      GeForce RTX 4070 Ti SUPER"), progress shows on the command line, the picture
+      appears. Note the seconds, and CH5's memory while it draws.
+- [ ] ← → browse, F5 draws again, Ctrl+O opens the PNG, Delete asks then trashes it.
+      The `.json` beside the PNG has the prompt and seed.
+- [ ] `/model 2` (Qwen Image 2.1): the question names the research-licence VAE.
+- [ ] HUSH while it draws: it stops, and CH6 says so.
+- [ ] A Wan 2.2 TI2V 5B file, if you get one: `/frames 33`, a prompt; the WebM plays in
+      the glass and in a browser.
+- [ ] `/llama update`, then Inkling-2-Mini and Qwen3.8-Flash load.
+- [ ] Close Phosphor: `pgrep sd-server` shows nothing left running.
+
 ## After
 
 - [ ] Close the app; `pgrep llama-server` shows nothing left running.

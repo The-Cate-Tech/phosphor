@@ -299,15 +299,17 @@ class ModelPicker(QDialog):
                                                      if models.engine_of(p) == tab]
         folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
         if tab == "phosphor":
-            self.hint.setText(f"Phosphor's own engine runs these. Your models folder: "
+            self.hint.setText(f"Phosphor's own llama.cpp runs these (picture and video models "
+                              "open in CH6 with stable-diffusion.cpp). Your models folder: "
                               f"{home_short(folder)}. Drop .gguf files in (or onto the window): "
                               "they show up by themselves. Or IMPORT from LM Studio or Alpaca.")
         elif tab == "lmstudio":
             self.hint.setText("LM Studio runs these (its server must be on). IMPORT moves "
                               "them into your Phosphor folder so Phosphor runs them itself.")
         elif tab == "strata":
-            self.hint.setText("Strata runs its own model. Pick it to start it (CH1 shows it); "
-                              "⏏ UNLOAD stops it.")
+            self.hint.setText("Strata is a separate engine with one model of its own, so this "
+                              "tab only ever lists Strata. Pick it to start it (CH1 shows it); "
+                              "⏏ UNLOAD stops it. Your .gguf files are under LLAMA.CPP.")
         else:
             self.hint.setText("")
         empty = tab == "phosphor" and not self._profiles
@@ -325,9 +327,13 @@ class ModelPicker(QDialog):
             here = "● " if self._active and p.name == self._active.name else "  "
             tag = f"[{SOURCE_TAG.get(p.source, p.source)}] " if tab in ("all", "other") \
                 or p.source == "saved" else ""
-            mark = f"   ✗ {verdict.short}" if verdict else ""
+            picture = verdict is not None and verdict.kind == "picture"
+            mark = (f"   ▣ {verdict.short}" if picture else f"   ✗ {verdict.short}" if verdict
+                    else "")
             item = QListWidgetItem(f"{here}{star}{tag}{p.name}{size}{mark}")
-            if verdict:
+            if picture:
+                item.setToolTip(verdict.why)
+            elif verdict:
                 item.setForeground(QColor(theme.DIM))
                 item.setToolTip(verdict.why)
             elif p.note:
@@ -448,7 +454,11 @@ class ModelPicker(QDialog):
         if p.is_folder:
             exe = llamacpp.server_binary(self.cfg)
             verdict = compat.check_profile(p, exe)
-            if verdict:
+            if verdict is not None and verdict.kind == "picture":
+                failed_html = (f"<p style='color:{theme.GREEN}'>▣ "
+                               f"{html.escape(verdict.short.capitalize())}</p>"
+                               f"<p style='color:{theme.DIM}'>{html.escape(verdict.why)}</p>")
+            elif verdict:
                 failed_html = (
                     f"<p style='color:{theme.RED}'>✗ {html.escape(verdict.short.capitalize())}"
                     "</p>"
@@ -475,7 +485,7 @@ class ModelPicker(QDialog):
         if caps:
             rows += row("can", ", ".join(caps))
         fit_html = ""
-        if self._hw is not None and p.size_gb:
+        if self._hw is not None and p.size_gb and not p.not_chat:
             fit = learn.estimate_fit(p.size_gb, self._hw.gpus, self._hw.ram_gb,
                                      params_b=d.size_b, active_b=d.active_b)
             fit_html = (f"<p style='color:{FIT_COLOR[fit.verdict]}'>"
@@ -559,7 +569,8 @@ class ModelPicker(QDialog):
     def _engine(self) -> None:
         win = self.parent()
         if win is not None and hasattr(win, "open_engine_settings"):
-            win.open_engine_settings()
+            win.open_engine_settings(over=self)  # on top of this modal picker, or it freezes
+            self._rebuild()  # another build may run more (or fewer) of these models
         else:
             self.status.setText("Type /llama on CH2 for Phosphor's llama.cpp builds.")
 

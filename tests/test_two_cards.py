@@ -133,8 +133,8 @@ def test_an_idle_desktop_card_is_not_counted_as_used():
 
 # ------------------------------------------------------------------ the stats image and the window
 
-def test_the_stats_image_names_both_cards(app, win):
-    win.hw.gpus = list(CARDS)
+def test_the_stats_image_names_both_cards(app, win, monkeypatch):
+    monkeypatch.setattr(win.hw, "gpus", list(CARDS))
     win._last_bench = split_result()
     d = win.commands.card_data()
     assert "RTX 4070 Ti SUPER 16 GB" in d["gpu"] and "RTX 3050 8 GB" in d["gpu"]
@@ -226,8 +226,8 @@ def test_whisper_never_goes_on_a_card_that_is_off():
     assert hardware.whisper_placement(HW(), "auto", cuda_ok=True) == ("cpu", 0)
 
 
-def test_gpu_off_and_on_commands(app, win):
-    win.hw.gpus = list(CARDS)
+def test_gpu_off_and_on_commands(app, win, monkeypatch):
+    monkeypatch.setattr(win.hw, "gpus", list(CARDS))
     win._send_text("/gpu off 0")
     assert cards.is_off(CARDS[0]) and "is off for Phosphor" in printed(win)
     win._send_text("/gpu")
@@ -239,7 +239,7 @@ def test_gpu_off_and_on_commands(app, win):
 
 
 def test_strata_starts_without_the_card_that_is_off(app, win, monkeypatch):
-    win.hw.gpus = list(CARDS)
+    monkeypatch.setattr(win.hw, "gpus", list(CARDS))
     cards.set_off(CARDS[0], True)
     ran = []
     monkeypatch.setattr(win.term, "run", ran.append)

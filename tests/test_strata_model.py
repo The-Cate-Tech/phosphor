@@ -52,11 +52,22 @@ def strata(win, tmp_path):
             pass
 
 
-def test_there_are_no_strata_buttons_and_bug_report_sits_beside_shell(app, win):
+def test_there_are_no_strata_buttons_and_the_panel_is_grouped_by_job(app, win):
     assert not hasattr(win, "launch_btn") and not hasattr(win, "stop_btn")
-    # SHELL takes two columns like MODEL, and BUG REPORT sits beside it as UNLOAD does
-    assert win.shell_btn.width() == win.model_btn.width()
-    assert win.bug_btn.y() == win.shell_btn.y() and win.bug_btn.x() == win.unload_btn.x()
+    win.show()
+    app.processEvents()
+    same_row = lambda *bs: len({b.mapTo(win, b.rect().topLeft()).y() for b in bs}) == 1  # noqa: E731
+    # TALK, MODEL (+ the GPU row, ENGINE/BENCH/STATS), MAKE, SYSTEM: top to bottom
+    assert same_row(win.voice_btn, win.ptt_btn, win.hush_btn)
+    assert same_row(win.effort_btn, win.forget_btn)
+    assert same_row(win.model_btn, win.unload_btn)
+    assert same_row(win.engine_btn, win.bench_btn, win.card_btn)
+    assert same_row(win.pictures_btn, win.tools_btn)
+    assert same_row(win.look_btn, win.font_btn, win.shell_btn, win.bug_btn)
+    y = lambda b: b.mapTo(win, b.rect().topLeft()).y()  # noqa: E731
+    assert y(win.hush_btn) < y(win.model_btn) < y(win.engine_btn) < y(win.pictures_btn) \
+        < y(win.look_btn)
+    assert win.model_btn.width() > win.unload_btn.width()
 
 
 def test_picking_strata_starts_it_unload_stops_it_reload_starts_it_again(app, strata):

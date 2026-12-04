@@ -60,7 +60,11 @@ def test_image_models_and_projectors_are_not_chat_models(tmp_path):
     exe = fake_build(tmp_path)
     image = gguf_with(tmp_path / "Qwen-Image-2.1-Turbo-Q2_K.gguf", "qwen_image", tokenizer=False)
     v = compat.check_file(str(image), exe)
-    assert v.kind == "not_chat" and v.blocks and "image or video model (qwen_image)" in v.why
+    # a picture model Phosphor can run goes to CH6 (stable-diffusion.cpp), not to llama.cpp
+    assert v.kind == "picture" and v.blocks and "Qwen Image 2.1" in v.why and "CH6" in v.why
+    other = gguf_with(tmp_path / "sdxl-thing.gguf", "sdxl", tokenizer=False)
+    v = compat.check_file(str(other), exe)
+    assert v.kind == "not_chat" and v.blocks and "image or video model (sdxl)" in v.why
     proj = gguf_with(tmp_path / "vision-proj.gguf", "clip", tokenizer=False, general_type="mmproj")
     assert "vision projector" in compat.check_file(str(proj), exe).why
 
@@ -74,7 +78,7 @@ def test_the_folder_scan_keeps_what_the_header_said_and_the_loader_refuses_image
     found = {p.name: p for p in models.scan_folders([folder])}
     assert found["Tiny-Q4_K_M"].not_chat == "" and compat.check_profile(found["Tiny-Q4_K_M"], exe) is None
     img = found["Qwen-Image-Q2_K"]
-    assert img.not_chat and compat.check_profile(img, exe).kind == "not_chat"
+    assert img.not_chat and compat.check_profile(img, exe).kind == "picture"
     said = []
     got = models.prepare_folder(img, said.append, cfg={"llamacpp": {"command": exe}},
                                 hw=hardware.Hardware(physical_cores=2))
