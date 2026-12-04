@@ -43,8 +43,17 @@ def _write(path: Path, data: dict) -> None:
 
 
 def _size(model: str) -> int:
+    """The model's size, every piece of a split model counted: a piece that arrives later
+    makes it a different model, worth trying again."""
+    import re
     try:
-        return os.path.getsize(model)
+        m = re.search(r"-(\d{5})-of-(\d{5})\.gguf$", model, re.I)
+        if not m:
+            return os.path.getsize(model)
+        stem, total = model[:m.start()], int(m.group(2))
+        return sum(os.path.getsize(f"{stem}-{i:05d}-of-{total:05d}.gguf")
+                   for i in range(1, total + 1)
+                   if os.path.exists(f"{stem}-{i:05d}-of-{total:05d}.gguf"))
     except OSError:
         return -1
 

@@ -200,6 +200,8 @@ class Profile:
     header_error: str = ""  # the header could not be read
     new_quants: str = ""  # quant types newer than gguf-py ("Q2_0"): the build may not know them
     family_hint: str = ""  # what a picture model's tensors say it is ("minimax_h3")
+    table_gb: float = 0.0  # its per-layer token table, kept in system RAM (-ot ...=CPU)
+    missing_parts: str = ""  # pieces of a split model that aren't in the folder
     loops: int = 0  # a looped model's repeats per token (0: not looped, or not stated)
     license: str = ""  # general.license from the header (see learn.license_text)
 
@@ -641,6 +643,36 @@ _QUANT = re.compile(r"(?:^|[-_.])((?:IQ|Q)\d(?:_[0-9A-Z]+)*|F16|BF16|F32|MXFP4)(
 _PARAMS = re.compile(r"(?:^|[-_.])(\d+(?:\.\d+)?[BM])(?:$|[-_.])", re.I)
 
 
+def table_args(table_gb: float, extra: list) -> tuple[list, str]:
+    """Qwen4's 20-billion-entry n-gram table (Gemma's per-layer embeddings too) is read one
+    row per token: in system RAM it costs nothing, on the card it takes the room the model
+    needs (unsloth's own advice for Qwen4). Your own -ot or --ple wins."""
+    if table_gb < 0.5 or any(a in extra for a in ("-ot", "--override-tensor", "--ple")):
+        return [], ""
+    return (["-ot", "per_layer_token_embd=CPU"],
+            f"Its {table_gb:.1f} GB token table stays in system RAM (it is only looked up), "
+            "so the graphics card holds the rest.")
+
+
+def _missing_parts(first: Path) -> str:
+    """A split model (NAME-00001-of-00003.gguf): the pieces not in its folder, with a note
+    when one is still downloading. '' when it is whole or not split."""
+    m = _SHARD.search(first.name)
+    if not m:
+        return ""
+    total = int(m.group(2))
+    stem = first.name[:m.start()]
+    gone = []
+    for i in range(1, total + 1):
+        part = first.with_name(f"{stem}-{i:05d}-of-{total:05d}.gguf")
+        if part.is_file():
+            continue
+        busy = any(part.with_name(part.name + ext).exists()
+                   for ext in (".part", ".crdownload", ".download", ".tmp", ".partial"))
+        gone.append(part.name + (" (still downloading)" if busy else ""))
+    return ", ".join(gone)
+
+
 def projector_for(model: Path) -> Path | None:
     """The vision file (mmproj) that belongs to this model, or None. Only a sure match:
     one named for the model (gemma-4-E4B-it-mmproj-BF16.gguf beside gemma-4-E4B-it-...,
@@ -759,6 +791,8 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                                      for t in info.new_types),
                 family_hint=info.family_hint, loops=info.loops,
                 vision=not not_chat and projector_for(gguf) is not None,
+                table_gb=round(info.table_bytes / 1e9, 2),
+                missing_parts=_missing_parts(gguf),
                 mtp_heads=info.mtp_layers,
             ).with_style("plain")
     return list(out.values())
@@ -1145,12 +1179,19 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
             size_gb = os.path.getsize(profile.path) / 1024 ** 3
         except OSError:
             size_gb = 0.0
+    table_gb = float(getattr(profile, "table_gb", 0) or 0)
+    if table_gb >= 0.5:
+        size_gb = max(0.1, size_gb - table_gb)  # the table stays in RAM (below)
     need_mb = int(learn.need_gb(size_gb, ctx or 32768) * 1024) if size_gb else 0
     cur_srv = llamacpp.current
     device = llamacpp.resolve_device(profile.device or "auto", exe,
                                      getattr(hw, "gpus", []) or [], say, need_mb=need_mb,
                                      engine_running=cur_srv is not None and cur_srv.running)
     extra = list(extra)
+    more, why = table_args(table_gb, extra)
+    if more:
+        extra += more
+        say(why)
     proj = projector_for(Path(profile.path)) if profile.is_folder else None
     if proj is not None and not {"--mmproj", "-mm"} & set(extra):
         extra += ["--mmproj", str(proj)]

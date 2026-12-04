@@ -948,3 +948,26 @@ read the terms.
 kept CRT unless they changed it; the panel was redesigned for MODERN in 0.14. A saved
 choice still stays.
 
+## 0.15.1: no CH7; say why a file can't run, and what to get instead
+
+Dennis asked for a CH7 for one video model. No: the channel wasn't what stood in the
+way. That file is LTX-2.5's text encoder quantised to ROCmFP, a format only its maker's
+patched stable-diffusion.cpp reads, built for AMD cards, so it can't run on his NVIDIA
+cards in any channel. LTX-2.5 itself (a GGUF transformer plus Lightricks' encoder and
+VAEs) runs in CH6 like the other video models; a second channel for the same engine
+would only split the gallery in two.
+
+**Sign-in files are listed, never fetched.** Lightricks' LTX-2.5 parts need a Hugging
+Face account and accepting the LTX licence. Phosphor asks for no accounts and keeps no
+tokens, so it names each file, links it, and finds it by name once it's on disk.
+
+**"Greyed out" stays when nothing can load the file.** Dennis wanted these usable, not
+greyed out. A file that no engine on this machine can open (Ollama's own format, ROCm-only
+quants, half of a split model) still can't be made to load by un-greying it; what changed
+is that each says exactly why and what to get instead, with the one command or file name
+that fixes it.
+
+**Search in MODEL.** Every word must match (name, file, architecture, quant), so "qwen
+27b" narrows instead of widening. Typing anywhere starts it: the list's own type-ahead
+jumped to the first letter only, which is useless among fifty "Qwen3.x-…" names.
+

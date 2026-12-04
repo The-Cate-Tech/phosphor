@@ -20,10 +20,10 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.15.0-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.15.1-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.15.0-x86_64.AppImage && ./Phosphor-0.15.0-x86_64.AppImage
+chmod +x Phosphor-0.15.1-x86_64.AppImage && ./Phosphor-0.15.1-x86_64.AppImage
 ```
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
@@ -45,15 +45,15 @@ tar xzf phosphor.tar.gz && cd phosphor && ./install.sh
 **With no internet at all: the offline packs.** Make them once on any computer that is online (the release's own folder, about 40 GB for all of them; name packs to make fewer):
 
 ```bash
-cd phosphor-0.15.0 && scripts/make-offline-packs.sh ~/Phosphor/offline-packs
+cd phosphor-0.15.1 && scripts/make-offline-packs.sh ~/Phosphor/offline-packs
 ```
 
-It fetches every file from its publisher, checks each against the publisher's SHA-256, and cuts the result into `phosphor-0.15.0-offline-*.tar` parts under 2 GB each (for USB sticks, FAT32 disks and GitHub's limit), with a `SHA256SUMS-offline-0.15.0` for the parts. Stopped halfway, it picks up where it was. Keep that folder: it's your whole Phosphor, intact, for any computer.
+It fetches every file from its publisher, checks each against the publisher's SHA-256, and cuts the result into `phosphor-0.15.1-offline-*.tar` parts under 2 GB each (for USB sticks, FAT32 disks and GitHub's limit), with a `SHA256SUMS-offline-0.15.1` for the parts. Stopped halfway, it picks up where it was. Keep that folder: it's your whole Phosphor, intact, for any computer.
 
-On the computer without internet, put the parts beside `phosphor-0.15.0.tar.gz`, unpack them all there, and install. Nothing is downloaded:
+On the computer without internet, put the parts beside `phosphor-0.15.1.tar.gz`, unpack them all there, and install. Nothing is downloaded:
 
 ```bash
-sha256sum -c SHA256SUMS-offline-0.15.0 && tar xzf phosphor-0.15.0.tar.gz && for f in phosphor-0.15.0-offline-*.tar; do tar xf "$f"; done && cd phosphor-0.15.0 && ./install.sh
+sha256sum -c SHA256SUMS-offline-0.15.1 && tar xzf phosphor-0.15.1.tar.gz && for f in phosphor-0.15.1-offline-*.tar; do tar xf "$f"; done && cd phosphor-0.15.1 && ./install.sh
 ```
 
 | Pack | What it holds | Size |

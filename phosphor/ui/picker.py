@@ -25,7 +25,7 @@ from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QSplitter,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSpinBox, QSplitter,
     QStackedWidget, QTabBar, QTextBrowser, QVBoxLayout, QWidget,
 )
 
@@ -111,11 +111,21 @@ class ModelPicker(QDialog):
         self.hint = QLabel("", objectName="status")
         self.hint.setWordWrap(True)
         col.addWidget(self.hint)
+        # type to narrow the list: every word must appear in the name, its folder or its
+        # architecture ("qwen q4", "heretic 8b", "gemma vision")
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("⌕ Search: type part of a name; more words narrow it "
+                                       "(Ctrl+F)")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _t: self._rebuild(keep_tabs=True))
+        self.search.returnPressed.connect(self._search_enter)
+        col.addWidget(self.search)
         split = QSplitter()
         self.stack = QStackedWidget()
         self.list = QListWidget()
         self.list.currentRowChanged.connect(self._on_select)
         self.list.itemDoubleClicked.connect(lambda _i: self._use())
+        self.list.installEventFilter(self)  # letters typed on the list go to the search box
         self.stack.addWidget(self.list)
         guide = QWidget()
         gcol = QVBoxLayout(guide)
@@ -297,6 +307,10 @@ class ModelPicker(QDialog):
         tab = self._tab
         self._profiles = every if tab == "all" else [p for p in every
                                                      if models.engine_of(p) == tab]
+        shown_of = len(self._profiles)
+        words = self.search.text().lower().split() if hasattr(self, "search") else []
+        if words:
+            self._profiles = [p for p in self._profiles if all(w in _haystack(p) for w in words)]
         folder = self._folders()[0] if self._folders() else llamacpp.DEFAULT_FOLDER
         if tab == "phosphor":
             self.hint.setText(f"Phosphor's own llama.cpp runs these (picture and video models "
@@ -312,7 +326,10 @@ class ModelPicker(QDialog):
                               "⏏ UNLOAD stops it. Your .gguf files are under LLAMA.CPP.")
         else:
             self.hint.setText("")
-        empty = tab == "phosphor" and not self._profiles
+        if words:
+            self.hint.setText(f"{len(self._profiles)} of {shown_of} match "
+                              f"“{self.search.text().strip()}”. Esc clears the search.")
+        empty = tab == "phosphor" and not self._profiles and not words
         self.stack.setCurrentIndex(1 if empty else 0)
         if empty:
             self.guide.setHtml(guide_html(folder, self._hw))
@@ -531,6 +548,48 @@ class ModelPicker(QDialog):
             p.cpu_moe = int(self.moe.value())
         return p
 
+    def _search_enter(self) -> None:
+        """Enter in the search box: with one match, use it; else go to the list."""
+        if self.list.count() == 1:
+            self.list.setCurrentRow(0)
+            self._use()
+        elif self.list.count():
+            self.list.setFocus()
+            if self.list.currentRow() < 0:
+                self.list.setCurrentRow(0)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802  (Qt's name)
+        from PySide6.QtCore import QEvent, Qt
+        if obj is self.list and event.type() == QEvent.KeyPress:
+            text = event.text()
+            if (text and text.isprintable() and not text.isspace()
+                    and not event.modifiers() & (Qt.ControlModifier | Qt.AltModifier)):
+                self.search.setFocus()
+                self.search.setText(self.search.text() + text)
+                return True
+        return super().eventFilter(obj, event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802  (Qt's name)
+        from PySide6.QtCore import Qt
+        key, text = event.key(), event.text()
+        if key == Qt.Key_F and event.modifiers() & Qt.ControlModifier:
+            self.search.setFocus()
+            self.search.selectAll()
+            return
+        if key == Qt.Key_Escape and self.search.text():
+            self.search.clear()
+            return
+        # typing a letter anywhere in the window starts a search
+        if (text and text.isprintable() and not text.isspace() and not self.search.hasFocus()
+                and not event.modifiers() & (Qt.ControlModifier | Qt.AltModifier)):
+            from PySide6.QtWidgets import QAbstractSpinBox, QLineEdit as _LE, QComboBox as _CB
+            focus = self.focusWidget()
+            if not isinstance(focus, (_LE, QAbstractSpinBox, _CB)):
+                self.search.setFocus()
+                self.search.setText(self.search.text() + text)
+                return
+        super().keyPressEvent(event)
+
     def _use(self) -> None:
         p = self._edited()
         if p is None:
@@ -653,4 +712,15 @@ def makes(p) -> str:
             return "changes another model (a LoRA adapter)"
         return pictures.what_kind(p.arch, p.path, getattr(p, "family_hint", ""))
     return "text → text" + (", and reads pictures (image → text)" if p.vision else "")
+
+
+def _haystack(p) -> str:
+    """What the search box looks in: the name, the file, the architecture, what it is."""
+    bits = [p.name, getattr(p, "path", "") or "", getattr(p, "arch", "") or "",
+            getattr(p, "quant", "") or "", getattr(p, "params", "") or ""]
+    if getattr(p, "vision", False):
+        bits.append("vision sees pictures")
+    if getattr(p, "not_chat", ""):
+        bits.append("picture video image")
+    return " ".join(bits).lower()
 
