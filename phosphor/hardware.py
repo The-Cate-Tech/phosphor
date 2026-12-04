@@ -703,7 +703,7 @@ class BenchMonitor:
 def storage_of(path: str | Path) -> dict:
     """Where a file lives: the block device, whether it spins, and its name, so a
     model that has to be read from disk can be described honestly."""
-    out = {"device": "", "rotational": None, "kind": "unknown"}
+    out = {"device": "", "rotational": None, "kind": "unknown", "name": ""}
     try:
         st = os.stat(path)
     except OSError:
@@ -721,7 +721,16 @@ def storage_of(path: str | Path) -> dict:
             out["device"] = cand.name
             out["rotational"] = bool(rot)
             out["kind"] = ("HDD" if rot else "NVMe SSD" if cand.name.startswith("nvme")
-                           else "SSD")
+                           else "SATA SSD" if cand.name.startswith("sd") else "SSD")
+            # the drive's own name ("Samsung SSD 870 EVO 2TB"), as the kernel has it
+            for f in (cand / "device" / "model", cand / "device" / "name"):
+                try:
+                    name = " ".join(f.read_text(errors="replace").split())
+                except OSError:
+                    continue
+                if name:
+                    out["name"] = name
+                    break
             break
     return out
 

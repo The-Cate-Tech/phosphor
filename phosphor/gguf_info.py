@@ -62,6 +62,9 @@ class ModelInfo:
     family_hint: str = ""  # what the tensors say a picture model is ("minimax_h3")
     table_bytes: int = 0  # a per-layer token table (Qwen4's n-grams, Gemma's PLE): a lookup
     loops: int = 0  # a looped model: how many times it runs its layers per token (0: unknown)
+    # where each layer's bytes sit in the file(s): layer -> [(file, start, length, expert)],
+    # for measuring which of them are in memory and which would be read from the drive
+    layer_ranges: dict = field(default_factory=dict)
     kv_bytes_per_token: int = 0  # the conversation memory one token takes (f16 K+V), from
     # the attention layers' own shapes; 0: can't tell (fused or compressed attention)
     error: str = ""
@@ -141,6 +144,7 @@ class _Tensor:
     def __init__(self, name, n_elements, n_bytes, shape=()):
         self.name, self.n_elements, self.n_bytes = name, n_elements, n_bytes
         self.shape = tuple(int(d) for d in shape)
+        self.data_offset = None  # where its bytes start in the file (as gguf's reader)
 
 
 class _Short(Exception):
@@ -244,9 +248,11 @@ class _FastReader:
                     unknown.append((t, off))
                     self.unknown_types.add(ty)
                 self.tensors.append(t)
+            align = int(self.fields.get("general.alignment", _Field(32)).value or 32)
+            data_start = -(-pos // align) * align
+            for t, off in zip(self.tensors, offsets):
+                t.data_offset = data_start + off
             if unknown:
-                align = int(self.fields.get("general.alignment", _Field(32)).value or 32)
-                data_start = -(-pos // align) * align
                 data_len = file_size - data_start
                 ends = sorted(set(offsets)) + [data_len]
                 for t, off in unknown:
@@ -367,6 +373,10 @@ def _read_info(path: Path) -> ModelInfo:
             shape = getattr(t, "shape", ())
             if kv and len(shape) >= 2 and ".nextn." not in t.name:
                 kv_width[(int(kv.group(1)), kv.group(2))] = int(shape[1])
+            off = getattr(t, "data_offset", None)
+            if m and off is not None and n:
+                info.layer_ranges.setdefault(int(m.group(1)), []).append(
+                    (str(part), int(off), n, bool(_EXPERT.search(t.name))))
             if m:
                 ly = layers.setdefault(int(m.group(1)), LayerBytes(int(m.group(1))))
                 if _EXPERT.search(t.name):

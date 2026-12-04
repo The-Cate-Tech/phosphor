@@ -320,7 +320,8 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
         out.append(f"  {W}could not read the model file: {info.error}{RESET}")
     st = d.get("storage") or {}
     if st.get("kind") and st["kind"] != "unknown":
-        out.append(f"  {K}drive {RESET}{st['kind']}" + (f" ({st['device']})" if st.get("device") else ""))
+        out.append(f"  {K}drive {RESET}" + (f"{st['name']}, " if st.get("name") else "")
+                   + st["kind"] + (f" ({st['device']})" if st.get("device") else ""))
     bits = []
     for key, label in (("engine", "engine"), ("device", "device"), ("context", "context"),
                        ("cpu_moe", "experts on CPU")):
@@ -341,7 +342,7 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
     total = max(1, sum(lv.bytes_total for lv in pl.levels))
     name_w = max(len(lv.name) for lv in pl.levels) + 2
     has_report = any(lv.reported_mb is not None for lv in pl.levels)
-    head = f"  {'level':<{name_w}} {'estimate':>9} {'':<22} " + (f"{'engine says':>12}" if has_report else "")
+    head = f"  {'level':<{name_w}} {'bytes':>9} {'':<22} " + (f"{'engine says':>12}" if has_report else "")
     out.append(f"{K}{head}{RESET}")
     for lv in pl.levels:
         color = C if lv.name not in ("RAM", "disk") else (W if lv.name == "disk" and lv.bytes_total else K)
@@ -352,13 +353,32 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
                 rep_s += f"  {D}+ {_mb_gb(lv.extra_mb)} cache/work{RESET}"
         out.append(f"  {color}{lv.name:<{name_w}}{RESET} {_gb(lv.bytes_total):>9} "
                    f"{_bar(lv.bytes_total / total, 20)}   {rep_s}")
+    drive = getattr(pl, "drive", {}) or {}
+    if drive.get("kind") and drive["kind"] != "unknown":
+        out.append(f"  {K}disk{RESET} {D}" + ("measured now from what Linux holds in memory"
+                   if pl.disk_measured else "estimated from the sizes: measured once the "
+                   "model is loaded by Phosphor") + f"{RESET}")
+        if pl.disk_read_gb is not None:
+            rate = (f", {pl.disk_read_gb / pl.disk_read_s:.2f} GB/s" if pl.disk_read_s
+                    and pl.disk_read_gb >= 0.01 else "")
+            word = (f"{W}{pl.disk_read_gb:.2f} GB read from it{RESET}{rate}"
+                    if pl.disk_read_gb >= 0.01 else f"{G}nothing read from it{RESET}")
+            out.append(f"  {K}last answer{RESET} {word}  "
+                       f"{D}(llama-server's own count){RESET}")
+        if pl.disk_by_layer:
+            worst = sorted(pl.disk_by_layer.items(), key=lambda kv: -kv[1])[:4]
+            out.append(f"  {K}on the drive{RESET} " + ", ".join(
+                f"layer {i}: {b / 1e9:.1f} GB" for i, b in worst)
+                + (f" {D}(+{len(pl.disk_by_layer) - 4} more){RESET}"
+                   if len(pl.disk_by_layer) > 4 else ""))
     out.append("")
     out.append(f"{H}PER TOKEN{RESET}  {D}each level is read at its own speed (estimates){RESET}")
     out.append(f"{K}  {'level':<{name_w}} {'bytes/token':>12} {'bandwidth':>11} {'time':>9}{RESET}")
     for lv in pl.levels:
         if not lv.bytes_per_token and lv.name == "disk":
             continue
-        bw = f"{lv.bandwidth_gbs:.0f} GB/s" if lv.bandwidth_gbs else "unknown"
+        bw = (f"{lv.bandwidth_gbs:.0f} GB/s" if lv.bandwidth_gbs and lv.bandwidth_gbs >= 10
+              else f"{lv.bandwidth_gbs:.2g} GB/s" if lv.bandwidth_gbs else "unknown")
         ms = lv.ms_per_token
         t = f"{ms:.1f} ms" if ms is not None else "?"
         out.append(f"  {lv.name:<{name_w}} {_gb(lv.bytes_per_token):>12} {bw:>11} {t:>9}")
@@ -366,7 +386,8 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
     meas = d.get("measured_tok_s")
     line = "  "
     if ceiling:
-        line += f"{K}memory ceiling {RESET}about {ceiling:.0f} tok/s"
+        line += (f"{K}memory ceiling {RESET}about "
+                 + (f"{ceiling:.0f}" if ceiling >= 10 else f"{ceiling:.2g}") + " tok/s")
     if meas:
         line += f"   {K}measured {RESET}{G}{meas:.1f} tok/s{RESET} {D}(/bench){RESET}"
     elif ceiling:

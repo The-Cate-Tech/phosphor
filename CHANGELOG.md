@@ -19,6 +19,23 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.16.3 (2026-12-04): which experts are on the drive, measured
+
+- **CH4 EXPERTS measures what is read from the drive instead of guessing.** A model bigger
+  than the memory there is to spare keeps part of what the processor reads on the drive,
+  and reads it again while it answers. CH4's "disk" level used to be a guess from the
+  sizes. Now Phosphor asks Linux which parts of the model file are in memory (mincore,
+  which reads nothing from the drive), layer by layer, from where each tensor sits in the
+  file: the disk row is measured, the layers whose processor-side part is a quarter or
+  more on the drive are marked **D** on the layer map, and the worst ones are named
+  ("layer 41: 8.0 GB").
+- **What the last answer read from the drive**, from llama-server's own count
+  (/proc/<pid>/io): "3.40 GB read from it, 0.55 GB/s", or "nothing read from it".
+- **The drive by name**: "Samsung SSD 870 EVO 2TB, SATA SSD (sdb)", with SATA SSD told
+  apart from NVMe and a hard disk (each is read at its own speed in the estimate).
+- A model run with `--no-mmap` is copied into memory, so the page cache says nothing
+  about it: the disk level stays an estimate and says so.
+
 ## 0.16.2 (2026-12-04): your chat model asks for pictures; switching back and forth holds
 
 - **A chat model can have pictures drawn.** Gemma 4 and the like read pictures but can't
