@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from . import USER_AGENT
 from .config import DATA_DIR
 
 
@@ -186,7 +187,7 @@ def newest_release(timeout: float = 15.0) -> str:
     browser. Raises OSError when github.com can't be reached."""
     import urllib.request
     req = urllib.request.Request("https://github.com/ggml-org/llama.cpp/releases/latest",
-                                 method="HEAD", headers={"User-Agent": "Phosphor"})
+                                 method="HEAD", headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         final = r.geturl()
     tag = final.rstrip("/").rsplit("/", 1)[-1]
@@ -205,7 +206,7 @@ def build_of_version(version: str, timeout: float = 15.0) -> str:
     import urllib.request
     url = (f"https://github.com/ggml-org/llama.cpp/releases/download/{version}/"
            "nightly-tag.txt")
-    req = urllib.request.Request(url, headers={"User-Agent": "Phosphor"})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             text = r.read(64).decode("ascii", "replace").strip()

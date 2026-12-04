@@ -445,18 +445,32 @@ class PictureChannel(QObject):
         self.say(f"Deleted {gone.name}.")
 
     # ------------------------------------------------------------ drawing
+    def _idle(self) -> None:
+        """A picture drawn from CH6 itself is done: a picture asked for in the chat while
+        it was drawing waits in the window's queue, and goes now."""
+        later = getattr(self.win, "_draw_queued_picture", None)
+        if later is not None and getattr(self.win, "_queued_pictures", None):
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, later)
+
     def draw(self, prompt: str, reply=None) -> None:
         """Draw `prompt` with the picture model chosen. reply (from /image): told each
         note and, at the end, ("media", path, seconds), so the chat shows the picture."""
-        self.reply = reply
         if self.busy:
-            self.say("Still busy; Esc or HUSH stops it.")
+            # checked before taking the new reply: the picture being drawn keeps its own
+            # (a second /image used to take over the first one's "done")
+            if reply is not None:
+                reply("note", "Still drawing the last picture; Esc or HUSH stops it.")
+            else:
+                self.say("Still busy; Esc or HUSH stops it.")
             return
+        self.reply = reply
         if self.model is None or self.plan is None:
             found = self.picture_models()
             if len(found) == 1:
+                # asked for from the chat: choose it without leaving the chat's screen
                 self.open_model(found[0].path, found[0].arch,
-                                getattr(found[0], "family_hint", ""))
+                                getattr(found[0], "family_hint", ""), show=reply is None)
             else:
                 self.say("Pick a picture model first: /model N (the list shows with nothing "
                          "on the screen), or double-click one in MODEL.")
@@ -657,6 +671,8 @@ class PictureChannel(QObject):
             self.say(f"Done in {res.seconds:.0f} s: {res.path.name}")
             if reply is not None:
                 reply("media", res.path, res.seconds)
+            else:
+                self._idle()
         self._background(f"Drawing a {kind}", job, done)
 
     def _on_progress(self, st) -> None:
@@ -701,6 +717,8 @@ class PictureChannel(QObject):
                 reply, self.reply = self.reply, None
                 if reply is not None:
                     reply("failed", msg)
+                else:
+                    self._idle()
                 return
             done(result)
         self.win.run_bg(lambda: work(prog, cancel), finish)

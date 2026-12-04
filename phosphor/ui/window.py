@@ -2109,7 +2109,14 @@ class MainWindow(QMainWindow):
         engine draws it, it appears in the chat, and if the chat model had to make room
         on the card, it is loaded again afterwards, so the conversation carries on with the
         same model instead of leaving you on nothing (or another model)."""
-        before = self.engine.profile if self._unloaded is None else None
+        if self.pictures.busy:  # one at a time: this one waits for the one being drawn
+            self._queued_pictures.append(prompt)
+            self.picture_reply("note", "Queued: it is drawn after the picture being drawn now.")
+            return
+        # the chat model to bring back afterwards: the one loaded now, or, when this is the
+        # second of several pictures, the one the first picture already made room for
+        before = (self.engine.profile if self._unloaded is None
+                  else self._reload_after_picture)
         self._reload_after_picture = before
 
         def reply(kind, *args):

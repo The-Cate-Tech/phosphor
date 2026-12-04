@@ -30,6 +30,7 @@ DEFAULTS: dict = {
         "model": "",  # empty: ask the server which model it serves
         "command": "auto",  # auto: built for this machine's GPU and RAM
         "stop_command": "strata launch --stop",
+        "start_timeout": 600,  # seconds to wait for Strata to load a model before giving up
         "system_prompt": SYSTEM_PROMPT,
         "reasoning_effort": "none",  # none | low | medium | high (Strata's default is high)
         "max_tokens": 700,  # for the answer; thinking gets its own extra budget

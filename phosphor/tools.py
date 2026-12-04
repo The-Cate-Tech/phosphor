@@ -30,11 +30,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable
 
-from . import __version__
 from .llm import POSITIONAL
 
 # Plain on purpose: no links and no names, so a search doesn't say who is asking.
-USER_AGENT = f"Phosphor/{__version__} (local voice assistant)"
+from . import USER_AGENT  # noqa: E402  (the one plain User-Agent)
 BROWSER_UA = ("Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0")
 MAX_BYTES = 1_500_000
 

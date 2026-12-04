@@ -338,6 +338,7 @@ class SimpleView(QWidget):
             line.addWidget(bubble, 0)
             line.addStretch(1)
         self.list.insertLayout(self.list.count(), line)
+        bubble.row = line  # its row in the list, taken out with it (see below)
         self.bubbles.append(bubble)
         self._size(bubble)
         extra = len(self.bubbles) - 600  # a very long session stays light
@@ -346,6 +347,10 @@ class SimpleView(QWidget):
                 old.hide()
                 old.setParent(None)
                 old.deleteLater()
+                row = getattr(old, "row", None)
+                if row is not None:  # the row too: left behind, each kept its spacing
+                    self.list.removeItem(row)
+                    row.deleteLater()
             self.bubbles = self.bubbles[extra:]
 
     def _size(self, bubble: QFrame) -> None:

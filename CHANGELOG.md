@@ -19,6 +19,35 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.16.4 (2026-12-04): a start-to-finish audit
+
+A full pass over the code, scripts and docs, looking for bugs, loose ends and things that
+say one thing and do another. Every finding, fixed or not and why, is in
+[docs/AUDIT-0.16.4.md](docs/AUDIT-0.16.4.md). What changes for you:
+
+- **Pictures asked for from the chat no longer trip over each other.** A second `/image`
+  (or 🖼, or the model's own picture request) while one was drawing took over the first
+  picture's "done": the first picture never showed in the chat. Now the second waits in
+  line and is drawn after the first. A picture asked for from the chat while CH6 drew one
+  of its own is drawn when CH6 finishes, instead of waiting for the next answer.
+- **After several pictures in one answer, the chat model comes back.** The second picture
+  forgot which model had made room for the first, so the chat was left with no model.
+- **The chat stays on screen when a picture model is chosen for you.** With one picture
+  model in the folder, `/image` used to jump to CH6 to choose it.
+- **llama.cpp b12977 is the build installed and packed offline** (was b12774, which can't
+  load Qwen 4: it needs b12969 or newer). Tested on the reference workstation.
+- **Every request Phosphor makes says the same plain User-Agent**, `Phosphor (local AI
+  front-end)`: some parts added the version number, which said more than they needed to.
+- **`get-phosphor.sh` refuses a release name that isn't one** (`..`, slashes, spaces)
+  before it replaces any folder.
+- **`/commands`** works: the README talked about it, and typing it said "unknown".
+- **A very long chat in the Simple view stays light**: old messages were taken away but
+  their empty rows stayed behind.
+- **`[strata] start_timeout`** (how long to wait for Strata to load a model) has a default
+  and is in `config.example.toml`.
+- Docs: CH6-DESIGN.md says how the picture engine is really installed, the offline example
+  names this version.
+
 ## 0.16.3 (2026-12-04): which experts are on the drive, measured
 
 - **CH4 EXPERTS measures what is read from the drive instead of guessing.** A model bigger

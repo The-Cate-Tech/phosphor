@@ -130,7 +130,7 @@ Things to try:
 JOURNAL_ARGS = {"/search", "/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
                 "/theme", "/vram", "/bench", "/link", "/get", "/import", "/doctor"}
 
-COMMANDS = ["/help", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
+COMMANDS = ["/help", "/commands", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/mtp", "/font", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
@@ -332,6 +332,8 @@ class Commands:
 
     def cmd_help(self, arg: str) -> None:
         self.out(HELP)
+
+    cmd_commands = cmd_help  # the README says "/commands": typing it should work
 
     def cmd_tour(self, arg: str) -> None:
         self.out(TOUR)

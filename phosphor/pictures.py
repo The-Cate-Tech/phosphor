@@ -40,7 +40,7 @@ from typing import Callable
 
 
 HF = "https://huggingface.co"
-USER_AGENT = "Phosphor (local AI front-end)"
+from . import USER_AGENT  # noqa: E402  (the one plain User-Agent)
 
 # ------------------------------------------------------------------ the engine
 

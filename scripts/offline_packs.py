@@ -47,7 +47,7 @@ HF = "https://huggingface.co"
 GH = "https://github.com"
 UA = {"User-Agent": "Phosphor (offline pack builder)"}
 
-LLAMA_BUILD = "b12774"  # llama.cpp v1.1.0
+LLAMA_BUILD = "b12977"  # the build get-llama.sh pins (Qwen 4 needs b12969 or newer)
 SDCPP_TAG = "master-995-fd21ecf"
 
 WHISPER = {  # name -> Hugging Face repo (faster-whisper's own table)

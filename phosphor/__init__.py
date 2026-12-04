@@ -2,7 +2,10 @@
 # Copyright (C) 2026 Dennis Godowsky
 """Phosphor: a retro voice front-end for the Strata local LLM engine."""
 
-__version__ = "0.16.3"
+# every request Phosphor makes says only this: no version, no system, nothing about you
+USER_AGENT = "Phosphor (local AI front-end)"
+
+__version__ = "0.16.4"
 
 import os as _os
 

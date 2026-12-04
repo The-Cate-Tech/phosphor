@@ -34,7 +34,7 @@ it first".
 
 | piece | where | what it does |
 |---|---|---|
-| `/image <description>` | `phosphor/ui/commands.py` | draws through the first image server that answers |
+| `/image <description>` | `phosphor/ui/commands.py` | draws on CH6 with its own engine (0.16.1+; before that: the first image server that answers) |
 | `generate_image` tool | `phosphor/tools.py` | lets the chat model ask for a picture (TOOLS: AUTO) |
 | server clients | `phosphor/images.py` | ComfyUI, Automatic1111/Forge/SD.Next, OpenAI images API |
 | preview on CH2 | `picture_cells` in `window.py` | the picture in half-block characters, in the transcript |
@@ -89,7 +89,8 @@ Because `sd-server` speaks the same API families Phosphor's image client already
 handles, stage B is mostly "fetch it, start it, stop it", which Phosphor already does
 for llama.cpp:
 
-- `scripts/get-sd.sh`, modelled on `get-llama.sh`: fetch a release, keep it in
+- *(As built: there is no `scripts/get-sd.sh`; the engine is fetched by
+  `pictures.install_engine` from CH6's own INSTALL button.)* Originally planned: `scripts/get-sd.sh`, modelled on `get-llama.sh`: fetch a release, keep it in
   `~/Phosphor/engines/stable-diffusion.cpp` with its source, keep old builds, pin the
   release Phosphor was tested with.
 - Phosphor starts `sd-server` on 127.0.0.1 only when you draw, and stops it after
