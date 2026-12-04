@@ -1258,6 +1258,12 @@ class MainWindow(QMainWindow):
                 and pictures.family_of(profile.arch, profile.path, hint) is not None):
             self.pictures.open_model(profile.path, profile.arch, hint)  # a picture model: CH6
             return
+        if self.pictures.engine is not None and self.pictures.engine.running():
+            # the picture engine would keep its model in graphics memory, and llama.cpp
+            # would put the chat model's layers in system RAM around it
+            self.pictures.stop_engine()
+            self._note("Stopped the picture engine to free the card for the chat model.",
+                       theme.DIM)
         lm = self.cfg["lmstudio"]
         if profile.is_lmstudio and not profile.api_key:
             profile.api_key = lm.get("api_key", "")

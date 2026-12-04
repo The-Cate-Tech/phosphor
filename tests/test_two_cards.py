@@ -248,3 +248,39 @@ def test_strata_starts_without_the_card_that_is_off(app, win, monkeypatch):
     assert ran[0].startswith("env CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 ")
     assert ran[0].endswith("strata launch --family qwen36")
     assert "without the cards switched off" in printed(win)
+
+
+# ------------------------------------------------------------------ 0.14.2: slower since the second card
+
+def test_cuda_counts_cards_like_nvidia_smi_in_phosphor_and_what_it_starts():
+    import os
+    import phosphor  # noqa: F401  (sets it on import)
+    assert os.environ.get("CUDA_DEVICE_ORDER") == "PCI_BUS_ID"
+
+
+def test_a_model_near_the_edge_of_the_fast_card_is_split_not_spilled_to_ram(monkeypatch):
+    usable = llamacpp.usable_mb(FAST)  # what fits on the 4070 alone
+    spec, why = choose_auto([SLOW, FAST], int(usable * 0.97))  # "fits", by a hair
+    assert spec == "Vulkan1,Vulkan0" and "split" in why
+    spec, _ = choose_auto([SLOW, FAST], int(usable * 0.8))
+    assert spec == "Vulkan1"
+
+
+def test_a_split_fills_the_fast_card_first(monkeypatch):
+    monkeypatch.setattr(llamacpp, "list_devices", lambda exe, **k: [SLOW, FAST])
+    need = int(llamacpp.usable_mb(FAST) + 1000)  # overflows the 4070 by about a gigabyte
+    ts = llamacpp.tensor_split("Vulkan1,Vulkan0", "x", need)
+    fast, slow = (float(x) for x in ts.split(","))
+    assert fast >= 0.8 and slow <= 0.2  # not the third llama.cpp would give the 3050
+    assert llamacpp.tensor_split("Vulkan1,Vulkan0", "x", 10 ** 6) == ""  # RAM either way
+    assert llamacpp.tensor_split("Vulkan1", "x", need) == ""
+
+
+def test_the_stats_image_says_where_the_layers_ran():
+    from phosphor.ui import card
+    base = {"model": "dolphin3-8b", "tok_s": 14.4, "first_token_s": 0.25, "counts": "server"}
+    assert "21 of 33 layers in system RAM" in card.card_lines(
+        {**base, "layers_on_gpu": 12, "layers_total": 33})["second"]
+    assert "all 33 layers on the GPU" in card.card_lines(
+        {**base, "layers_on_gpu": 33, "layers_total": 33})["second"]
+    assert "layers" not in card.card_lines(base)["second"]

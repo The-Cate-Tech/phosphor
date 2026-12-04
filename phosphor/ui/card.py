@@ -89,6 +89,13 @@ def card_lines(d: dict) -> dict:
     if d.get("first_token_s") is not None:
         second.append(f"first word {d['first_token_s']:.2f} s")
     second.append("exact count" if d.get("counts") == "server" else "estimated count")
+    total, on = d.get("layers_total") or 0, d.get("layers_on_gpu")
+    if total and on is not None:
+        # where the layers ran: a model partly in system RAM is slow for that reason, and
+        # a number without this can't be compared with one that ran wholly on the card.
+        # (llama.cpp keeps the token table in RAM always; layers are what counts.)
+        second.append(f"all {total} layers on the GPU" if on >= total
+                      else f"{total - on} of {total} layers in system RAM")
     gpu = []
     if d.get("gpu"):
         gpu.append(d["gpu"] + (f" {d['gpu_mem']}" if d.get("gpu_mem") else ""))
