@@ -6,8 +6,10 @@
 #
 #   ./install.sh                 normal install
 #   ./install.sh --gpu-whisper   also install CUDA libraries so Whisper can use a
-#                                spare NVIDIA GPU (about 1.5 GB download; only
-#                                useful on machines with two NVIDIA cards)
+#                                spare NVIDIA GPU (about 1.5 GB download). Done by
+#                                itself on a machine with two or more NVIDIA cards,
+#                                where Whisper runs on the spare one;
+#                                --no-gpu-whisper skips it there.
 #   ./install.sh --llama=BUILD   which llama.cpp build for the models folder:
 #                                auto (default), cuda, vulkan, rocm, cpu or none
 #   ./install.sh --starter       also download a small starter model that suits
@@ -35,12 +37,13 @@ APPS="$SHARE/applications"
 ICONS="$SHARE/icons/hicolor"
 VOICE="${PHOSPHOR_VOICE:-kokoro}"  # kokoro, or a Piper voice such as en_US-libritts_r-medium
 WHISPER="${PHOSPHOR_WHISPER:-small.en}"
-GPU_WHISPER=0
+GPU_WHISPER=auto
 LLAMA=auto
 STARTER=0
 for arg in "$@"; do
     case "$arg" in
         --gpu-whisper) GPU_WHISPER=1 ;;
+        --no-gpu-whisper) GPU_WHISPER=0 ;;
         --llama=*) LLAMA="${arg#--llama=}" ;;
         --starter) STARTER=1 ;;
         --no-archive) export PHOSPHOR_LLAMA_NOARCHIVE=1 ;;
@@ -143,6 +146,15 @@ fi
 "$PY" -m venv "$VENV"
 "$VENV/bin/python" -m pip install --upgrade --quiet "${PIP_FROM[@]}" pip
 "$VENV/bin/python" -m pip install --upgrade --quiet "${PIP_FROM[@]}" "$SRC"
+if [ "$GPU_WHISPER" = auto ]; then
+    # two NVIDIA cards: Phosphor puts Whisper on the spare one, which needs NVIDIA's CUDA
+    # libraries; without them the first thing you said failed (libcublas.so.12)
+    cards=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU ' || true)
+    if [ "${cards:-0}" -ge 2 ]; then GPU_WHISPER=1; else GPU_WHISPER=0; fi
+    if [ "$GPU_WHISPER" = 1 ]; then
+        echo "two NVIDIA cards: Whisper runs on the spare one, so its CUDA libraries come too (--no-gpu-whisper skips them)"
+    fi
+fi
 if [ "$GPU_WHISPER" = 1 ]; then
     say "Installing CUDA libraries for Whisper on GPU"
     "$VENV/bin/python" -m pip install --upgrade --quiet "${PIP_FROM[@]}" nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
@@ -202,7 +214,9 @@ fi
 
 say "Config"
 # configs written by earlier installers and never edited get replaced quietly
-UNTOUCHED="c3d56b16d2a66403d0963ddea022b95cc046f04a5b778ee0d0de9ac69294999a 1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60 3ad05e02480b0309cfa010d76fe47f5b65c23d6ec098d3027d6c545c497e2b4f b946f74954b9ceae2e43a01792c9214bfa91906e50d92111c8daafca40078774 5c5cd9956f8256490135489520cf068bcf5983d16d77220e4d66a7168ecfa16e 56a042917602ca2a64f69807cb5608aa45fa0dfdfd61fb105c8059f7853266ba 14ffb906ce69b71877eab837e4a3dfd8c31698a9fb2b48de44e1b378d98b24c7 58ece48b35c92fedde77d9d8fc73968732485dc265f5975c3cd9935f318a9827 0e6bd831bcd6f49c5e23ee4afbd3c3eb9702f62905129bb047e0497c9206e3e4 a07a49fc8d413bfa2adaa952d9c1d87dcc3cefba1028456e362d43ca93f2867f 06600091aaf9836d834b31c568dd5eaa6c729733cd61f0d3398910c00d91b039 9c4fd7bc93867731439d219cc5b0f1531e143cb937237ec94e4f3eab775a97b0 3a0b2d1f76947b186f85f57c082d1d266084bc35a4f1e176f971497bbbbd28dd cea06b6e52bb9625e78e119339ab6b140226f4f08a9df71a60b8bd6eff02f092"
+# every config.example.toml ever shipped (and, since 0.16.0, the same files as they read
+# in the published history, where a machine name in one comment was taken out)
+UNTOUCHED="c3d56b16d2a66403d0963ddea022b95cc046f04a5b778ee0d0de9ac69294999a 1d7411ef388f409f42dc4996edf834940ab98479f8abe2e62194aced6995df10 5a5ac96899319fa11188d41b86e26033930fc1d80638174cd86220b7e9e8e7ff eef9eebb16db937ac354ba8b29fbae4d97b694ccffe2fb48bda6517af1150c60 3ad05e02480b0309cfa010d76fe47f5b65c23d6ec098d3027d6c545c497e2b4f b946f74954b9ceae2e43a01792c9214bfa91906e50d92111c8daafca40078774 5c5cd9956f8256490135489520cf068bcf5983d16d77220e4d66a7168ecfa16e 56a042917602ca2a64f69807cb5608aa45fa0dfdfd61fb105c8059f7853266ba 14ffb906ce69b71877eab837e4a3dfd8c31698a9fb2b48de44e1b378d98b24c7 58ece48b35c92fedde77d9d8fc73968732485dc265f5975c3cd9935f318a9827 0e6bd831bcd6f49c5e23ee4afbd3c3eb9702f62905129bb047e0497c9206e3e4 a07a49fc8d413bfa2adaa952d9c1d87dcc3cefba1028456e362d43ca93f2867f 06600091aaf9836d834b31c568dd5eaa6c729733cd61f0d3398910c00d91b039 9c4fd7bc93867731439d219cc5b0f1531e143cb937237ec94e4f3eab775a97b0 3a0b2d1f76947b186f85f57c082d1d266084bc35a4f1e176f971497bbbbd28dd cea06b6e52bb9625e78e119339ab6b140226f4f08a9df71a60b8bd6eff02f092 fb549d56d9b0c420901b33cb76fdc4e6dba235b4fdd318e2d7179804fe858110 09b466fe165cf6792e56baf1598203cfb05f8d1b763eed7b038703b298fcdc36 1a3cad7f8648a725e64c6cf11bacadb095e99fe2f8fbbdc25f54f73be7dcfb1e dd9127ebb2094760f11ce24434e05d432f3c6fc7a5fbd30abb2c14ff7a04fd8b"
 if [ -f "$CONF/config.toml" ]; then
     cur="$(sha256sum "$CONF/config.toml" | cut -d' ' -f1)"
     if cmp -s "$CONF/config.toml" "$SRC/config.example.toml"; then
