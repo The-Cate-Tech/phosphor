@@ -528,6 +528,30 @@ _LOADING = re.compile(r"loading model tensors")
 _MUL = {"": 1, "K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}
 
 
+# llama.cpp's own follow-ups to a failed load: true, but they never say why
+_GENERIC = re.compile(r"exiting due to|failed to load model|load_model: failed|"
+                      r"llama_model_load_from_file|error loading model$|"
+                      r"main: exiting|init: failed to initialize", re.I)
+_STAMP = re.compile(r"^\s*[\d.]+\s+[EWI]\s+")
+
+
+def pick_error(errors: list[str]) -> str:
+    """The error line that says why a load failed. llama.cpp prints the reason first
+    ("llama_model_load: error loading model: missing tensor 'blk.0.attn_k.weight'") and
+    then two or three generic lines ("failed to load model, '/path'"); the generic ones
+    were what Phosphor used to show."""
+    clean = [_STAMP.sub("", e).strip() for e in errors]
+    for e in clean:
+        if "error loading model:" in e:
+            reason = e.split("error loading model:", 1)[1].strip()
+            if reason:
+                return "llama.cpp could not load it: " + reason
+    real = [e for e in clean if e and not _GENERIC.search(e)]
+    if real:
+        return real[0]
+    return clean[-1] if clean else ""
+
+
 @dataclass
 class LoadReport:
     """What the server said while loading: where the bytes went."""
@@ -549,18 +573,27 @@ class LoadReport:
     errors: list[str] = field(default_factory=list)
     ready: bool = False
 
+    @staticmethod
+    def in_ram(name: str) -> bool:
+        """A buffer in system RAM: CPU, CPU_Mapped, CPU_REPACK, AMX, and CUDA_Host (pinned
+        system memory the card reads over the bus: still RAM, not the card's own)."""
+        return name.startswith("CPU") or name == "AMX" or "Host" in name
+
     @property
     def gpu_mb(self) -> float:
-        return sum(v for k, v in self.model_buffers_mb.items() if not k.startswith("CPU")
-                   and k != "AMX")
+        return sum(v for k, v in self.model_buffers_mb.items() if not self.in_ram(k))
 
     @property
     def cpu_mb(self) -> float:
-        return sum(v for k, v in self.model_buffers_mb.items() if k.startswith("CPU")
-                   or k == "AMX")
+        return sum(v for k, v in self.model_buffers_mb.items() if self.in_ram(k))
 
     def devices(self) -> list[str]:
-        return [k for k in self.model_buffers_mb if not k.startswith("CPU") and k != "AMX"]
+        return [k for k in self.model_buffers_mb if not self.in_ram(k)]
+
+    def per_device(self) -> list[tuple[str, float]]:
+        """(device, MB) for each card, the one holding most first."""
+        return sorted(((k, v) for k, v in self.model_buffers_mb.items()
+                       if not self.in_ram(k)), key=lambda kv: -kv[1])
 
     def feed(self, line: str) -> None:
         if _LOADING.search(line):
@@ -714,13 +747,9 @@ class Server:
 
     def last_error(self) -> str:
         with self._lock:
-            # the last error line is usually llama.cpp's generic "exiting due to model
-            # loading error"; the line before it says what actually went wrong
-            real = [e for e in self.report.errors if "exiting due to" not in e]
-            if real:
-                return real[-1]
-            if self.report.errors:
-                return self.report.errors[-1]
+            best = pick_error(self.report.errors)
+            if best:
+                return best
             tail = [ln for ln in self.lines[-8:] if ln.strip()]
         code = self.proc.poll() if self.proc is not None else self.exit_code
         if self.stopped or (code is not None and code < 0

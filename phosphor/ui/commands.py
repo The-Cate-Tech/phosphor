@@ -981,9 +981,8 @@ class Commands:
         self.out(head + "\n" + "\n".join(rows) + "\n" + wrap(legend, self.width))
 
     def _fit(self, p):
-        d = learn.decode(p.key or p.name, params=p.params, quant=p.quant, arch=p.arch)
-        return learn.estimate_fit(p.size_gb, self.win.hw.gpus, self.win.hw.ram_gb,
-                                  params_b=d.size_b, active_b=d.active_b)
+        from .. import models as _models
+        return _models.fit_of(p, self.win.hw, getattr(self.win, "cfg", None))
 
     def cmd_bench(self, arg: str) -> None:
         machine = benchmark.machine_name(self.win.hw)

@@ -512,8 +512,8 @@ class ModelPicker(QDialog):
             rows += row("can", ", ".join(caps))
         fit_html = ""
         if self._hw is not None and p.size_gb and not p.not_chat:
-            fit = learn.estimate_fit(p.size_gb, self._hw.gpus, self._hw.ram_gb,
-                                     params_b=d.size_b, active_b=d.active_b)
+            from .. import models as _models
+            fit = _models.fit_of(p, self._hw, self.cfg)
             fit_html = (f"<p style='color:{FIT_COLOR[fit.verdict]}'>"
                         f"{html.escape(learn.fit_line(fit))}</p>"
                         f"<p style='color:{theme.DIM}'>A rough estimate: the file size plus "

@@ -19,6 +19,7 @@ _SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
 _EXPERT = re.compile(r"\.ffn_(gate|up|down)_exps\.")
 _SHARED_EXPERT = re.compile(r"\.ffn_(gate|up|down)_shexp\.")
 _BLOCK = re.compile(r"^blk\.(\d+)\.")
+_KV = re.compile(r"^blk\.(\d+)\.attn_(k|v)\.weight$")
 
 
 @dataclass
@@ -59,6 +60,8 @@ class ModelInfo:
     family_hint: str = ""  # what the tensors say a picture model is ("minimax_h3")
     table_bytes: int = 0  # a per-layer token table (Qwen4's n-grams, Gemma's PLE): a lookup
     loops: int = 0  # a looped model: how many times it runs its layers per token (0: unknown)
+    kv_bytes_per_token: int = 0  # the conversation memory one token takes (f16 K+V), from
+    # the attention layers' own shapes; 0: can't tell (fused or compressed attention)
     error: str = ""
 
     @property
@@ -133,8 +136,9 @@ class _Field:
 
 
 class _Tensor:
-    def __init__(self, name, n_elements, n_bytes):
+    def __init__(self, name, n_elements, n_bytes, shape=()):
         self.name, self.n_elements, self.n_bytes = name, n_elements, n_bytes
+        self.shape = tuple(int(d) for d in shape)
 
 
 class _FastReader:
@@ -208,11 +212,11 @@ class _FastReader:
                 offsets.append(off)
                 try:
                     block, size = gguf.GGML_QUANT_SIZES[gguf.GGMLQuantizationType(ty)]
-                    t = _Tensor(name, n_el, n_el // block * size)
+                    t = _Tensor(name, n_el, n_el // block * size, dims)
                 except (ValueError, KeyError):
                     # a quant type newer than this gguf package (Q2_0 is 42): size it
                     # from where its data starts and where the next tensor's starts
-                    t = _Tensor(name, n_el, 0)
+                    t = _Tensor(name, n_el, 0, dims)
                     unknown.append((t, off))
                     self.unknown_types.add(ty)
                 self.tensors.append(t)
@@ -259,6 +263,7 @@ def read_info(path: str | Path) -> ModelInfo:
     parts = _parts(path)
     info.parts = len(parts)
     layers: dict[int, LayerBytes] = {}
+    kv_width: dict[tuple[int, str], int] = {}  # (layer, k|v) -> values per token
     for i, part in enumerate(parts):
         try:
             try:
@@ -312,6 +317,10 @@ def read_info(path: str | Path) -> ModelInfo:
             if t.name.startswith("audio_patch_proj"):  # MiniMax-H3, whatever the header says
                 info.family_hint = "minimax_h3"
             m = _BLOCK.match(t.name)
+            kv = _KV.match(t.name)
+            shape = getattr(t, "shape", ())
+            if kv and len(shape) >= 2 and ".nextn." not in t.name:
+                kv_width[(int(kv.group(1)), kv.group(2))] = int(shape[1])
             if m:
                 ly = layers.setdefault(int(m.group(1)), LayerBytes(int(m.group(1))))
                 if _EXPERT.search(t.name):
@@ -325,6 +334,10 @@ def read_info(path: str | Path) -> ModelInfo:
             else:
                 info.output_bytes += n
     info.layers = [layers[k] for k in sorted(layers)]
+    if kv_width:
+        # f16 K and V for every attention layer (hybrid models' linear layers have none).
+        # A looped model runs its layers several times, each pass with its own K and V.
+        info.kv_bytes_per_token = 2 * sum(kv_width.values()) * max(1, info.loops)
     if not info.n_layer:
         info.n_layer = len(info.layers)
     return info
