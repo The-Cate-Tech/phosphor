@@ -48,6 +48,11 @@ else
     SUMS="https://github.com/$REPO/releases/download/$TAG/SHA256SUMS"
 fi
 
+# the tag names a folder that gets replaced below: only a plain version name will do
+case "$TAG" in
+    ""|.|..|*[!A-Za-z0-9._-]*) die "not a release name: '$TAG'" ;;
+esac
+
 WORK="$(mktemp -d -t get-phosphor.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 say "Downloading Phosphor $TAG from github.com/$REPO"
@@ -67,7 +72,7 @@ else
 fi
 
 mkdir -p "$DEST"
-rm -rf "$DEST/$TAG"
+rm -rf "${DEST:?}/${TAG:?}"
 mkdir -p "$DEST/$TAG"
 tar -xzf "$WORK/phosphor-$TAG.tar.gz" -C "$DEST/$TAG" --strip-components=1
 [ -x "$DEST/$TAG/install.sh" ] || die "the archive has no install.sh"

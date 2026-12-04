@@ -709,9 +709,10 @@ def projector_for(model: Path) -> Path | None:
                 named.append((len(stem), p))
         if named:
             return max(named)[1]
+        # not a projector, and either not split into parts or the first part of one
         others = [p for p in folder.glob("*.gguf")
-                  if "mmproj" not in p.name.lower() and not _SHARD.search(p.name)
-                  or (_SHARD.search(p.name) and _SHARD.search(p.name).group(1) == "00001")]
+                  if "mmproj" not in p.name.lower()
+                  and (not _SHARD.search(p.name) or _SHARD.search(p.name).group(1) == "00001")]
         if len(projs) == 1 and len(others) == 1 and others[0] == model:
             return projs[0]
     except OSError:

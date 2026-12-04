@@ -99,3 +99,12 @@ left: on a computer with two NVIDIA cards, Whisper (on the spare card) failed at
 thing you said, because NVIDIA's CUDA libraries weren't installed. Phosphor now checks for
 them, falls back to the processor without losing your words, and installs them itself on
 two-card machines. Tested on the reference workstation: the mic works on the RTX 3050.
+
+**0.16.2 and 0.16.3** made pictures part of the chat (a chat model like Gemma 4 can't draw,
+but it can ask CH6 to, and gets its card back afterwards) and had CH4 measure which experts
+really sit on the drive instead of guessing.
+
+**0.16.4** was a start-to-finish audit before telling people about Phosphor: fifteen
+findings fixed, from pictures that trampled each other's "done" to an install script that
+trusted a version name it was about to delete a folder with. Every finding, and the ones
+that turned out not to be bugs, is in [AUDIT-0.16.4.md](AUDIT-0.16.4.md).

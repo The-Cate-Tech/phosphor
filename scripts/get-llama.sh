@@ -40,7 +40,7 @@ set -euo pipefail
 # number the cards the way nvidia-smi and Phosphor do (by PCI slot), not fastest-first
 export CUDA_DEVICE_ORDER="${CUDA_DEVICE_ORDER:-PCI_BUS_ID}"
 
-PINNED="b12774"  # tested with this Phosphor (llama.cpp v1.1.0)
+PINNED="b12977"  # tested with this Phosphor on the reference workstation (Qwen 4 needs b12969+)
 DATA="${PHOSPHOR_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/phosphor}"
 WANT="${1:-auto}"
 ROOT="$DATA/llama.cpp"
@@ -235,7 +235,7 @@ PHOSPHOR ENGINE ARCHIVE: llama.cpp
 ==================================
 
 Every llama.cpp release Phosphor downloaded is kept here, exactly as published, one
-folder per release (b12017/ ...):
+folder per release (b12774/, b12977/ ...):
 
   llama-<tag>-bin-ubuntu-<kind>-x64.tar.gz   the prebuilt llama-server (cuda, vulkan, cpu...)
   cudart-llama-<tag>-...tar.gz               the CUDA runtime it needs (CUDA builds only)
@@ -245,18 +245,18 @@ folder per release (b12017/ ...):
 With this folder and ~/Phosphor/models you can run local AI with no internet at all.
 Copy both to another drive or your NAS now and then.
 
-Going back to a release in here (works offline):   /llama use b12017
-Install from here without the internet:            PHOSPHOR_LLAMA_OFFLINE=1                                                      ~/.local/share/phosphor/get-llama.sh
+Going back to a release in here (works offline):   /llama use <tag>   (in Phosphor)
+Install from here without the internet:            PHOSPHOR_LLAMA_OFFLINE=1 ~/.local/share/phosphor/get-llama.sh
 
 If the prebuilt files ever stop working on your system, build llama-server from the
 source in here (needs cmake, a C++ compiler; for NVIDIA the CUDA toolkit, for other GPUs
 the Vulkan SDK headers):
 
-  tar xzf llama.cpp-b12017-source.tar.gz && cd llama.cpp-b12017
+  tar xzf llama.cpp-<tag>-source.tar.gz && cd llama.cpp-<tag>
   cmake -B build -DGGML_CUDA=ON          # NVIDIA;  or -DGGML_VULKAN=ON;  or nothing for CPU
   cmake --build build --config Release -j
   # then in ~/.config/phosphor/config.toml, under [llamacpp]:
-  #   command = "/full/path/to/llama.cpp-b12017/build/bin/llama-server"
+  #   command = "/full/path/to/llama.cpp-<tag>/build/bin/llama-server"
 
 llama.cpp is MIT-licensed: this copy is yours to keep, build and share.
 TXT

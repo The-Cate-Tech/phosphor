@@ -258,3 +258,64 @@ def test_waiting_for_the_card_to_let_go(monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/nvidia-smi")
     assert pictures.wait_card_released(4242, timeout=5)
     assert len(calls) == 3  # it waited until the card stopped listing the process
+
+
+# ---------------------------------------------------------------- 0.16.4 audit
+
+
+def test_a_second_picture_waits_and_keeps_the_first_ones_reply(app, win, monkeypatch):
+    pics = win.pictures
+    first = []
+    monkeypatch.setattr(pics, "busy", True)
+    pics.reply = lambda *a: first.append(a)
+    second = []
+    pics.draw("a second fox", reply=lambda *a: second.append(a))
+    assert pics.reply is not None and second and second[0][0] == "note"
+    pics.reply("media", Path("/nonexistent/a.png"), 1.0)
+    assert first and not any(a[0] == "media" for a in second)  # nothing hijacked
+
+
+def test_a_picture_asked_for_while_one_draws_is_queued_then_drawn(app, win, monkeypatch):
+    monkeypatch.setattr(win.pictures, "busy", True)
+    win._queued_pictures.clear()
+    win.draw_in_chat("a lighthouse")
+    assert win._queued_pictures == ["a lighthouse"]
+    drawn = []
+    monkeypatch.setattr(win.pictures, "busy", False)
+    monkeypatch.setattr(win, "draw_in_chat", lambda p: drawn.append(p))
+    win.pictures._idle()  # what CH6 does when its own picture is done
+    pump(app, lambda: bool(drawn), timeout=2)
+    assert drawn == ["a lighthouse"]
+
+
+def test_several_pictures_in_one_turn_still_bring_the_chat_model_back(app, win, monkeypatch):
+    prof = _chat_model(win, monkeypatch)
+    reloads = []
+    monkeypatch.setattr(win, "reload_model", lambda: reloads.append(1))
+
+    def fake_draw(prompt, reply=None):
+        win._unloaded = prof
+        reply("media", Path("/nonexistent/pic.png"), 2.0)
+    monkeypatch.setattr(win.pictures, "draw", fake_draw)
+    win._queued_pictures[:] = ["second"]
+    win.draw_in_chat("first")
+    pump(app, lambda: bool(reloads), timeout=2)
+    assert reloads == [1] and win._queued_pictures == []
+    win._unloaded = None
+
+
+def test_a_long_session_takes_old_rows_out_with_their_bubbles(app, win):
+    sv = win.simple
+    sv.clear()
+    for i in range(610):
+        sv.receive("print", f"line {i}", "note")
+    settle(app)
+    assert len(sv.bubbles) <= 600
+    assert sv.list.count() <= 600 + 5  # rows don't pile up behind the bubbles
+
+
+def test_commands_is_the_same_as_help(app, win):
+    n = len(bubbles(win))
+    win._send_text("/commands")
+    settle(app)
+    assert any(b.role == "print" and "/help" in b.text for b in bubbles(win)[n:])

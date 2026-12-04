@@ -34,14 +34,14 @@ def choice(tmp_path, want="auto", driver=None, cap=None, vulkan=False):
 
 @pytest.mark.skipif(os.uname().machine != "x86_64", reason="asset names checked for x64")
 @pytest.mark.parametrize("args,expect", [
-    (dict(driver=580, cap="8.9"), "cuda-13.5 llama-b12774-bin-ubuntu-cuda-13.5-x64.tar.gz"),
-    (dict(driver=580, cap="8.9\n6.1"), "cuda-12.8 llama-b12774-bin-ubuntu-cuda-12.8-x64.tar.gz"),
-    (dict(driver=575, cap="7.5"), "cuda-12.8 llama-b12774-bin-ubuntu-cuda-12.8-x64.tar.gz"),
-    (dict(driver=550, cap="8.6", vulkan=True), "vulkan llama-b12774-bin-ubuntu-vulkan-x64.tar.gz"),
-    (dict(vulkan=True), "vulkan llama-b12774-bin-ubuntu-vulkan-x64.tar.gz"),
-    (dict(), "cpu llama-b12774-bin-ubuntu-x64.tar.gz"),
-    (dict(want="rocm"), "rocm llama-b12774-bin-ubuntu-rocm-10.0-x64.tar.gz"),
-    (dict(want="vulkan", driver=580, cap="8.9"), "vulkan llama-b12774-bin-ubuntu-vulkan-x64.tar.gz"),
+    (dict(driver=580, cap="8.9"), "cuda-13.5 llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz"),
+    (dict(driver=580, cap="8.9\n6.1"), "cuda-12.8 llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz"),
+    (dict(driver=575, cap="7.5"), "cuda-12.8 llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz"),
+    (dict(driver=550, cap="8.6", vulkan=True), "vulkan llama-b12977-bin-ubuntu-vulkan-x64.tar.gz"),
+    (dict(vulkan=True), "vulkan llama-b12977-bin-ubuntu-vulkan-x64.tar.gz"),
+    (dict(), "cpu llama-b12977-bin-ubuntu-x64.tar.gz"),
+    (dict(want="rocm"), "rocm llama-b12977-bin-ubuntu-rocm-10.0-x64.tar.gz"),
+    (dict(want="vulkan", driver=580, cap="8.9"), "vulkan llama-b12977-bin-ubuntu-vulkan-x64.tar.gz"),
 ])
 def test_build_choice(tmp_path, args, expect):
     rc, out, _ = choice(tmp_path, **args)

@@ -14,6 +14,7 @@ model = ""   # empty = use whatever model the server reports
 # Or write your own full command here.
 command = "auto"
 stop_command = "strata launch --stop"
+start_timeout = 600        # seconds to wait for a model to load before giving up
 # How long the model thinks before it answers: none, low, medium, high.
 # none answers right away (best for voice). Thinking is shown in the transcript,
 # never spoken, and gets its own token budget on top of max_tokens. If thinking
