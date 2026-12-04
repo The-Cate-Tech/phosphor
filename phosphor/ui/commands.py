@@ -80,7 +80,7 @@ HELP = """## PHOSPHOR COMMANDS
   /save              save the conversation as a Markdown file
   /copy [what]       the last answer; all, screen, raw, log, stats or bench
   /link [on|pair]    Phosphor Link: your phone or another computer, over Tailscale
-  /remote [add CODE] use another Phosphor's models (the workstation's, say) through its link
+  /remote [add CODE] use another Phosphor's models (a bigger computer's) through its link
   /about             who made Phosphor, and where to find them
   /theme [name]      how Phosphor looks: crt, modern, glass or synthwave (LOOK button)
   /raw [n]           what was really sent and streamed in the last exchange

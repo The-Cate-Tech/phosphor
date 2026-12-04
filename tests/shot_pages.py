@@ -4,7 +4,7 @@
 CH3 STATS, CH4 EXPERTS, the MODEL window, and an example /card.
 
 The sandbox has no GPU, so the hardware readings, the model file's layout and the
-engine's load report are stand-ins shaped like the workstation (5900X, RTX 4070 Ti Super plus an
+engine's load report are stand-ins shaped like the reference workstation (5900X, RTX 4070 Ti Super plus an
 RTX 4060 in the chipset slot) running a 30B mixture of experts with half its experts in
 system RAM. The pages, the window and the engine plumbing are the real ones.
 
@@ -136,7 +136,7 @@ win = window_mod.MainWindow(cfg, load_registry(), hw=HW)
 win.resize(1440, 900)
 win.show()
 win.model_info = lambda path: info  # the stand-in layout above
-# the stand-in llama-server has no CUDA libraries beside it; say what Workstation would have
+# the stand-in llama-server has no CUDA libraries beside it; say what the reference workstation would have
 llamacpp.backend_of = lambda exe: "cuda"
 llamacpp.build_of = lambda exe: "b12017"
 
