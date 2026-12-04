@@ -19,6 +19,19 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.15.3 (2026-12-04): MODEL opens without freezing; Qwen 4 and broken files explained
+
+- **MODEL no longer freezes the window for two seconds.** Every time it opened, it read
+  all 80-odd model headers again through a memory map; on a drive that isn't in memory,
+  each read held Python's lock and the window waited. Headers are now read with plain
+  file reads and kept until the file changes.
+- **Qwen 4 says it needs a newer llama.cpp before you try.** Its tokenizer ('qwen4')
+  arrived in llama.cpp b12969; b12774 refuses it. MODEL now checks the tokenizer
+  name against the build, the way it already checked the architecture.
+- **A file with a missing piece says so plainly**, and that a newer llama.cpp won't help
+  (Inkling-2-Mini-Heretic-UD-Q2_K_XL lacks layer 24's attention weights).
+- The installer lists the cards in the same order as Phosphor and nvidia-smi.
+
 ## 0.15.2 (2026-12-04): a failed load says why, and models stay on the fast card
 
 - **A model that won't load says why.** llama.cpp prints the reason first ("error

@@ -64,3 +64,48 @@ def test_token_table_is_left_out_of_the_card_estimate():
     p = models.Profile(name="q", source="folder", kind="llamacpp", key="q.gguf", path="/x/q.gguf",
                        size_gb=33.1, table_gb=11.5, kv_gb_per_1k=0.01)
     assert models.fit_of(p, hw, {}).need_gb < 23
+
+
+def test_failures_are_explained():
+    q = llamacpp.pick_error(["0.1 E llama_model_load: error loading model: error loading "
+                             "model vocabulary: unknown pre-tokenizer type: 'qwen4'"])
+    assert "'qwen4'" in q and "/llama use" in q
+    ink = llamacpp.pick_error(["0.1 E llama_model_load: error loading model: "
+                               "check_tensor_dims: tensor 'blk.24.attn_q.weight' not found"])
+    assert "blk.24.attn_q.weight" in ink and "won't help" in ink
+
+
+def test_unknown_pre_tokenizer_blocks_before_loading(tmp_path):
+    from phosphor import compat
+    folder = tmp_path / "b12774"
+    folder.mkdir()
+    exe = folder / "llama-server"
+    exe.write_bytes(b"#!")
+    (folder / "libllama.so").write_bytes(b"llama\0qwen2\0gemma\0qwen4exp\0qwen35\0")
+    model = tmp_path / "Qwen4.gguf"
+    model.write_bytes(b"x")
+    v = compat.check(str(model), str(exe), arch="qwen4exp", tokenizer_pre="qwen4")
+    assert v is not None and v.kind == "newer" and v.blocks and "'qwen4'" in v.why
+    assert compat.check(str(model), str(exe), arch="qwen4exp", tokenizer_pre="qwen35") is None
+
+
+def test_header_cache_and_plain_reads(tmp_path):
+    import struct
+    from phosphor import gguf_info
+
+    def s(x):
+        b = x.encode()
+        return struct.pack("<Q", len(b)) + b
+    head = b"GGUF" + struct.pack("<IQQ", 3, 1, 2)
+    head += s("general.architecture") + struct.pack("<I", 8) + s("llama")
+    head += s("tokenizer.ggml.pre") + struct.pack("<I", 8) + s("qwen4")
+    head += s("blk.0.attn_k.weight") + struct.pack("<I", 2) + struct.pack("<QQ", 4096, 1024)
+    head += struct.pack("<IQ", 0, 0)
+    f = tmp_path / "t.gguf"
+    f.write_bytes(head + b"\0" * (32 - len(head) % 32) + b"\0" * (4096 * 1024 * 4))
+    info = gguf_info.read_info(f)
+    assert not info.error, info.error
+    assert info.tokenizer_pre == "qwen4"
+    assert info.kv_bytes_per_token == 2 * 1024  # k only here: 1,024 values, f16
+    info.arch = "changed"
+    assert gguf_info.read_info(f).arch == "llama"  # the cache hands out copies

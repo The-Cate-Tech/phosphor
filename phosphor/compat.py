@@ -151,7 +151,7 @@ def what_it_is(info) -> str:
 
 def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
           header_error: str = "", new_quants: str = "", family_hint: str = "",
-          missing_parts: str = "") -> Verdict | None:
+          missing_parts: str = "", tokenizer_pre: str = "") -> Verdict | None:
     """Everything known about whether the file at `path` (whose header said `arch`) will
     run on the llama-server `exe`. None: nothing against it."""
     from . import llamacpp, loadfail
@@ -223,6 +223,15 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
                        f"Its architecture, '{arch}', isn't in llama.cpp {build or 'here'}: "
                        "the model is newer than this build. /llama update fetches the newest "
                        "llama.cpp (the current one is kept; /llama use goes back).")
+    # the architecture can be known and its tokenizer not: Qwen 4 ran as qwen4exp before
+    # llama.cpp learned its 'qwen4' pre-tokenizer (b12969)
+    if tokenizer_pre and tokenizer_pre != "default" and knows_arch(tokenizer_pre, exe) is False:
+        return Verdict("newer", "needs a newer llama.cpp",
+                       f"Its tokenizer, '{tokenizer_pre}', isn't in llama.cpp {build or 'here'}: "
+                       "the model is newer than this build, and llama.cpp refuses to load "
+                       "it. /llama update fetches the newest release; if that is still too "
+                       "old, /llama use with a newer build number (from github.com/ggml-org/"
+                       "llama.cpp/releases) fetches that one.", blocks=True)
     return None
 
 
@@ -233,7 +242,7 @@ def check_file(path: str, exe: str | None) -> Verdict | None:
     return check(path, exe, arch=info.arch, header_error=info.error,
                  not_chat="" if info.error or is_chat_model(info) else what_it_is(info),
                  new_quants=", ".join(NEW_GGML_TYPES.get(t, f"type {t}") for t in info.new_types),
-                 family_hint=info.family_hint)
+                 family_hint=info.family_hint, tokenizer_pre=info.tokenizer_pre)
 
 
 def check_profile(profile, exe: str | None) -> Verdict | None:
@@ -243,4 +252,5 @@ def check_profile(profile, exe: str | None) -> Verdict | None:
                  header_error=profile.header_error,
                  new_quants=getattr(profile, "new_quants", ""),
                  family_hint=getattr(profile, "family_hint", ""),
-                 missing_parts=getattr(profile, "missing_parts", ""))
+                 missing_parts=getattr(profile, "missing_parts", ""),
+                 tokenizer_pre=getattr(profile, "tokenizer_pre", ""))
