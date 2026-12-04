@@ -1930,7 +1930,19 @@ class MainWindow(QMainWindow):
               "transcribing": "transcribing…", "thinking": "thinking…",
               "searching": "searching…", "speaking": "speaking"}
 
+    def _llama_pid(self) -> int | None:
+        srv = llamacpp.current
+        proc = getattr(srv, "proc", None) if srv is not None and srv.running else None
+        return getattr(proc, "pid", None)
+
     def _on_state(self, state: str) -> None:
+        # what llama-server reads from the drive while it answers: at "thinking" the count
+        # starts, and the answer's end (_on_turn_done) takes the difference
+        if state in ("thinking", "THINK", "think") and getattr(self, "_io_start", None) is None:
+            from .. import residency
+            pid = self._llama_pid()
+            got = residency.read_bytes(pid)
+            self._io_start = (pid, got, time.monotonic()) if got is not None else None
         self.lamps.set_state(state)
         self.term.set_chat_status(self.STATUS.get(state, ""))
 
@@ -2253,6 +2265,14 @@ class MainWindow(QMainWindow):
         self._section = None
         self._answer_open = False
         self._last_turn = dict(stats)
+        start, self._io_start = getattr(self, "_io_start", None), None
+        if start is not None:
+            from .. import residency
+            pid, before, t0 = start
+            after = residency.read_bytes(pid)
+            if after is not None and pid == self._llama_pid():
+                self._last_turn["disk_read_gb"] = max(0, after - before) / 1e9
+                self._last_turn["disk_read_s"] = max(0.001, time.monotonic() - t0)
         self._last_turn["thought_chars"] = self._turn_chars["thought"]
         self._last_turn["answer_chars"] = self._turn_chars["answer"]
         st = self._stats
@@ -2424,6 +2444,24 @@ class MainWindow(QMainWindow):
                 card["cpu_moe"] = "all layers" if prof.cpu_moe < 0 else f"first {prof.cpu_moe} layers"
         return card
 
+    def _residency_now(self, info, path: str):
+        """The page-cache measurement for the model on screen (residency.py): the last
+        one taken, while a fresh one is taken in the background at most every 5 s."""
+        from .. import residency
+        cached = getattr(self, "_residency", None)
+        key, when, res = cached if cached else (None, 0.0, None)
+        busy = getattr(self, "_residency_busy", False)
+        if not busy and (key != path or time.monotonic() - when > 5.0) and info.layer_ranges:
+            self._residency_busy = True
+            ranges = info.layer_ranges
+
+            def done(r) -> None:
+                self._residency_busy = False
+                self._residency = (path, time.monotonic(),
+                                   r if isinstance(r, residency.Residency) else None)
+            self.run_bg(lambda: residency.measure(ranges), done)
+        return res if key == path else None
+
     def _placement(self):
         """(ModelInfo, Placement or None, LoadReport or None) for the current model."""
         if not self.experts_enabled:
@@ -2436,9 +2474,15 @@ class MainWindow(QMainWindow):
         if info is None or info.error or prof is None or not prof.is_folder:
             return info, None, rep
         storage = hardware.storage_of(prof.path)
+        res = self._residency_now(info, prof.path) if rep is not None else None
         pl = placement.estimate(info, self.hw.gpus, self.hw.ram_gb, report=rep,
                                 cpu_moe=prof.cpu_moe, storage_kind=storage["kind"],
-                                device_names=(rep.devices() if rep is not None else []))
+                                device_names=(rep.devices() if rep is not None else []),
+                                residency=res)
+        pl.drive = storage
+        if self._last_turn.get("disk_read_gb") is not None:
+            pl.disk_read_gb = self._last_turn["disk_read_gb"]
+            pl.disk_read_s = self._last_turn.get("disk_read_s")
         return info, pl, rep
 
     def _measured_speed(self) -> float | None:

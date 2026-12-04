@@ -24,7 +24,7 @@ from . import learn
 from .gguf_info import ModelInfo
 
 RAM_GBS = learn.RAM_BANDWIDTH
-DISK_GBS = {"NVMe SSD": 3.0, "SSD": 0.5, "HDD": 0.15, "unknown": 1.0}
+DISK_GBS = {"NVMe SSD": 3.0, "SATA SSD": 0.5, "SSD": 0.5, "HDD": 0.15, "unknown": 1.0}
 
 
 @dataclass
@@ -49,6 +49,11 @@ class Placement:
     layer_map: list[str] = field(default_factory=list)  # per layer: a one-letter code
     legend: dict[str, str] = field(default_factory=dict)  # code -> device
     experts_on_cpu_layers: int = 0  # layers whose experts live in RAM
+    disk_measured: bool = False  # the disk level is measured (page cache), not estimated
+    disk_by_layer: dict = field(default_factory=dict)  # layer -> bytes on the drive
+    drive: dict = field(default_factory=dict)  # hardware.storage_of() for the model file
+    disk_read_gb: float | None = None  # read from the drive during the last answer
+    disk_read_s: float | None = None  # how long that answer took
     layers_on_cpu: int = 0  # whole layers in RAM
     source: str = ""  # how the map was worked out
     notes: list[str] = field(default_factory=list)
@@ -101,12 +106,24 @@ def _bw(name: str, gpus: list) -> float | None:
     return learn.gpu_bandwidth(name)
 
 
+def mapped(report) -> bool:
+    """Does the engine read the model file through a memory map (so the page cache says
+    what is in memory)? llama.cpp's default; --no-mmap copies it into memory instead."""
+    if report is None or not report.model_buffers_mb:
+        return True
+    names = list(report.model_buffers_mb)
+    return any("Mapped" in n for n in names) or not any(n.upper().startswith("CPU")
+                                                       for n in names)
+
+
 def estimate(info: ModelInfo, gpus: list, ram_gb: float, report=None, device_names=None,
-             cpu_moe: int = 0, storage_kind: str = "unknown") -> Placement:
+             cpu_moe: int = 0, storage_kind: str = "unknown", residency=None) -> Placement:
     """info: the model file. gpus: hardware.GPU list (for bandwidth). report: the
     llama-server LoadReport, when Phosphor started the engine. device_names: which
     llama.cpp devices were used (['CUDA0'] ...), in report order; empty = CPU only.
-    cpu_moe: the --n-cpu-moe setting (-1 = all experts on the CPU)."""
+    cpu_moe: the --n-cpu-moe setting (-1 = all experts on the CPU).
+    residency: a residency.Residency measured from the page cache: then the drive's share
+    is what is really not in memory, layer by layer, instead of a guess from the sizes."""
     pl = Placement()
     n = max(1, info.n_layer or len(info.layers))
     used_frac = (info.n_expert_used / info.n_expert) if info.is_moe and info.n_expert else 1.0
@@ -192,8 +209,46 @@ def estimate(info: ModelInfo, gpus: list, ram_gb: float, report=None, device_nam
 
     # spill to disk: what does not fit in RAM (after VRAM) is paged from the drive
     ram_bytes = bytes_at.get("RAM", 0)
-    ram_room = max(0.0, ram_gb * 0.75) * 1e9
-    disk_bytes = int(max(0, ram_bytes - ram_room)) if ram_gb else 0
+    if residency is not None and mapped(report):
+        # measured: the bytes the processor reads that aren't in the page cache now
+        disk_bytes = disk_tok = 0
+        for i in range(n):
+            lr = residency.layers.get(i)
+            if lr is None:
+                continue
+            if layer_dev[i] == "RAM":
+                here, exp = lr.on_drive, lr.expert_on_drive
+                tok = (here - exp) + int(exp * used_frac)
+            elif info.is_moe and i < experts_cpu:
+                here = lr.expert_on_drive
+                tok = int(here * used_frac)
+            else:
+                continue
+            if here:
+                pl.disk_by_layer[i] = here
+                disk_bytes += here
+                disk_tok += tok
+        disk_bytes = min(disk_bytes, ram_bytes)
+        pl.disk_measured = True
+        if disk_bytes:
+            bytes_at["disk"] = disk_bytes
+            bytes_at["RAM"] = ram_bytes - disk_bytes
+            per_token_at["disk"] = min(disk_tok, per_token_at.get("RAM", 0))
+            per_token_at["RAM"] = per_token_at.get("RAM", 0) - per_token_at["disk"]
+            pl.notes.append(f"Measured: {disk_bytes / 1e9:.1f} GB of what the processor reads "
+                            "isn't in memory, so it comes from the drive while it answers. "
+                            "Layers marked D on the map.")
+        for i, here in pl.disk_by_layer.items():
+            lr = residency.layers[i]
+            whole = lr.total if layer_dev[i] == "RAM" else lr.expert_total
+            if whole and here / whole >= 0.25 and i < len(pl.layer_map):
+                pl.layer_map[i] = "D"
+        if any(c == "D" for c in pl.layer_map):
+            pl.legend["D"] = "its system-RAM part a quarter or more on the drive"
+        disk_bytes = 0  # handled
+    else:
+        ram_room = max(0.0, ram_gb * 0.75) * 1e9
+        disk_bytes = int(max(0, ram_bytes - ram_room)) if ram_gb else 0
     if disk_bytes:
         frac = disk_bytes / ram_bytes if ram_bytes else 0
         per_token_at["disk"] = int(per_token_at.get("RAM", 0) * frac)
