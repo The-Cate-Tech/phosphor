@@ -20,10 +20,10 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 Three ways, the same Phosphor:
 
-**The AppImage** (nothing to install): download `Phosphor-0.12.5-x86_64.AppImage`, then
+**The AppImage** (nothing to install): download `Phosphor-0.13.0-x86_64.AppImage`, then
 
 ```bash
-chmod +x Phosphor-0.12.5-x86_64.AppImage && ./Phosphor-0.12.5-x86_64.AppImage
+chmod +x Phosphor-0.13.0-x86_64.AppImage && ./Phosphor-0.13.0-x86_64.AppImage
 ```
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
@@ -149,6 +149,9 @@ Type these on CH2 (or in the text box). Tab completes them.
 | `/fit [name]` | which of your models fit in graphics memory, and roughly how fast they'll run (below) |
 | `/bench`, `/bench full`, `/bench list` | measures the current model (below) and keeps a speed board of your models in `~/.local/share/phosphor/bench.csv` |
 | `/gpu [n, all, cpu]` | lists your graphics cards with their PCIe links and what llama.cpp sees, or moves a folder model to another card |
+| `/gpu off n`, `/gpu on n` | switches a card off for Phosphor: its own engine, Strata and Whisper leave it alone (a slow second card, say) until you switch it back on |
+| `/mtp [on, off, 1-4]` | multi-token prediction: a model with MTP heads drafts its next tokens and checks them in one pass, often 25-65% faster; for Strata, its own `--mtp` switch |
+| `/font [screen, ui] name`, `/font size n` | the screen's font and the interface's, chosen separately; `/font` lists them |
 | `/context [n]`, `/moe [n, all]` | context size, and how many layers keep their experts in system RAM, for a folder model |
 | `/folder [add, remove, open, scan]` | your models folders and what is in them |
 | `/welcome` | the first-start screen again: where your models are, and (AppImage) the app menu |
@@ -223,7 +226,8 @@ Each file's header is read when the folder is scanned, so the list shows what is
 
 For a folder model the MODEL window has three more settings, also on CH2:
 
-- **Run on** (`/gpu`): every card llama.cpp sees, one card, all cards split by layers, or the CPU only. Phosphor matches your choice to llama.cpp's own device names (`CUDA1`, `Vulkan0`) by name and memory when it starts the server.
+- **Run on** (`/gpu`): auto (the fastest card alone when the model fits there, every card fastest first when it doesn't), one card, all cards split by layers, or the CPU only. Phosphor matches your choice to llama.cpp's own device names (`CUDA1`, `Vulkan0`) by name and memory when it starts the server, and says which card it chose. A card switched off with `/gpu off n` is never used, whatever is picked.
+- **MTP** (`/mtp`): on by itself when the model's file has multi-token prediction heads (often published with `-MTP` in the name) and your llama.cpp build knows `draft-mtp`. Benchmarks and the stats image say when it was on, since it changes the speed.
 - **Context** (`/context`): 0 keeps the model's default, trimmed by llama.cpp to what fits.
 - **Experts in RAM** (`/moe`): for a mixture of experts bigger than the card, keep the first N layers' experts in system RAM, or all of them (Strata's approach).
 
@@ -340,6 +344,22 @@ The **LOOK** button (beside BARGE-IN) steps through four looks, live; `/theme` l
 Each look covers everything: the panel, the screen's colours (the CH2 to CH4 pages included), the monitor case, the scopes, the gauges and the stat card. GLASS needs a see-through window, which has to be set before the window first opens: switch to it and it fully takes effect the next time Phosphor starts. It relies on your desktop's compositor (GNOME and KDE have one); without one the see-through parts show black. The CRT look still follows `scanlines`, `bloom` and `phosphor` (color, green or amber) in `[ui]`.
 
 *The GLASS picture is laid over a made-up desktop so the effect shows.*
+
+### Fonts: `/font`
+
+The screen (the chat, logs and pages) and the interface (buttons, labels) each take a
+font of their own, in every look: `/font` lists them, `/font screen vt323` and
+`/font ui inter` pick one, `/font size 14` sets the screen's size, `/font reset` goes back.
+They all ship with Phosphor under the SIL Open Font License, so nothing is downloaded:
+
+- **Modern:** JetBrains Mono, IBM Plex Mono, Share Tech Mono, and Inter for the interface.
+- **Retro:** VT323, the dot-matrix letters of a 1980s DEC terminal.
+- **Bleeding:** Creepster and Nosifer, letters that drip. They aren't monospaced, so the
+  screen's columns run a little ragged; Nosifer is wide, best at a smaller size.
+
+| VT323 | Creepster, screen and buttons |
+|---|---|
+| ![VT323](docs/looks/font-vt323.png) | ![Creepster](docs/looks/font-creepster.png) |
 
 ## `/compare` and `/card`
 

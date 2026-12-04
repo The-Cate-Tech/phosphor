@@ -61,6 +61,9 @@ HELP = """## PHOSPHOR COMMANDS
   /compare 1 2       the same question to two models, side by side
   /card [pick]       your last benchmark as a picture (pick: choose the folder)
   /gpu [n|all|cpu]   your graphics cards, or run the folder model on one
+  /gpu off|on n      switch a card off for Phosphor (its engine, Strata, Whisper)
+  /mtp [on|off|1-4]  multi-token prediction: faster answers from models with MTP heads
+  /font [screen|ui] name   the screen's or the interface's font; /font size 14
   /context [n]       context size for a folder model (0 = its default)
   /moe [n|all|0]     keep the first n layers' experts in system RAM
   /experts [on|off]  CH4, where the model's bytes live
@@ -125,7 +128,7 @@ JOURNAL_ARGS = {"/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "
 
 COMMANDS = ["/help", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
-            "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/context", "/moe",
+            "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/mtp", "/font", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
             "/doctor", "/compare", "/card", "/about", "/theme", "/look", "/tools", "/image", "/task", "/pick",
             "/manifest", "/verify", "/link", "/remote",
@@ -228,8 +231,10 @@ class Commands:
             "/theme": list(theme.ORDER),
             "/card": ["pick"],
             "/look": list(theme.ORDER),
-            "/gpu": ["all", "cpu", "auto"] + [str(g.index) for g in self.win.hw.gpus],
+            "/gpu": ["all", "cpu", "auto", "off", "on"] + [str(g.index) for g in self.win.hw.gpus],
             "/moe": ["0", "all"],
+            "/mtp": ["on", "off", "auto", "1", "2", "3", "4"],
+            "/font": ["screen", "ui", "size", "reset"],
             "/folder": ["add", "remove", "open", "scan"],
             "/menu": ["add", "remove"],
             "/bug": ["open"],
@@ -1164,14 +1169,20 @@ class Commands:
     def cmd_gpu(self, arg: str) -> None:
         hw = self.win.hw
         a = arg.lower().strip()
+        from .. import cards
+        words = a.split()
+        if words and words[0] in ("off", "on"):
+            self._gpu_switch(words[0] == "off", words[1:])
+            return
         if not a:
             lines = []
             for g in hw.gpus:
                 kind = "integrated" if g.integrated else g.vendor.upper()
                 pcie = f"PCIe {g.pcie}" if g.pcie else "PCIe unknown"
                 bw = learn.gpu_bandwidth(g.name)
-                lines.append(f"  {g.index}  {g.short:<26} {g.vram_mb / 1024:5.1f} GB  {kind:<10} "
-                             f"{pcie}" + (f"  ~{bw:.0f} GB/s" if bw else ""))
+                state = "OFF" if cards.is_off(g) else "on "
+                lines.append(f"  {g.index}  {state}  {g.short:<26} {g.vram_mb / 1024:5.1f} GB  "
+                             f"{kind:<10} {pcie}" + (f"  ~{bw:.0f} GB/s" if bw else ""))
             if not lines:
                 lines.append("  none found: models run on the CPU")
             self.out("## GRAPHICS CARDS\n" + "\n".join(lines))
@@ -1185,6 +1196,9 @@ class Commands:
             else:
                 self.say("Pick a card for a folder model with /gpu N. /explain pcie says "
                          "what the link means.")
+            if len(hw.gpus) > 1:
+                self.say("/gpu off N switches a card off for Phosphor: its own engine, Strata "
+                         "and Whisper leave it alone until /gpu on N.")
             self._show_engine_devices()
             return
         prof = self._folder_profile("Choosing the graphics card")
@@ -1201,6 +1215,32 @@ class Commands:
             return
         prof.device = spec
         self._restart(prof, f"Device: {llamacpp.describe_device(spec, hw.gpus)}.")
+
+    def _gpu_switch(self, off: bool, args: list[str]) -> None:
+        """/gpu off N, /gpu on N: a card Phosphor leaves alone everywhere (cards.py)."""
+        from .. import cards
+        hw = self.win.hw
+        if not args or not args[0].isdigit():
+            self.out(f"Which card? /gpu {'off' if off else 'on'} N, with N from /gpu.", "error")
+            return
+        idx = int(args[0])
+        gpu = next((g for g in hw.gpus if g.index == idx), None)
+        if gpu is None:
+            self.out(f"No GPU {idx}. /gpu lists them.", "error")
+            return
+        if off and not [g for g in cards.usable(hw.gpus) if g is not gpu and not g.integrated]:
+            self.say(f"Switching off {gpu.short} leaves no graphics card on: models will run on "
+                     "the CPU, which is much slower.")
+        cards.set_off(gpu, off)
+        self.say(f"GPU {idx} ({gpu.short}) is {'off' if off else 'on'} for Phosphor: "
+                 + ("its own engine, Strata and Whisper leave it alone from the next load. "
+                    if off else "it can be used again from the next load. ")
+                 + "Other programs on this computer are not affected.")
+        prof = self.win.engine.profile
+        if prof is not None and prof.is_folder and self.win.server_online():
+            self._restart(prof, "Loading the model again on the cards that are on.")
+        elif prof is not None and prof.kind == "strata":
+            self.say("Strata keeps its cards until it restarts: ⏏ UNLOAD then ↻ RELOAD.")
 
     def _show_engine_devices(self) -> None:
         exe = llamacpp.server_binary(self.win.cfg)
@@ -1239,6 +1279,107 @@ class Commands:
         n = int(digits) * mult
         prof.want_context = n
         self._restart(prof, f"Context: {n:,} tokens." if n else "Context: the model's default.")
+
+    def cmd_mtp(self, arg: str) -> None:
+        """/mtp: multi-token prediction. A model with MTP heads drafts its next few tokens
+        and checks them in one pass: often 25-65% faster. Folder models: llama.cpp's
+        draft-mtp. Strata: its own --mtp switch, at its next start."""
+        a = arg.lower().strip()
+        prof = self.win.engine.profile
+        if prof is None or prof.kind == "strata":
+            self._strata_mtp(a)
+            return
+        prof = self._folder_profile("Multi-token prediction")
+        if prof is None:
+            return
+        exe = llamacpp.server_binary(self.win.cfg)
+        if not a:
+            on, why = models.mtp_state(prof, exe) if exe else (False, "llama-server isn't installed.")
+            self.say(why + ("" if on or not prof.mtp_heads else
+                            " /bench before and after shows what it gains on your card."))
+            return
+        if a in ("on", "off", "auto"):
+            prof.mtp = a
+        elif a.isdigit() and 1 <= int(a) <= 4:
+            prof.mtp, prof.mtp_draft = ("on" if prof.mtp == "off" else prof.mtp), int(a)
+        else:
+            self.out("/mtp on, /mtp off, /mtp auto, or /mtp 1 to 4 (tokens drafted per step).",
+                     "error")
+            return
+        self._restart(prof, f"MTP: {prof.mtp}" + (f", drafting {prof.mtp_draft}"
+                                                 if prof.mtp != "off" else "") + ".")
+
+    def _strata_mtp(self, a: str) -> None:
+        from ..hardware import strata_mtp_setting, set_strata_mtp
+        cmd = (self.win.cfg["strata"].get("command") or "auto")
+        if not a:
+            cur = strata_mtp_setting()
+            self.say(f"Strata's MTP: {cur}" + (" (on for cards of 12 GB and more, off below)"
+                                               if cur == "auto" else "")
+                     + ". /mtp on or /mtp off changes it at Strata's next start.")
+            return
+        if a not in ("on", "off", "auto"):
+            self.out("For Strata: /mtp on, /mtp off or /mtp auto.", "error")
+            return
+        if cmd != "auto":
+            self.say("Your config.toml has its own Strata command, which Phosphor doesn't "
+                     "change: add --mtp on or --mtp off to command under [strata].")
+            return
+        set_strata_mtp(a)
+        self.say(f"Strata's MTP: {a}, from its next start (⏏ UNLOAD, then ↻ RELOAD).")
+
+    def cmd_font(self, arg: str) -> None:
+        """/font lists the fonts; /font screen vt323, /font ui inter, /font size 14,
+        /font reset. A bare name sets the screen font (/font creepster)."""
+        from .. import typefaces
+        words = arg.split()
+        screen, ui, size = typefaces.chosen(self.win.cfg["ui"])
+        if not words:
+            rows = ["## FONTS   * in use", "Screen (the chat, logs and pages):"]
+            rows += [f"  {'*' if f.key == screen.key else ' '} {f.key:<16} {f.about}"
+                     for f in typefaces.SCREEN]
+            if screen.key == "config":
+                rows.append(f"  * {screen.family} (from config.toml)")
+            rows.append("Interface (buttons, labels):")
+            rows += [f"  {'*' if f.key == ui.key else ' '} {f.key:<16} {f.about}"
+                     for f in typefaces.INTERFACE]
+            rows.append(f"Screen size: {size} pt.")
+            self.out("\n".join(rows) + "\n/font screen vt323, /font ui inter, /font size 14, "
+                     "/font reset. All ship with Phosphor under the SIL Open Font License.",
+                     "help")
+            return
+        head = words[0].lower()
+        if head == "reset":
+            self.win.set_fonts(typefaces.SCREEN[0], typefaces.INTERFACE[0], 12)
+            typefaces.save({})  # no choice at all: the config's [ui] font_family counts again
+            self.say("Fonts: back to the defaults (the system's monospace, the look's own "
+                     "interface font, 12 pt).")
+            return
+        if head == "size":
+            if len(words) < 2 or not words[1].isdigit() or int(words[1]) not in typefaces.SIZES:
+                self.out(f"/font size N, from {typefaces.SIZES.start} to "
+                         f"{typefaces.SIZES.stop - 1}.", "error")
+                return
+            self.win.set_fonts(size=int(words[1]))
+            self.say(f"Screen font size: {words[1]} pt.")
+            return
+        table, which = typefaces.SCREEN, "screen"
+        if head in ("ui", "interface", "buttons"):
+            table, which, words = typefaces.INTERFACE, "interface", words[1:]
+        elif head == "screen":
+            words = words[1:]
+        face = typefaces.find(table, " ".join(words))
+        if face is None:
+            self.out(f"No {which} font called '{' '.join(words)}'. /font lists them.", "error")
+            return
+        if which == "screen":
+            self.win.set_fonts(screen=face)
+        else:
+            self.win.set_fonts(interface=face)
+        tip = "" if face.mono else " It isn't monospaced, so columns run a little ragged."
+        if which == "screen" and face.key == "nosifer":
+            tip += " It is wide: /font size 10 fits more on a line."
+        self.say(f"{which.capitalize()} font: {face.family or face.about}.{tip}")
 
     def cmd_moe(self, arg: str) -> None:
         prof = self._folder_profile("Moving experts to system RAM")
@@ -2188,6 +2329,11 @@ class Commands:
         eng_text = {"llamacpp": f"llama.cpp ({llamacpp.backend_of(exe)})" if exe else
                     "llama.cpp", "lmstudio": "LM Studio", "strata": "Strata"}.get(engine,
                                                                                    engine)
+        srv = llamacpp.current
+        if engine == "llamacpp" and srv is not None and "draft-mtp" in (srv.cmd or []):
+            n = srv.cmd[srv.cmd.index("--spec-draft-n-max") + 1] if "--spec-draft-n-max" \
+                in srv.cmd else "?"
+            eng_text += f" · MTP {n}"  # a benchmark with drafting isn't comparable without
         def hw_gpu(name: str):
             return next((g for g in win.hw.gpus if name and (g.short in name or name in g.name)),
                         None)

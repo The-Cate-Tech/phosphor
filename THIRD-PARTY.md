@@ -44,6 +44,22 @@ picks up keep the same licences unless their projects change them, and
 The AppImage also carries CPython 3.12 from python-build-standalone (PSF-2.0, with the
 licences of the libraries it bundles inside it) and the AppImage runtime (MIT).
 
+## Fonts shipped with Phosphor (/font)
+
+Each is under the SIL Open Font License 1.1, which lets them be bundled with any
+software as long as they aren't sold on their own; each font's licence, with its
+copyright and Reserved Font Names, is beside it in `phosphor/fontfiles/`.
+
+| font | files | copyright | source |
+|---|---|---|---|
+| Inter 4.1 | Regular, SemiBold | The Inter Project Authors | https://github.com/rsms/inter |
+| JetBrains Mono 2.304 | Regular, Bold | The JetBrains Mono Project Authors | https://github.com/JetBrains/JetBrainsMono |
+| IBM Plex Mono | Regular, Bold | IBM Corp., with Reserved Font Name "Plex" | https://github.com/google/fonts/tree/main/ofl/ibmplexmono |
+| Share Tech Mono | Regular | Carrois Type Design, with Reserved Font Name "Share" | https://github.com/google/fonts/tree/main/ofl/sharetechmono |
+| VT323 | Regular | The VT323 Project Authors | https://github.com/google/fonts/tree/main/ofl/vt323 |
+| Creepster | Regular | Font Diner, Inc, with Reserved Font Name "Creepster" | https://github.com/google/fonts/tree/main/ofl/creepster |
+| Nosifer | Regular | Typomondo, with Reserved Font Name "Nosifer" | https://github.com/google/fonts/tree/main/ofl/nosifer |
+
 ## Run as separate programs, fetched when you ask
 
 | what | licence | source |

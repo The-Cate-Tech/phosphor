@@ -20,6 +20,34 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 Nothing yet. The plan for a picture channel (CH6) is in
 [docs/CH6-DESIGN.md](docs/CH6-DESIGN.md): written first, built after it is agreed.
 
+## 0.13.0 (2026-12-03): cards off, Strata in words, MTP, and fonts
+
+- **Switch a graphics card off for Phosphor:** `/gpu off 1`, `/gpu on 1`. A card that is
+  off is left alone by Phosphor's own engine (whatever "Run on" says), by Strata (started
+  with `CUDA_VISIBLE_DEVICES`, and `GGML_VK_VISIBLE_DEVICES` for Vulkan, leaving it out;
+  CH1 shows the line) and by Whisper. Remembered by the card's PCI slot, so it survives
+  renumbering. The desktop and other programs can still use it. `/gpu` shows ON/OFF.
+- **Strata's state in words** on the status line: `STRATA: STARTING 1:12 · <the last
+  thing it printed>`, `READY`, `NOT ANSWERING` (running but silent), `STOPPED`. While
+  it starts, CH2 says how it is going every 30 seconds, says how long it took when it
+  answers, and says so plainly if it stops before answering.
+- **Multi-token prediction (`/mtp`).** Phosphor reads whether a model's file has MTP
+  heads; when it does and the llama.cpp build knows `--spec-type draft-mtp`, the model
+  drafts 2 tokens ahead by default. `/mtp off`, `/mtp on`, `/mtp 1`-`4`. A build too old
+  for it, or a file without heads, is explained. For Strata, `/mtp on|off|auto` sets its
+  own `--mtp` flag from its next start (auto keeps the old rule: off below 12 GB).
+  Benchmarks record `+MTP` in the device column and the stats image says `MTP 2`, so a
+  drafted run isn't compared with a plain one by mistake.
+- **Fonts (`/font`):** a screen font and an interface font, chosen separately, in every
+  look, applied live and remembered: JetBrains Mono, IBM Plex Mono, Share Tech Mono,
+  VT323, Inter, and two bleeding faces, Creepster and Nosifer. All ship with Phosphor
+  under the SIL Open Font License (2 MB); nothing is downloaded. Fonts that draw small for
+  their size (VT323) are evened out.
+
+Not tested on real hardware: Strata with a card switched off, MTP with a real `-MTP`
+model and a build that has `draft-mtp`, and whether Strata's flag is spelled `--mtp on`
+(its `--mtp off` is the only spelling Phosphor had seen). Tested against stand-ins.
+
 ## 0.12.5 (2026-12-03): two graphics cards, the fastest first; the stats image follows the model
 
 Found by Dennis with an RTX 4070 Ti SUPER and an RTX 3050 in one machine: the stats

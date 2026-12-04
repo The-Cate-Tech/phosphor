@@ -314,14 +314,10 @@ class CRTTerminal(QWidget):
         self.setCursor(Qt.IBeamCursor)
         self.setMinimumSize(520, 360)
 
-        family = ui_cfg.get("font_family") or ""
-        self.font_ = QFont(family) if family else QFontDatabase.systemFont(
-            QFontDatabase.FixedFont)
-        self.font_.setStyleHint(QFont.Monospace)
-        self.font_.setPointSize(int(ui_cfg.get("font_size", 12)))
-        self.bold_font = QFont(self.font_)
-        self.bold_font.setBold(True)
+        from .. import typefaces
+        face, _, size = typefaces.chosen(ui_cfg)
         self._grid_fonts: dict = {}
+        self._set_font_objects(face.family, typefaces.drawn_size(face, size))
         self._measure()
 
         self.cols, self.rows = 80, 24
@@ -498,6 +494,17 @@ class CRTTerminal(QWidget):
     def running(self) -> bool:
         return self.proc.running
 
+    def last_line(self, width: int = 90) -> str:
+        """The last line CH1's program printed (empty when nothing yet), cut to width."""
+        try:
+            lines = [ln.rstrip() for ln in self.term_screen.display if ln.strip()]
+        except Exception:
+            return ""
+        if not lines:
+            return ""
+        text = " ".join(lines[-1].split())
+        return text if len(text) <= width else text[:width - 1] + "…"
+
     def run(self, command: str) -> None:
         if self.proc.running:
             return
@@ -583,6 +590,20 @@ class CRTTerminal(QWidget):
         self.underline_y = min(self.ascent + max(1.0, fm.underlinePos()), self.ch - 1.5)
         self._grid_fonts = {}
         return changed
+
+    def _set_font_objects(self, family: str, size: int) -> None:
+        self.font_ = QFont(family) if family else QFontDatabase.systemFont(
+            QFontDatabase.FixedFont)
+        self.font_.setStyleHint(QFont.Monospace)
+        self.font_.setPointSize(int(size))
+        self.bold_font = QFont(self.font_)
+        self.bold_font.setBold(True)
+        self._grid_fonts = {}
+
+    def set_screen_font(self, family: str, size: int) -> None:
+        """Another font for the screen (/font), live: new grid, everything redrawn."""
+        self._set_font_objects(family, size)
+        self.remeasure()
 
     def _grid_font(self, bold: bool, device) -> QFont:
         """The font to draw with on `device`, nudged so every letter advances exactly one

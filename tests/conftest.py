@@ -137,3 +137,20 @@ def _quick_searches(monkeypatch):
     monkeypatch.setattr(tools, "SEARCH_RETRY", 0.0)
     monkeypatch.setattr(tools, "_search_last", 0.0)
     tools._search_seen.clear()
+
+
+@pytest.fixture(autouse=True)
+def _private_cards(monkeypatch, tmp_path):
+    """Cards switched off (/gpu off) are kept per test, never in the real data folder."""
+    from phosphor import cards
+    monkeypatch.setattr(cards, "PATH", tmp_path / "cards.json")
+
+
+@pytest.fixture(autouse=True)
+def _private_fonts(monkeypatch, tmp_path):
+    """Font choices (/font) are kept per test."""
+    from phosphor import typefaces
+    from phosphor.ui import theme
+    monkeypatch.setattr(typefaces, "PATH", tmp_path / "fonts.json")
+    yield
+    theme.UI_FONT_OVERRIDE = ""

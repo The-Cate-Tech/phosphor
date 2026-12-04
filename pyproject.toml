@@ -43,3 +43,7 @@ version = { attr = "phosphor.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["phosphor*"]
+
+[tool.setuptools.package-data]
+# the fonts /font offers, each with its SIL Open Font License beside it
+phosphor = ["fontfiles/*.ttf", "fontfiles/*.txt"]
