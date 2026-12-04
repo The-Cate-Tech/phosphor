@@ -19,6 +19,19 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.15.2 (2026-12-04): a failed load says why, and models stay on the fast card
+
+- **A model that won't load says why.** llama.cpp prints the reason first ("error
+  loading model: missing tensor ...") and then a generic "failed to load model, '/path'";
+  Phosphor showed the generic line. It now shows the reason.
+- **The loader and MODEL agree on memory.** MODEL estimated with a 4,096-token
+  conversation, the loader with 32,768 and a cruder guess, so a model MODEL called
+  "fits" (Inkling Q2_K_XL: 11.2 GB) was split onto the slower second card (16.9 GB).
+  Both now use one estimate: the context it will really get, its token table left in
+  system RAM, and the conversation memory read from the model's own attention layers.
+- **Each card's share of a split load is shown** ("9.6 GB on CUDA1, 2.3 GB on CUDA0"),
+  and pinned system memory (CUDA_Host) counts as system RAM, not graphics memory.
+
 ## 0.15.1 (2026-12-04): search, Qwen 4, and plain answers for files that can't run
 
 - **MODEL has a search box.** Type anywhere in the window (or Ctrl+F) and the list

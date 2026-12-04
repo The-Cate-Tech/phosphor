@@ -191,6 +191,7 @@ class Profile:
     # how Phosphor's own llama-server should run a folder model
     device: str = "auto"  # auto | cpu | CUDA0 | Vulkan1 | CUDA0,CUDA1 ...
     mtp_heads: int = 0  # the file has multi-token prediction heads (from its header)
+    kv_gb_per_1k: float = 0.0  # conversation memory per 1,000 tokens, from the header (0: guess)
     mtp: str = "auto"  # auto (on when the file has heads) | on | off   (/mtp)
     mtp_draft: int = 2  # tokens drafted per step (/mtp 1..4)
     want_context: int = 0  # 0 = the model's default, trimmed to fit memory
@@ -794,8 +795,32 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 table_gb=round(info.table_bytes / 1e9, 2),
                 missing_parts=_missing_parts(gguf),
                 mtp_heads=info.mtp_layers,
+                kv_gb_per_1k=info.kv_bytes_per_token * 1000 / 1024 ** 3,
             ).with_style("plain")
     return list(out.values())
+
+
+def fit_of(profile: "Profile", hw, cfg: dict | None = None):
+    """The memory and speed estimate for a model as Phosphor will actually load it: the
+    context it will get, its token table left in system RAM, and the conversation memory
+    its own header describes. The picker, /fit and the loader all use this one."""
+    from . import learn
+    lc = (cfg or {}).get("llamacpp", {}) or {}
+    ctx = int(profile.want_context or 0)
+    if not ctx and not profile.is_folder:
+        ctx = 4096  # LM Studio and Strata pick their own context; theirs starts small
+    if not ctx:
+        cap = int(lc.get("default_context") or 32768)
+        ctx = min(cap, int(profile.max_context or cap)) if cap > 0 else 32768
+    size = float(profile.size_gb or 0)
+    table = float(getattr(profile, "table_gb", 0) or 0)
+    if table >= 0.5:
+        size = max(0.1, size - table)
+    d = learn.decode(profile.key or profile.name, params=profile.params, quant=profile.quant,
+                     arch=profile.arch)
+    return learn.estimate_fit(size, getattr(hw, "gpus", []) or [], getattr(hw, "ram_gb", 0),
+                              context=ctx, params_b=d.size_b, active_b=d.active_b,
+                              kv_per_1k=float(getattr(profile, "kv_gb_per_1k", 0) or 0))
 
 
 def mtp_state(profile: "Profile", exe: str) -> tuple[bool, str]:
@@ -1182,7 +1207,13 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
     table_gb = float(getattr(profile, "table_gb", 0) or 0)
     if table_gb >= 0.5:
         size_gb = max(0.1, size_gb - table_gb)  # the table stays in RAM (below)
-    need_mb = int(learn.need_gb(size_gb, ctx or 32768) * 1024) if size_gb else 0
+    # the same estimate the picker shows: the header's own attention sizes where it has
+    # them, else a guess from the parameter count (from the name or header), not the file
+    d = learn.decode(profile.key or profile.name, params=profile.params, quant=profile.quant,
+                     arch=profile.arch)
+    need_mb = int(learn.need_gb(size_gb, ctx or 32768, d.size_b, d.active_b,
+                                kv_per_1k=float(getattr(profile, "kv_gb_per_1k", 0) or 0))
+                  * 1024) if size_gb else 0
     cur_srv = llamacpp.current
     device = llamacpp.resolve_device(profile.device or "auto", exe,
                                      getattr(hw, "gpus", []) or [], say, need_mb=need_mb,
@@ -1238,8 +1269,8 @@ def prepare_folder(profile: Profile, say: Callable[[str], None], cfg: dict | Non
         except (TypeError, KeyError, ValueError):
             pass
     where = []
-    if rep.gpu_mb:
-        where.append(f"{rep.gpu_mb / 1024:.1f} GB on " + ", ".join(rep.devices()))
+    for dev, mb in rep.per_device():
+        where.append(f"{mb / 1024:.1f} GB on {dev}")
     if rep.cpu_mb:
         where.append(f"{rep.cpu_mb / 1024:.1f} GB in system RAM")
     say(f"Loaded in {time.monotonic() - srv.started:.0f} s"
