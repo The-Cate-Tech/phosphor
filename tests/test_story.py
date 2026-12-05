@@ -250,7 +250,7 @@ def test_the_editor_makes_and_uses_cards(app, win, lib):
     d.reject()
 
 
-# ------------------------------------------------------------------ screenplays (0.18.3)
+# ------------------------------------------------------------------ screenplays (0.18.4)
 
 # what Qwen3 1.7B really wrote, faults and all (docs/DECISIONS.md, 0.18.3)
 MESSY = """INT. THE DINER - NIGHT

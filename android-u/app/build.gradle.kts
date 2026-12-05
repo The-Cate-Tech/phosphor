@@ -29,8 +29,8 @@ android {
         applicationId = "org.catetech.phosphor.u"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1803
-        versionName = "0.18.3"  // released with Phosphor, same number
+        versionCode = 1804
+        versionName = "0.18.4"  // released with Phosphor, same number
         ndk { abiFilters += "arm64-v8a" }  // phones; the voice and engines ship arm64 only
         externalNativeBuild {
             cmake {

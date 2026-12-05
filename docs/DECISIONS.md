@@ -1152,7 +1152,7 @@ voice works offline from the first start, with nothing fetched later.
 the same file runs on a computer against a real model (test/host-test.sh). The sandbox
 has no KVM for an emulator, so the screens are checked on the phone itself.
 
-## 0.18.3: stories, checked on a real model
+## 0.18.4: stories, checked on a real model
 
 **Run it, then change it.** Each mode ran three turns on Qwen3 1.7B (tests/ fixtures keep
 what it wrote). Role-play looped: the same paragraph three times, ignoring the user's

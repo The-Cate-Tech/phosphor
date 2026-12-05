@@ -229,7 +229,7 @@ def handoff(card: Card, transcript: list[tuple[str, str]]) -> str:
     return to_markdown(card, transcript, title=title)
 
 
-# ------------------------------------------------------------------ screenplays (0.18.3)
+# ------------------------------------------------------------------ screenplays (0.18.4)
 # Fountain (fountain.io) is the plain-text screenplay format: Beat, Highland, Fade In,
 # WriterSolo and others open it and lay it out to the industry standard (Courier 12,
 # the margins, page breaks) and make the PDF. Its rules are few: a scene heading starts
