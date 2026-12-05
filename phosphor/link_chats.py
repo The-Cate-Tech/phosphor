@@ -402,7 +402,9 @@ def answer(store: ChatStore, chat_id: str, text: str, level: str, host: TurnHost
                                                            keep),
                     hooks=hooks, cancel=cancel)
 
-    for prompt in pictures_wanted:
+    # a model that calls generate_image twice for one request gets one picture, and a
+    # runaway one at most three (each can take minutes on the card)
+    for prompt in list(dict.fromkeys(p.strip() for p in pictures_wanted if p.strip()))[:3]:
         if cancel.is_set():
             break
         emit({"type": "tool", "name": "generate_image", "args": {"prompt": prompt},

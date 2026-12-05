@@ -203,6 +203,11 @@ class EngineDialog(QDialog):
 
     # ------------------------------------------------------------------ actions
     def _line(self, text) -> None:
+        # the job outlives the window: closed while llama.cpp was still updating, its
+        # widgets are gone, and writing to them was an error (crashes.log, 0.18.0)
+        from shiboken6 import isValid
+        if not isValid(self) or not isValid(self.log) or not isValid(self.list):
+            return
         if text is None:  # the job finished
             self.refresh()
             return

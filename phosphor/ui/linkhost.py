@@ -121,7 +121,7 @@ class WindowHost(link.Host):
                 return ("there is no picture model on the computer: put one in the Phosphor "
                         "folder (CH6 says which work)" if found == 0 else
                         f"the computer has {found} picture models and none is chosen: pick "
-                        "one on CH6 once, and the phone uses it from then on")
+                        "one under Picture models in the ⌬ model list")
             from .. import pictures
             if pictures.server_binary(w.cfg) is None:
                 return ("the picture engine isn't installed on the computer yet: draw one "
@@ -185,11 +185,24 @@ class WindowHost(link.Host):
         cur = w.engine.profile
         if w._unloaded is not None or not w.server_online():
             cur = None  # UNLOAD keeps the profile for RELOAD, but nothing is in memory
+        pics = w.pictures
+        picture_paths = {str(x.path) for x in self.on_gui(pics.picture_models)}
+        drawing_with = str(pics.model) if pics.model is not None else ""
         out = []
         for p in self._profiles():
+            if str(p.path) in picture_paths:
+                # 0.18.1: a picture model is CH6's, not the chat's: "loading" one from the
+                # phone chooses it for 🖼, and the chat model stays where it is
+                out.append({"id": p.name, "object": "model", "owned_by": "phosphor",
+                            "engine": "pictures", "kind": "picture",
+                            "loaded": drawing_with == str(p.path),
+                            "size_gb": p.size_gb or None, "params": p.params or None,
+                            "quant": p.quant or None, "license": getattr(p, "license", "") or None,
+                            "runs": True, "note": "draws pictures (CH6)"})
+                continue
             v = compat.check_profile(p, exe) if p.is_folder else None
             out.append({"id": p.name, "object": "model", "owned_by": "phosphor",
-                        "engine": "llamacpp" if p.is_folder else p.kind,
+                        "engine": "llamacpp" if p.is_folder else p.kind, "kind": "chat",
                         "loaded": cur is not None and p.name == cur.name,
                         "size_gb": p.size_gb or None, "params": p.params or None,
                         "quant": p.quant or None, "license": getattr(p, "license", "") or None,
@@ -204,6 +217,19 @@ class WindowHost(link.Host):
             raise link.LinkError(404, f"no model called {model_id!r} (GET /v1/models)")
         if w.engine.profile is not None and w.engine.profile.name == prof.name \
                 and w.server_online():
+            return prof.name
+        if any(str(x.path) == str(prof.path) for x in self.on_gui(w.pictures.picture_models)):
+            # a picture model: CH6 draws with it from now on. Nothing loads until the
+            # first picture (the engine starts then), so this returns at once; before
+            # 0.18.1 the phone waited for a chat model that never came
+            def choose():
+                w.pictures.open_model(prof.path, prof.arch, getattr(prof, "family_hint", ""),
+                                      show=False)
+                return w.pictures.plan is not None
+            if not self.on_gui(choose):
+                raise link.LinkError(422, f"Phosphor doesn't know how to run {prof.name} "
+                                          "(CH6 on the computer says why)")
+            self.note(f"{prof.name} is CH6's picture model now (chosen from a paired device)")
             return prof.name
         got: dict = {}
         done = threading.Event()

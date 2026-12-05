@@ -573,3 +573,29 @@ def test_the_window_says_why_the_phone_cant_draw(app, win):
     assert st["pictures"] is (why == "") and st["pictures_note"] == why
     if win.pictures.picture_models() == []:
         assert "no picture model" in why
+
+
+def test_a_picture_model_is_chosen_from_the_phone_without_waiting(app, win, monkeypatch):
+    """0.18.1: loading a text-to-image model from the phone hung for 15 minutes waiting
+    for a chat model; now it is CH6's model at once, and listed as a picture model."""
+    from phosphor.ui.linkhost import WindowHost
+    pic = models.Profile(name="z-anime-base-q8_0", source="folder", kind="llamacpp",
+                         key="z.gguf", path="/m/z-anime-base-q8_0.gguf", arch="lumina2")
+    pic.not_chat = True
+    host = WindowHost(win)
+    monkeypatch.setattr(win.pictures, "picture_models", lambda: [pic])
+    monkeypatch.setattr(host, "_profiles", lambda: [pic])
+    chosen = []
+
+    def open_model(path, arch, hint="", show=True):
+        chosen.append((path, show))
+        win.pictures.model, win.pictures.plan = __import__("pathlib").Path(path), object()
+    monkeypatch.setattr(win.pictures, "open_model", open_model)
+    monkeypatch.setattr(win.pictures, "model", None)
+    monkeypatch.setattr(win.pictures, "plan", None)
+    listed = host.models()
+    assert listed[0]["kind"] == "picture" and listed[0]["loaded"] is False
+    t0 = time.monotonic()
+    assert host.load("z-anime-base-q8_0", timeout=5) == "z-anime-base-q8_0"
+    assert time.monotonic() - t0 < 2 and chosen == [(pic.path, False)]
+    assert host.models()[0]["loaded"] is True
