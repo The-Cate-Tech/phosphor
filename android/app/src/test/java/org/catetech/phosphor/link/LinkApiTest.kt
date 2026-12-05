@@ -188,7 +188,10 @@ class LinkApiTest {
     @Test fun anUnreachableComputerSaysSo() {
         val dead = LinkApi(Pairing("127.0.0.1", 9, token, "Workstation", null), 500, allowed = { true })
         try { dead.status(); fail() } catch (e: LinkException) {
-            assertTrue(e.message!!.startsWith("Can't reach Workstation"))
+            assertTrue(e.message!!.startsWith("Can't reach Workstation."))
+            // each address tried is named with the reason, not just the last one
+            assertTrue(e.message!!, e.message!!.contains("• 127.0.0.1: "))
+            assertTrue(e.message!!, e.message!!.contains("refused") || e.message!!.contains("no answer"))
         }
     }
 
