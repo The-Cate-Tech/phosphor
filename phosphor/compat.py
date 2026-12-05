@@ -184,6 +184,13 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
                            "and it won't run on NVIDIA. For LTX-2.5 on NVIDIA use the GGUF "
                            "transformer from vantagewithai/LTX-2.5-GGUF with Lightricks' own "
                            "encoder and VAEs (CH6 names them).", blocks=True)
+        piece = pictures.part_of(path)
+        if piece is not None:
+            fam, part = piece
+            return Verdict("not_chat", f"part of {fam.title}: {part.role.replace('_', ' ')}",
+                           f"This is a piece of {fam.title}, not a model to pick: {part.title}. "
+                           f"It {part.note.split(';')[0].rstrip('.')}. Pick {fam.title} itself "
+                           f"in MODEL; CH6 finds this file beside it by name.", blocks=True)
         kind = pictures.what_kind(arch, path, family_hint)
         return Verdict("not_chat", f"{kind}: CH6 can't run it yet",
                        f"This is {not_chat}: {kind}. It doesn't chat. "

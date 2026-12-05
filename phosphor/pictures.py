@@ -273,7 +273,9 @@ _LTX25_TE = Part(
     "llm", "LTX-2.5's Gemma 4 12B with projection (the text encoder)", "Lightricks/LTX-2.5",
     "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors", 26260,
     "LTX-2 Community License", "ef7243612fda",
-    r"gemma[-_ ]?4.*with[-_ ]?proj.*ltx", "reads your prompt for LTX-2.5; Google's own "
+    # Lightricks' own name, or a community GGUF of it ("gemma4_12b_ltx25_uncensored"):
+    # any file that says both Gemma 4 and LTX is LTX's encoder, never a model to pick
+    r"gemma[-_ ]?4.*ltx|ltx.*gemma[-_ ]?4", "reads your prompt for LTX-2.5; Google's own "
     "Gemma 4 can't stand in for it", avoid=r"mmproj|rocmfp", gated=True)
 _LTX25_VAE = Part(
     "vae", "LTX-2.5 conv video VAE", "Lightricks/LTX-2.5",
@@ -426,6 +428,17 @@ def what_kind(arch: str, filename: str, hint: str = "") -> str:
     if a.startswith(IMAGE_ARCHS) or a.startswith("sd"):
         return "text → image"
     return "pictures or video"
+
+
+def part_of(filename: str) -> tuple[Family, Part] | None:
+    """(family, part) when this file is a piece of a picture or video model (its text
+    encoder, VAE...) rather than a model to pick, else None."""
+    low = Path(filename or "").name.lower()
+    for fam in FAMILIES.values():
+        for part in fam.parts:
+            if re.search(part.find, low) and not (part.avoid and re.search(part.avoid, low)):
+                return fam, part
+    return None
 
 
 def why_not(arch: str, filename: str) -> str:
@@ -772,6 +785,32 @@ class Engine:
                 msg = ""
             raise EngineError(f"sd-server answered HTTP {exc.code}"
                               + (f": {msg}" if msg else "")) from exc
+        except (urllib.error.URLError, OSError) as exc:
+            # a dropped connection usually means sd-server itself died mid-job: say why
+            why = self.why_stopped(wait=3.0)
+            if why:
+                raise EngineError(why) from exc
+            raise
+
+    def why_stopped(self, wait: float = 0.0) -> str:
+        """When sd-server has exited (waiting up to `wait` s for it), why, in words, with
+        its last lines; "" while it still runs."""
+        proc = self.proc
+        end = time.monotonic() + wait
+        while proc is not None and proc.poll() is None and time.monotonic() < end:
+            time.sleep(0.2)
+        if proc is None or proc.poll() is None:
+            return ""
+        with self._lock:
+            tail = [ln for ln in self.lines[-40:] if ln.strip()]
+        text = "\n".join(tail)
+        if re.search(r"out of memory|cudaMalloc|OutOfDeviceMemory|failed to allocate|"
+                     r"CUDA error: out", text, re.I):
+            head = ("the picture engine ran out of graphics memory. Try fewer frames or a "
+                    "smaller size (CH6: /frames, /size), or a smaller quant of the model")
+        else:
+            head = f"the picture engine stopped (exit {proc.returncode})"
+        return head + (": " + " | ".join(tail[-4:]) if tail else "")
 
     def submit(self, req: dict, video: bool = False) -> str:
         out = self._call("/sdcpp/v1/vid_gen" if video else "/sdcpp/v1/img_gen", req, 30)

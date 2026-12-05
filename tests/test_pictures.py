@@ -662,3 +662,57 @@ def test_the_model_picker_searches_as_you_type(app, win, tmp_path):
     QTest.keyClick(dlg, Qt.Key_Escape)
     assert dlg.search.text() == "" and dlg.list.count() == total
     dlg.reject()
+
+
+# ------------------------------------------------------------------ 0.18.4: the files on a real card
+
+def test_a_community_gguf_of_ltxs_encoder_is_its_encoder(tmp_path):
+    """gemma4_12b_ltx25_uncensored-Q8_0.gguf was shown as "a video model CH6 can't run",
+    and LTX-2.5 kept asking for the 26 GB encoder it already had."""
+    for name in ("VIDEOgemma4_12b_ltx25_uncensored-Q8_0.gguf",
+                 "gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"):
+        fam, part = pictures.part_of(name)
+        assert fam.key == "ltx25-dev" and part.role == "llm"
+        assert pictures.family_of("gemma4", name) is None  # never a model to pick
+    # the ROCm-only quant stays out (no stock engine reads it)
+    assert pictures.part_of("gemma4-12b-heretic-with-proj-ltx-2.5-Q8_0_ROCMFPX.gguf") is None
+    (tmp_path / "VIDEOgemma4_12b_ltx25_uncensored-Q8_0.gguf").write_bytes(b"GGUF")
+    model = tmp_path / "VIDEOltx25_uncensored_v1.1-Q8_0.gguf"
+    model.write_bytes(b"GGUF")
+    assert pictures.family_of("ltxv", model.name).key == "ltx25-dev"
+    plan = pictures.plan_for(model, "ltxv", [tmp_path])
+    assert [p.role for p in plan.missing] == ["vae", "audio_vae"]  # not the encoder
+
+
+def test_a_part_says_it_is_a_part_in_model():
+    piece = pictures.part_of("VIDEOgemma4_12b_ltx25_uncensored-Q8_0.gguf")
+    assert piece and piece[0].title == "LTX-2.5"
+
+
+class _DeadProc:
+    returncode = -9
+    pid = 1
+
+    def poll(self):
+        return -9
+
+
+def test_the_engine_dying_mid_video_is_said_plainly():
+    """[Errno 104] Connection reset by peer was all CH6 said when sd-server died."""
+    eng = pictures.Engine(Path("/nonexistent/sd-server"), plan=None, port=9)
+    eng.proc = _DeadProc()
+    eng.lines = ["[INFO] generating 56 frames", "CUDA error: out of memory",
+                 "ggml_cuda_compute_forward: failed"]
+    why = eng.why_stopped()
+    assert "ran out of graphics memory" in why and "fewer frames" in why
+    assert "CUDA error: out of memory" in why
+    eng.lines = ["segfault somewhere"]
+    assert eng.why_stopped().startswith("the picture engine stopped (exit -9)")
+    try:
+        eng.job("abc")  # nothing listens on port 9: the connection fails
+    except pictures.EngineError as exc:
+        assert "stopped (exit -9)" in str(exc)
+    else:
+        raise AssertionError("no EngineError")
+    eng.proc = None
+    assert eng.why_stopped() == ""

@@ -19,6 +19,20 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.5 (2026-12-05): video models on a real card
+
+- **LTX-2.5's encoder under any name.** A community GGUF of LTX-2.5's Gemma 4 encoder
+  (`gemma4_12b_ltx25_uncensored-Q8_0.gguf`) showed in MODEL as "a video model CH6 can't
+  run", and LTX-2.5 kept asking for the 26 GB encoder it already had. Any file that says
+  both Gemma 4 and LTX is now taken as LTX-2.5's encoder.
+- **A part says it's a part.** An encoder or VAE in your models folder now reads "part
+  of LTX-2.5: llm" in MODEL, with what it does and to pick the model itself, instead of
+  "CH6 can't run it".
+- **When the picture engine dies, CH6 says why.** A video that crashed sd-server showed
+  only `[Errno 104] Connection reset by peer`. CH6 now says the engine stopped, with its
+  last lines, and when it ran out of graphics memory says so and what to try (fewer
+  frames with `/frames`, a smaller `/size`, a smaller quant).
+
 ## 0.18.4 (2026-12-05): stories and screenplays
 
 - **Stories and screenplays, checked on a real model and fixed.** Each mode ran three
