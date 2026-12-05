@@ -34,6 +34,10 @@ Nothing yet.
   - an engine that reads the file instead of mapping it gets the per-answer count, and
     CH4 says plainly that it can't see layers;
   - nobody with the file open: CH4 says so, instead of showing nothing.
+- **The installer recognises 0.16.4's config as one it shipped.** 0.16.4 added
+  `start_timeout` to the example config without adding the new file's fingerprint to
+  the installer's list, so the next install would have taken an unedited 0.16.4 config
+  for one you changed, and left it alone instead of updating it.
 - The release build uses `actions/checkout@v5` (GitHub is retiring the Node 20 that v4
   ran on).
 
