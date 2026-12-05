@@ -222,7 +222,7 @@ class Commands:
             "/explain": learn.terms(),
             "/persona": list(models.STYLES),
             "/character": ["off", "list"] + [c.name for c in _story_library()],
-            "/story": ["save", "load", "remember"],
+            "/story": ["save", "screenplay", "load", "remember"],
             "/task": list(models.TASKS) + ["off"],
             "/pick": list(models.TASKS),
             "/verify": ["online"],
@@ -1765,13 +1765,15 @@ class Commands:
         self.win.use_character(card)
 
     def cmd_story(self, arg: str) -> None:
-        """/story save [file] | load FILE | remember"""
+        """/story save [file] | screenplay [file] | load FILE | remember"""
         from pathlib import Path
         verb, _, rest = arg.strip().partition(" ")
         verb = verb.lower()
         if verb in ("", "help"):
             self.out("/story save [file]   the card, the story so far and the whole "
-                     "conversation, as one Markdown file\n/story load FILE     continue a "
+                     "conversation, as one Markdown file\n/story screenplay [file]   the "
+                     "script as a Fountain screenplay, for Beat, Highland, Fade In or "
+                     "WriterSolo to lay out\n/story load FILE     continue a "
                      "saved story\n/story remember      the model writes the story so far "
                      "into the card")
             return
@@ -1786,6 +1788,18 @@ class Commands:
             path = self.win.save_story(target)
             self.say(f"Story saved: {path}. Open it in any editor; /story load {path} "
                      "continues it.")
+            return
+        if verb in ("screenplay", "fountain", "script"):
+            if self.win.character is None:
+                self.out("No character in use: /character picks one (screenplay mode is "
+                         "made for this).", "error")
+                return
+            target = Path(rest.strip()).expanduser() if rest.strip() else None
+            if target is not None and not target.is_absolute():
+                target = self.win.stories_dir() / target
+            path = self.win.save_screenplay(target)
+            self.say(f"Screenplay saved: {path}. Open it in Beat, Highland, Fade In or "
+                     "WriterSolo: they lay it out to the standard and make the PDF.")
             return
         if verb == "load":
             if not rest.strip():

@@ -124,7 +124,8 @@ def run(host, messages: list[dict], *, effort: str, thinks: bool, use_tools: boo
                 reasoning_effort=effort,
                 stop=(TURN_STOPS + [f"\n{n}:" for n in names])
                 if guarded and host._stops_supported else None,
-                implicit_think=host._implicit_think, trace=rt)
+                implicit_think=host._implicit_think, trace=rt,
+                sampler=s.get("sampler"))
             for kind, payload in stream:
                 if not hooks.current():
                     break

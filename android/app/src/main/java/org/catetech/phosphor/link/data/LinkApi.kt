@@ -124,7 +124,8 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
     fun remember(id: String): String = json.decodeFromString<Remembered>(
         call("/v1/chats/${safe(id)}/remember", "POST", "{}", readTimeoutMs = 600_000)).memory
     /** The chat as Markdown: a story's handoff (loads back on the computer), or a transcript. */
-    fun export(id: String): String = call("/v1/chats/${safe(id)}/export")
+    fun export(id: String, fountain: Boolean = false): String =
+        call("/v1/chats/${safe(id)}/export" + if (fountain) "?format=fountain" else "")
     fun chat(id: String): Chat = json.decodeFromString(call("/v1/chats/${safe(id)}"))
     fun rename(id: String, title: String): Chat =
         json.decodeFromString(call("/v1/chats/${safe(id)}/rename", "POST", obj("title" to title)))

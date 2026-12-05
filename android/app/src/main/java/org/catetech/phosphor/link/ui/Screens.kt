@@ -329,6 +329,12 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
                 ?: error("the file couldn't be opened")
         }
     }
+    val saveScript = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) vm.export(fountain = true) { text ->
+            context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                ?: error("the file couldn't be opened")
+        }
+    }
     BackHandler { vm.closeChat() }
     val count = chat.messages.size + (if (s.live != null) 1 else 0)
     LaunchedEffect(count, s.live?.answer?.length, s.live?.thought?.length) {
@@ -358,6 +364,8 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
                         DropdownMenuItem({ Text("The story so far") }, { menu = false; showMemory = true })
                     }
                     DropdownMenuItem({ Text("Save as a file (Markdown)") }, { menu = false; saveAs.launch(vm.exportName()) })
+                    if (chat.character?.mode == "screenplay") DropdownMenuItem({ Text("Save as a screenplay (Fountain)") },
+                        { menu = false; saveScript.launch(vm.exportName(fountain = true)) })
                 }
             }
         }

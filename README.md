@@ -723,6 +723,8 @@ Three modes, because they ask different things of a model:
 
 **USE IN THIS CHAT** keeps the conversation; **NEW STORY** starts from the scene; **PUT AWAY** (or any task button) gives the model back its own personality. The character stays in use across model changes and restarts.
 
+**Screenplays come out as real scripts.** In screenplay mode, **SAVE THE STORY…** (or `/story screenplay`, or *Save as a screenplay* on the phone) writes a **Fountain** file: the plain-text screenplay standard. Open it in Beat, Highland, Fade In or WriterSolo and you get the industry layout and a PDF. The script is tidied on the way (names in capitals, action out of parentheses, headings set right) without changing a word of the writing, and your bracketed directions are left out.
+
 **A story is one file.** **SAVE THE STORY…** (`/story save`) writes the card, the story so far and the whole conversation into one Markdown document, in `Documents/Phosphor/stories`. It opens in any text editor or on your phone. When a story ran out of room or went somewhere you didn't want, edit the file and load it back (**IMPORT…** or `/story load FILE`): the story continues from what the file says. Cards themselves are Markdown files in Phosphor's data folder (`characters/`), so you can write them in any editor too.
 
 On the phone, **New chat** offers your characters; a chat started with one keeps its own copy of the card, so its story so far is its own. Its menu has *Update the story so far*, *The story so far*, and *Save as a file*, which saves the same Markdown document to wherever you choose.

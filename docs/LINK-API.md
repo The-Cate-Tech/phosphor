@@ -341,6 +341,11 @@ name): for a character chat, the handoff document (the card, the story so far an
 conversation), which Phosphor on the computer loads back with `/story load`; for any
 other chat, a plain transcript.
 
+`GET /v1/chats/<id>/export?format=fountain` (0.18.3) gives a character chat's script as a
+Fountain screenplay (`.fountain`): a title page, then everything the model wrote, tidied
+into screenplay form; the user's directions are left out. `400` for a chat without a
+character.
+
 ### `GET /v1/media/<id>/<name>`
 
 A picture (or video) from that chat, as named in its `pictures`. Only files the chat was

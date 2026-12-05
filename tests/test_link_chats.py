@@ -633,3 +633,20 @@ def test_picture_requests_stay_out_of_exports():
         {"role": "assistant", "content": "", "pictures": [{"name": "c.png"}]},
         {"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}]}
     assert link_chats.transcript_of(chat) == [("user", "hello"), ("assistant", "hi")]
+
+
+def test_a_screenplay_chat_exports_as_fountain(chats, cards):
+    ls, host = chats("tool")
+    story = __import__("phosphor.story", fromlist=["x"])
+    story.save(story.Card(name="Night Shift", mode="screenplay", world="Miami."))
+    chat = j(ls, "POST", "/v1/chats", {"character": "night-shift"})[1]
+    c = link_chats.ChatStore().get(chat["id"])
+    c["messages"] += [{"role": "user", "content": "[open in the diner]"},
+                      {"role": "assistant", "content": "INT. DINER - NIGHT\n\nLena\n(dry) Closed."}]
+    link_chats.ChatStore().save(c)
+    code, ctype, body = call(ls, "GET", f"/v1/chats/{chat['id']}/export?format=fountain")
+    text = body.decode()
+    assert code == 200 and "Title: Night Shift" in text and "LENA\n(dry)\nClosed." in text
+    assert "open in the diner" not in text
+    plain = j(ls, "POST", "/v1/chats", {})[1]
+    assert call(ls, "GET", f"/v1/chats/{plain['id']}/export?format=fountain")[0] == 400

@@ -699,13 +699,24 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "memory": note})
 
     def export_chat(self, cid: str) -> None:
-        """The chat as one Markdown file: a story's handoff, or a plain transcript."""
+        """The chat as one Markdown file: a story's handoff, or a plain transcript.
+        ?format=fountain (0.18.3): a character chat's script as a Fountain screenplay."""
+        from . import story
         chat = self._chat(cid)
-        text = link_chats.export_markdown(chat).encode()
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         name = re.sub(r"[^A-Za-z0-9._-]+", "-", chat.get("title") or "chat").strip("-")[:60] or "chat"
+        if query.get("format", [""])[0] == "fountain":
+            card = link_chats.card_of(chat)
+            if card is None:
+                raise LinkError(400, "only a character chat has a script to save")
+            text = story.fountain(card, link_chats.transcript_of(chat)).encode()
+            ctype, ext = "text/plain; charset=utf-8", "fountain"
+        else:
+            text = link_chats.export_markdown(chat).encode()
+            ctype, ext = "text/markdown; charset=utf-8", "md"
         self.send_response(200)
-        self.send_header("Content-Type", "text/markdown; charset=utf-8")
-        self.send_header("Content-Disposition", f'attachment; filename="{name}.md"')
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Disposition", f'attachment; filename="{name}.{ext}"')
         self.send_header("Content-Length", str(len(text)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
