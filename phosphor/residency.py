@@ -156,3 +156,103 @@ def read_bytes(pid: int | None) -> int | None:
     except (OSError, ValueError):
         return None
     return None
+
+
+# ------------------------------------------------------------------ other engines
+# LM Studio, Strata or any other engine runs the model in its own process. Phosphor
+# didn't start it, so it finds it: the process of yours that has the model file mapped
+# into memory, or failing that, open. Only your own processes are looked at (Linux lets
+# no one read another user's /proc/<pid>/maps or fd anyway).
+
+
+@dataclass
+class EngineUse:
+    pid: int
+    name: str  # the process's own name (/proc/<pid>/comm)
+    mapped: bool  # the file is memory-mapped: the page cache says what is in memory
+    opened: bool  # the file is open: what it reads can still be counted
+
+
+def _comm(pid: int) -> str:
+    try:
+        with open(f"/proc/{pid}/comm") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def _maps_file(pid: int, path: str) -> bool:
+    try:
+        with open(f"/proc/{pid}/maps", errors="replace") as fh:
+            for line in fh:
+                # "start-end perms offset dev inode      /path/to/file"
+                if line.rstrip("\n").endswith(path):
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def _opens_file(pid: int, path: str) -> bool:
+    fd_dir = f"/proc/{pid}/fd"
+    try:
+        for fd in os.listdir(fd_dir):
+            try:
+                if os.readlink(f"{fd_dir}/{fd}") == path:
+                    return True
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return False
+
+
+def uses(pid: int, path: str) -> EngineUse | None:
+    """How process `pid` uses `path` now, or None if it doesn't (or is gone)."""
+    path = os.path.realpath(path)
+    mapped = _maps_file(pid, path)
+    opened = mapped or _opens_file(pid, path)
+    if not opened:
+        return None
+    return EngineUse(pid, _comm(pid), mapped, True)
+
+
+def find_engine(path: str) -> EngineUse | None:
+    """The process of yours (not Phosphor itself) that has the model file `path` mapped
+    into memory, or else open. Reads /proc only; touches neither the file nor the drive.
+    Several: the mapping one wins, then the one that has read the most."""
+    if not path:
+        return None
+    path = os.path.realpath(path)
+    me, uid = os.getpid(), os.getuid()
+    found: list[EngineUse] = []
+    try:
+        pids = [int(p) for p in os.listdir("/proc") if p.isdigit()]
+    except OSError:
+        return None
+    for pid in pids:
+        if pid == me:
+            continue
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != uid:
+                continue
+        except OSError:
+            continue
+        use = uses(pid, path)
+        if use is not None:
+            found.append(use)
+    if not found:
+        return None
+    found.sort(key=lambda u: (not u.mapped, -(read_bytes(u.pid) or 0)))
+    return found[0]
+
+
+def summary(res: Residency | None) -> tuple[int, int, list[tuple[int, int]]]:
+    """(bytes of the layers, bytes of them not in memory, [(layer, bytes not in memory)]
+    worst first) for a whole-file measurement."""
+    if res is None:
+        return 0, 0, []
+    total = sum(lr.total for lr in res.layers.values())
+    out = [(i, lr.on_drive) for i, lr in res.layers.items() if lr.on_drive]
+    out.sort(key=lambda kv: -kv[1])
+    return total, sum(b for _, b in out), out
