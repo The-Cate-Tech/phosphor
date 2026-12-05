@@ -19,6 +19,28 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.4 (2026-12-05): stories and screenplays
+
+- **Stories and screenplays, checked on a real model and fixed.** Each mode ran three
+  turns on Qwen3 1.7B; what came back decided the changes.
+  - **Role-play no longer loops.** The character repeated the same paragraph every turn
+    and ignored what you said. The story settings' sampling never reached the model at
+    all (only a profile's did); now it does, and stories on Phosphor's own llama-server
+    use DRY, llama.cpp's sampler against repeated runs of words, with min_p (other
+    servers get the standard OpenAI penalties). The role-play instructions now ask each
+    reply to answer what your character just did and add something new.
+  - **Screenplays in real screenplay format.** The instructions spell the format out
+    (headings with DAY or NIGHT, action never in parentheses, parentheticals only for
+    how a line is said, (V.O.) and (O.S.), transitions only when asked).
+  - **Save as a screenplay (Fountain).** `/story screenplay`, SAVE THE STORY… in the
+    character editor (Fountain is the default for a screenplay card), *Save the
+    screenplay* in the Simple view's ⚙ menu, and *Save as a screenplay* in Phosphor
+    Link's chat menu. Fountain is the plain-text screenplay standard: Beat, Highland,
+    Fade In and WriterSolo open it and lay it out to the industry format, with the PDF.
+    The script is tidied on the way: names in capitals, action out of parentheses, a
+    parenthetical and its line pulled apart, bracketed headings and "CUT TO: INT." set
+    right. Your directions are left out; the writing isn't changed.
+
 ## 0.18.3 (2026-12-05): Phosphor U, and a pass over Phosphor Link
 
 - **Phosphor U: models on your phone itself** (`android-u/`, `Phosphor-U-VERSION.apk`). A
@@ -46,25 +68,6 @@ Nothing yet.
   - The engine is tested on a computer against a real model
     (`android-u/app/src/main/cpp/test/host-test.sh`): thought and answer apart, no
     template tags in the answer, earlier turns reused, stop works.
-- **Stories and screenplays, checked on a real model and fixed.** Each mode ran three
-  turns on Qwen3 1.7B; what came back decided the changes.
-  - **Role-play no longer loops.** The character repeated the same paragraph every turn
-    and ignored what you said. The story settings' sampling never reached the model at
-    all (only a profile's did); now it does, and stories on Phosphor's own llama-server
-    use DRY, llama.cpp's sampler against repeated runs of words, with min_p (other
-    servers get the standard OpenAI penalties). The role-play instructions now ask each
-    reply to answer what your character just did and add something new.
-  - **Screenplays in real screenplay format.** The instructions spell the format out
-    (headings with DAY or NIGHT, action never in parentheses, parentheticals only for
-    how a line is said, (V.O.) and (O.S.), transitions only when asked).
-  - **Save as a screenplay (Fountain).** `/story screenplay`, SAVE THE STORY… in the
-    character editor (Fountain is the default for a screenplay card), *Save the
-    screenplay* in the Simple view's ⚙ menu, and *Save as a screenplay* in Phosphor
-    Link's chat menu. Fountain is the plain-text screenplay standard: Beat, Highland,
-    Fade In and WriterSolo open it and lay it out to the industry format, with the PDF.
-    The script is tidied on the way: names in capitals, action out of parentheses, a
-    parenthetical and its line pulled apart, bracketed headings and "CUT TO: INT." set
-    right. Your directions are left out; the writing isn't changed.
 - **The phone apps carry their licences.** Each APK now holds the GPL text, where its
   source is, and every licence and notice its parts ask for (Apache-2.0 with ZXing's
   and LiteRT-LM's notices; the MIT lines of llama.cpp, nlohmann/json, cpp-httplib,

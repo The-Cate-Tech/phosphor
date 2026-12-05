@@ -29,8 +29,8 @@ android {
         applicationId = "org.catetech.phosphor.link"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1803
-        versionName = "0.18.3"
+        versionCode = 1804
+        versionName = "0.18.4"
     }
 
     signingConfigs {
