@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -282,9 +283,11 @@ class MainWindow(QMainWindow):
         self._card_after_bench = False  # ⤓ STATS IMAGE ran a bench: ask where when it ends
         self.engine.monitor_factory = lambda: hardware.BenchMonitor(self.hw)
 
+        self.character = None  # story.Card in use (0.18.0), or None
         self._build()
         if self.task:
             self.set_task(self.task, say=False)
+        self._restore_character()
         b.state.connect(self._on_state)
         b.level.connect(self.scope.set_level)
         b.frame.connect(self.scope.push)
@@ -460,6 +463,12 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda on, k=key: self.set_task(k if on else None))
             self.task_btns[key] = b
             tasks.addWidget(b)
+        self.character_btn = QPushButton("🎭 CHARACTER", checkable=True, objectName="taskButton")
+        self.character_btn.setToolTip("Role-play, co-writing and screenwriting with a character "
+                                      "card: who they are, the world, the story so far. "
+                                      "/character")
+        self.character_btn.clicked.connect(lambda _on: self.open_characters())
+        tasks.addWidget(self.character_btn)
         col.addLayout(tasks)
 
         self.shell_btn = QPushButton("$ SHELL")
@@ -1469,6 +1478,8 @@ class MainWindow(QMainWindow):
         self.engine.apply_profile(profile, model_id)
         if self.task:  # the job you picked carries over to the new model
             self.set_task(self.task, say=False)
+        if self.character is not None:  # and so does the character
+            self.use_character(self.character, say=False, opening=False)
         self.client = self.engine.client
         self._show_tools()
         self._stats["ctx_tokens"] = 0
@@ -2211,6 +2222,8 @@ class MainWindow(QMainWindow):
         None goes back to the model's own settings."""
         if name is not None and name not in models.TASKS:
             return
+        if self.character is not None and getattr(self, "_applying_character", False) is False:
+            self.clear_character(say=False, restore=False)
         self.task = name
         save_task(name)
         for key, b in self.task_btns.items():
@@ -2243,6 +2256,169 @@ class MainWindow(QMainWindow):
             self._note(f"Task: {t['label']}. {t['tip']} (temperature {t['temperature']:g}"
                        + (f", thinking {t['effort']}" if thinks else "") + "). The "
                        "conversation is kept; /system shows the instructions.", theme.DIM)
+
+    # ---------------------------------------------------------------- characters (0.18.0)
+    def use_character(self, card, say: bool = True, opening: bool = True) -> None:
+        """Talk with a character card: its instructions replace the personality, the
+        STORY task's sampling applies, and the turn guard learns the name you play. The
+        conversation is kept (NEW STORY in the dialog starts clean)."""
+        from .. import story
+        self.character = card
+        t = models.TASKS["story"]
+        self._applying_character = True
+        try:
+            self.task = None
+            save_task(None)
+            for b in self.task_btns.values():
+                b.setChecked(False)
+        finally:
+            self._applying_character = False
+        self.engine.update_settings(system_prompt=story.system_prompt(card),
+                                    temperature=t["temperature"], top_p=t["top_p"],
+                                    max_tokens=t["max_tokens"])
+        self.engine.guard_names = story.guard_names(card)
+        self.engine.story_active = True
+        prof = self.engine.profile
+        if prof is None or prof.reasoning:
+            self.engine.reasoning_effort = t["effort"]
+            self._show_effort()
+        try:
+            (DATA_DIR / "character.json").write_text(json.dumps({"slug": card.slug}))
+        except OSError:
+            pass
+        self._show_character()
+        if say:
+            self._note(f"Character: {card.name} ({story.MODES[card.mode]}"
+                       + (f", you play {card.you_name}" if card.you_name and
+                          card.mode == "roleplay" else "") + "). /system shows what the "
+                       "model is told; CHARACTER edits it.", theme.DIM)
+        if opening and card.opening.strip() and not self.engine.history:
+            self.engine.history.append({"role": "assistant", "content": card.opening.strip()})
+            self.session.append(("ai", card.opening.strip()))
+            self.term.chat_event("answer", card.opening.strip())
+            self.term.chat_event("done", "")
+
+    def clear_character(self, say: bool = True, restore: bool = True) -> None:
+        if self.character is None:
+            return
+        name = self.character.name
+        self.character = None
+        self.engine.guard_names = ()
+        self.engine.story_active = False
+        try:
+            (DATA_DIR / "character.json").unlink(missing_ok=True)
+        except OSError:
+            pass
+        if restore:
+            self.set_task(self.task, say=False)
+        self._show_character()
+        if say:
+            self._note(f"{name} put away: the model is itself again (the conversation stays).",
+                       theme.DIM)
+
+    def _restore_character(self) -> None:
+        from .. import story
+        try:
+            slug = json.loads((DATA_DIR / "character.json").read_text()).get("slug", "")
+        except (OSError, ValueError, AttributeError):
+            return
+        card = story.find(slug) if slug else None
+        if card is not None:
+            self.use_character(card, say=False, opening=False)
+
+    def _show_character(self) -> None:
+        btn = getattr(self, "character_btn", None)
+        if btn is None:
+            return
+        c = self.character
+        btn.setChecked(c is not None)
+        btn.setText(f"🎭 {c.name.upper()[:18]}" if c else "🎭 CHARACTER")
+
+    def open_characters(self) -> None:
+        """The library and the card, beside the chat (not modal: a writer keeps the card
+        open while the story runs)."""
+        from .characterdlg import CharacterDialog
+        dlg = getattr(self, "_character_dlg", None)
+        if dlg is None or not dlg.isVisible():
+            dlg = CharacterDialog(self)
+            dlg.finished.connect(lambda _r: self._show_character())
+            self._character_dlg = dlg
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+        self._show_character()
+
+    def stories_dir(self) -> Path:
+        from .commands import transcript_dir
+        d = transcript_dir() / "stories"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def story_transcript(self) -> list[tuple[str, str]]:
+        return [(m["role"], m["content"]) for m in self.engine.history
+                if m.get("role") in ("user", "assistant") and (m.get("content") or "").strip()]
+
+    def save_story(self, path: Path | None = None) -> Path | None:
+        """The handoff: the card, the story so far and the whole conversation, as one
+        Markdown file (story.py)."""
+        from .. import story
+        if self.character is None:
+            return None
+        path = path or self.stories_dir() / story.handoff_name(self.character)
+        path = Path(path)
+        if path.suffix.lower() not in (".md", ".markdown", ".txt"):
+            path = path.with_suffix(".md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(story.handoff(self.character, self.story_transcript()))
+        return path
+
+    def load_story(self, path: Path) -> int:
+        """Continue a saved story: its card in use (and in the library), its conversation
+        as the model's memory and on screen. Returns how many messages came back."""
+        from .. import story
+        card, transcript = story.parse(Path(path).read_text(errors="replace"))
+        story.save(card)
+        self.engine.clear_history()
+        self.term.clear_chat_screen()
+        self.simple.clear()
+        self.use_character(card, say=False, opening=not transcript)
+        for role, text in transcript:
+            self.engine.history.append({"role": role, "content": text})
+        self._note(f"Story loaded: {card.name}, {len(transcript)} messages. The model "
+                   f"keeps the most recent ones; the story so far keeps the rest.", theme.DIM)
+        for role, text in transcript[-4:]:  # where it left off, on screen
+            if role == "user":
+                self.term.chat_print(f"{card.you_label} › {text}", "user")
+            else:
+                self.term.chat_event("answer", text)
+                self.term.chat_event("done", "")
+        return len(transcript)
+
+    def remember_story(self, done=None) -> None:
+        """Ask the model for an updated "story so far", put it on the card and in the
+        library, and use it from the next answer on."""
+        from .. import story
+        card = self.character
+        if card is None or not self.server_online():
+            if done:
+                done(RuntimeError("no character in use, or no model loaded"))
+            return
+        client = self.engine.client.clone() if hasattr(self.engine.client, "clone") else self.engine.client
+        history = list(self.engine.history)
+        settings = dict(self.engine.settings)
+
+        def work():
+            return story.remember(client, card, history, settings)
+
+        def finished(note) -> None:
+            if isinstance(note, str) and note and self.character is card:
+                card.memory = note
+                story.save(card)
+                self.use_character(card, say=False, opening=False)
+                self._note("The story so far is updated (CHARACTER shows it).", theme.DIM)
+            if done:
+                done(note)
+        self.run_bg(work, finished)
 
     def start_link(self, say: bool = True) -> bool:
         """Phosphor Link on: listen on this computer's Tailscale address only."""

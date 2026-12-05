@@ -19,7 +19,13 @@ data class Pairing(val host: String, val port: Int, val token: String, val name:
 
         /** The pairing code, or an IllegalArgumentException that says what's wrong. */
         fun parse(text: String): Pairing {
-            val uri = try { URI(text.trim()) } catch (e: Exception) {
+            // a code copied off the screen arrives wrapped (line breaks, padding) and
+            // sometimes with words around it: a real code has no whitespace, so take the
+            // phosphor+link:// part and drop every space and line break in it
+            val joined = text.replace(Regex("\\s+"), "")
+            val start = joined.indexOf("$SCHEME://")
+            val clean = if (start >= 0) joined.substring(start) else joined
+            val uri = try { URI(clean) } catch (e: Exception) {
                 throw IllegalArgumentException("That isn't a Phosphor Link code.")
             }
             require(uri.scheme == SCHEME && !uri.host.isNullOrBlank()) {
@@ -35,7 +41,9 @@ data class Pairing(val host: String, val port: Int, val token: String, val name:
             require(Tailnet.allowed(host)) {
                 "That address isn't on Tailscale. Phosphor Link only talks over Tailscale."
             }
-            val dns = q["h"]?.takeIf { Tailnet.allowed(it) }
+            // the Tailscale name ends at .ts.net, whatever was pasted after it
+            val dns = q["h"]?.let { Regex("^[A-Za-z0-9.-]*?\\.ts\\.net").find(it)?.value }
+                ?.takeIf { Tailnet.allowed(it) }
             return Pairing(host, if (uri.port > 0) uri.port else DEFAULT_PORT, token,
                            q["n"]?.takeIf { it.isNotBlank() } ?: "Phosphor", dns)
         }

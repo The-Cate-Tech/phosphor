@@ -6,6 +6,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.io.BufferedReader
+import java.net.InetAddress
 import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
@@ -82,7 +83,15 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
     fun unload() { call("/v1/models/unload", "POST", "{}", readTimeoutMs = 90_000) }
 
     fun chats(): List<ChatSummary> = json.decodeFromString<ChatList>(call("/v1/chats")).data
-    fun newChat(): Chat = json.decodeFromString(call("/v1/chats", "POST", "{}"))
+    fun newChat(character: String? = null): Chat = json.decodeFromString(
+        call("/v1/chats", "POST", if (character == null) "{}" else obj("character" to character)))
+    fun characters(): List<CharacterInfo> =
+        json.decodeFromString<CharacterList>(call("/v1/characters")).data
+    /** The model writes this chat's story so far (a minute or two on a big model). */
+    fun remember(id: String): String = json.decodeFromString<Remembered>(
+        call("/v1/chats/${safe(id)}/remember", "POST", "{}", readTimeoutMs = 600_000)).memory
+    /** The chat as Markdown: a story's handoff (loads back on the computer), or a transcript. */
+    fun export(id: String): String = call("/v1/chats/${safe(id)}/export")
     fun chat(id: String): Chat = json.decodeFromString(call("/v1/chats/${safe(id)}"))
     fun rename(id: String, title: String): Chat =
         json.decodeFromString(call("/v1/chats/${safe(id)}/rename", "POST", obj("title" to title)))
@@ -121,6 +130,65 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
     private fun safe(id: String): String {
         require(Regex("^[0-9a-f]{16}$").matches(id)) { "not a chat id" }
         return id
+    }
+}
+
+@kotlinx.serialization.Serializable
+private data class PairReply(val token: String = "", val name: String = "Phosphor",
+                             val port: Int = 0, val dns: String = "")
+
+/** Pairing with the computer's name and the short code `/link pair` shows (0.18.0). The
+ *  name ("desktop", "desktop:9000", a 100.x address or a .ts.net name) must resolve to a
+ *  Tailscale address; the computer answers the right code, once, with the token. */
+object ShortCode {
+    fun pair(computer: String, code: String,
+             resolve: (String) -> List<String> = { n -> InetAddress.getAllByName(n).mapNotNull { it.hostAddress } },
+             allowed: (String) -> Boolean = Tailnet::allowed): Pairing {
+        val typed = computer.trim().removePrefix("http://")
+        require(typed.isNotEmpty()) { "Type the computer's name (the one /link pair shows)." }
+        require(code.count { it.isLetterOrDigit() } >= 8) { "The code has eight letters and digits." }
+        val (name, port) = splitPort(typed)
+        val ip = if (allowed(name) && (name.firstOrNull()?.isDigit() == true || ':' in name)) name
+            else (try { resolve(name) } catch (e: Exception) { emptyList() })
+                .map { it.substringBefore('%') }.firstOrNull { allowed(it) }
+                ?: throw IllegalArgumentException("Can't find \"$name\" on Tailscale. Is Tailscale " +
+                    "on, on both? You can type the computer's 100.x address instead.")
+        val host = if (':' in ip) "[$ip]" else ip
+        val c = URL("http://$host:$port/v1/pair").openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        try {
+            c.requestMethod = "POST"; c.connectTimeout = 8000; c.readTimeout = 15000
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(json.encodeToString(buildJsonObject {
+                put("code", JsonPrimitive(code.filter { it.isLetterOrDigit() }.uppercase())) }).toByteArray()) }
+            val status = try { c.responseCode } catch (e: IOException) {
+                throw IllegalArgumentException("Can't reach $name on port $port. Is Phosphor's " +
+                    "Link on there (/link on)?")
+            }
+            val raw = (if (status in 200..299) c.inputStream else c.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            if (status !in 200..299) {
+                val msg = try { json.decodeFromString<ApiError>(raw).error?.message } catch (_: Exception) { null }
+                throw IllegalArgumentException(msg ?: "The computer said no ($status).")
+            }
+            val r = json.decodeFromString<PairReply>(raw)
+            require(r.token.length >= 20) { "The computer's answer had no token." }
+            val dns = r.dns.ifBlank { null } ?: name.takeIf { it.endsWith(".ts.net") }
+            return Pairing(ip, if (r.port > 0) r.port else port, r.token, r.name.ifBlank { "Phosphor" }, dns)
+        } finally { c.disconnect() }
+    }
+
+    private fun splitPort(t: String): Pair<String, Int> {
+        if (t.startsWith("[")) {  // [fd7a:...]:8765
+            val end = t.indexOf(']')
+            val p = t.substring(end + 1).removePrefix(":").toIntOrNull() ?: Pairing.DEFAULT_PORT
+            return t.substring(1, end) to p
+        }
+        if (t.count { it == ':' } == 1) {
+            val (h, p) = t.split(":")
+            return h to (p.toIntOrNull() ?: Pairing.DEFAULT_PORT)
+        }
+        return t to Pairing.DEFAULT_PORT
     }
 }
 

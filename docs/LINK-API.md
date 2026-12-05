@@ -193,6 +193,26 @@ result is recorded on the computer like any `/bench`, shown on its CH2, and retu
 The last result (same shape), and its stats card as a 1200×630 PNG in the look the
 computer uses, ready to share. `404` until there is a result.
 
+### Pairing with a short code (since 0.18.0)
+
+`/link pair` also shows the computer's Tailscale name and a code like `K7QM-4XRP`: easier
+to type than the long code. The app resolves the name (it must come out as a Tailscale
+address) and sends:
+
+```
+POST /v1/pair        (no token: this is how the app gets one)
+{"code": "K7QM4XRP"}
+```
+
+The right code, within ten minutes, answers once with `{"token": "...", "name": "...",
+"port": 8765, "dns": "workstation.tail1234.ts.net", "api": 2}`. Case, spaces and dashes
+don't matter. A wrong code answers `401`; five wrong tries cancel the code, and every
+wrong try counts toward the address's lockout (ten in five minutes). Tailscale peers
+only, like everything else.
+
+The QR is drawn dark on light since 0.18.0. Before that it was drawn light on dark, which
+scanners that don't try inverted codes can't read; the app reads both.
+
 ## Chats (since 0.17.0)
 
 The chats live on the computer, in Phosphor's data folder (`link/chats/<id>.json`,
@@ -282,6 +302,33 @@ written so far is kept, marked `stopped`.
 
 `{"title": "..."}` renames. `DELETE` (or `POST .../delete`, for clients without DELETE)
 removes the chat and its pictures; `409` while it is answering.
+
+### Characters (since 0.18.0)
+
+`GET /v1/characters` lists the computer's character library:
+
+```json
+{"object": "list", "data": [
+  {"id": "ana-ruiz", "name": "Ana Ruiz", "mode": "roleplay", "mode_label": "role-play",
+   "you_play": "Marcus Hale", "about": "A night-shift homicide detective in 1987 Miami..."}
+]}
+```
+
+`POST /v1/chats {"character": "ana-ruiz"}` starts a chat with that character. The chat
+gets its own copy of the card (`"character": {...}` in the chat, with `name`, `mode`,
+`you_name`, `memory` and the rest), so its story so far is its own; thinking starts at
+`off`, and the character's opening line, if any, is the first message (`"opening": true`).
+Every message in it is answered with the card's instructions and the STORY task's
+sampling, and the model is stopped if it starts writing the user's character.
+
+`POST /v1/chats/<id>/remember` has the model write the story so far into the chat's card:
+`{"ok": true, "memory": "..."}`. It can take a minute on a big model; `409` while an
+answer is being written, `400` for a chat without a character.
+
+`GET /v1/chats/<id>/export` gives the chat as Markdown (`text/markdown`, with a file
+name): for a character chat, the handoff document (the card, the story so far and the
+conversation), which Phosphor on the computer loads back with `/story load`; for any
+other chat, a plain transcript.
 
 ### `GET /v1/media/<id>/<name>`
 

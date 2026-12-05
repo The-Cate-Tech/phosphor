@@ -385,3 +385,127 @@ def test_the_pairing_code_carries_the_tailscale_name(monkeypatch):
     base, tok, name = link.parse_pairing(uri)  # older readers still read it
     assert base == "http://100.101.102.103:8765" and tok == "x" * 43
     assert "h=" not in link.pairing_uri("100.1.2.3", 8765, "x" * 43)
+
+
+# ------------------------------------------------------------------ characters (0.18.0)
+
+@pytest.fixture
+def cards(tmp_path, monkeypatch):
+    from phosphor import story
+    from test_story import ANA
+    monkeypatch.setattr(story, "DATA_DIR", tmp_path / "data")
+    story.save(ANA)
+    return ANA
+
+
+def test_the_phone_lists_characters_and_starts_a_chat_with_one(chats, cards):
+    ls, host = chats("field")
+    _, listed = j(ls, "GET", "/v1/characters")
+    ana = listed["data"][0]
+    assert ana["id"] == "ana-ruiz" and ana["mode"] == "roleplay" and ana["you_play"] == "Marcus Hale"
+    assert call(ls, "POST", "/v1/chats", {"character": "nobody"})[0] == 404
+    code, chat = j(ls, "POST", "/v1/chats", {"character": "ana-ruiz"})
+    assert code == 201 and chat["title"] == "Ana Ruiz" and chat["character"]["name"] == "Ana Ruiz"
+    assert chat["messages"][0]["content"] == cards.opening  # the opening line starts it
+    assert j(ls, "GET", "/v1/chats")[1]["data"][0]["character"] == "Ana Ruiz"
+    stream(ls, chat["id"], "I sit down. \"I just do the books.\"", thinking="off")
+    sent = host.sent[-1]
+    system = sent["messages"][0]["content"]
+    assert system.startswith("This is a role-play. You are Ana Ruiz.")
+    assert sent["temperature"] == 1.0  # the STORY task's sampling
+    assert "\nMarcus Hale:" in sent["stop"]  # the model may not write the user's part
+    assert sent["messages"][1] == {"role": "assistant", "content": cards.opening}
+
+
+def test_a_chats_story_so_far_is_its_own(chats, cards, monkeypatch):
+    from phosphor import story
+    ls, host = chats("field")
+    _, chat = j(ls, "POST", "/v1/chats", {"character": "ana-ruiz"})
+    cid = chat["id"]
+    stream(ls, cid, "The ledger's in the Buick.", thinking="off")
+    asked = []
+    monkeypatch.setattr(story, "remember", lambda client, card, history, settings, cancel=None:
+                        asked.append((card.name, [m["content"] for m in history])) or
+                        "Marcus gave up the Buick.")
+    code, got = j(ls, "POST", f"/v1/chats/{cid}/remember", {})
+    assert code == 200 and got["memory"] == "Marcus gave up the Buick."
+    assert asked[0][0] == "Ana Ruiz" and "The ledger's in the Buick." in asked[0][1]
+    assert j(ls, "GET", f"/v1/chats/{cid}")[1]["character"]["memory"] == "Marcus gave up the Buick."
+    assert story.find("ana").memory == cards.memory  # the library's card is untouched
+    stream(ls, cid, "What now?", thinking="off")
+    assert "The story so far (keep to it): Marcus gave up the Buick." in host.sent[-1]["messages"][0]["content"]
+    # a chat without a character has no story to remember
+    _, plain = j(ls, "POST", "/v1/chats", {})
+    assert call(ls, "POST", f"/v1/chats/{plain['id']}/remember", {})[0] == 400
+
+
+def test_a_chat_exports_as_markdown_that_loads_back_on_the_computer(chats, cards):
+    from phosphor import story
+    ls, host = chats("field")
+    _, chat = j(ls, "POST", "/v1/chats", {"character": "ana-ruiz"})
+    stream(ls, chat["id"], "I won't talk.", thinking="off")
+    code, ctype, body = call(ls, "GET", f"/v1/chats/{chat['id']}/export")
+    assert code == 200 and ctype.startswith("text/markdown")
+    card, transcript = story.parse(body.decode())
+    assert card.name == "Ana Ruiz" and card.you_name == "Marcus Hale"
+    assert transcript[0] == ("assistant", cards.opening)
+    assert transcript[1] == ("user", "I won't talk.")
+    _, plain = j(ls, "POST", "/v1/chats", {})
+    stream(ls, plain["id"], "hello", thinking="off")
+    code, _, body = call(ls, "GET", f"/v1/chats/{plain['id']}/export")
+    assert code == 200 and b"**You:** hello" in body
+
+
+# ------------------------------------------------------------------ short pairing code (0.18.0)
+
+def _pair(ls, code):
+    req = urllib.request.Request(ls.url + "/v1/pair", method="POST",
+                                 data=json.dumps({"code": code}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with _open(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_a_short_code_pairs_once_without_the_long_token(chats, monkeypatch):
+    monkeypatch.setattr(link, "tailscale_dns_name", lambda: "desktop.tail1234.ts.net")
+    ls, _ = chats()
+    code = ls.new_pair_code()
+    assert len(code) == 9 and code[4] == "-"
+    assert not set(code.replace("-", "")) & set("01IO")  # nothing that looks alike
+    status, got = _pair(ls, code.lower().replace("-", " "))  # typed loosely: still fine
+    assert status == 200 and got["token"] == TOKEN and got["dns"] == "desktop.tail1234.ts.net"
+    assert got["port"] == ls.port and got["api"] == 2
+    assert _pair(ls, code)[0] == 401  # once
+
+
+def test_wrong_codes_cancel_it_and_count_toward_the_lockout(chats, monkeypatch):
+    ls, _ = chats()
+    code = ls.new_pair_code()
+    for _ in range(link.PAIR_TRIES):
+        status, got = _pair(ls, "AAAA-AAAA")
+        assert status == 401 and "token" not in got
+    assert _pair(ls, code)[0] == 401  # cancelled after five wrong tries
+    for _ in range(link.LOCKOUT_TRIES - link.PAIR_TRIES):
+        _pair(ls, "BBBB-BBBB")
+    assert _pair(ls, "CCCC-CCCC")[0] == 429  # and the address is locked out
+
+
+def test_a_short_code_expires(chats, monkeypatch):
+    ls, _ = chats()
+    code = ls.new_pair_code()
+    ls._pair["until"] = time.monotonic() - 1
+    assert _pair(ls, code)[0] == 401
+
+
+def test_the_qr_is_dark_on_light_with_a_quiet_zone():
+    """0.18.0: the code was drawn light on dark, which ZXing doesn't read. The blocks are
+    now the light parts: the outside (quiet zone) is all blocks, the finder corners dark."""
+    text = link.qr_text("phosphor+link://100.101.102.103:8765/?t=" + "x" * 43 + "&v=1")
+    rows = text.split("\n")
+    assert set(rows[0]) == {"█"} and set(rows[1]) == {"█"}  # four light rows on top
+    assert all(r.startswith("████") and r.endswith("████") for r in rows)  # and the sides
+    finder_row = rows[2]  # rows 4 and 5 of the code: the top of the finder square
+    assert finder_row[4:11] == " ▄▄▄▄▄ "  # the finder: dark edge, light inside

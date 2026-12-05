@@ -70,10 +70,10 @@ scripts/make-offline-packs.sh ~/Phosphor/offline-packs
 
 It fetches every file from its publisher, checks each against the publisher's SHA-256, and cuts the result into `phosphor-<version>-offline-*.tar` parts under 2 GB each (for USB sticks, FAT32 disks and GitHub's limit), with a `SHA256SUMS-offline-<version>` for the parts. Stopped halfway, it picks up where it was. Keep that folder: it's your whole Phosphor, intact, for any computer.
 
-On the computer without internet, put the parts beside the same version's `phosphor-<version>.tar.gz`, unpack them all there, and install. Nothing is downloaded. In that folder (`V` is the version on the parts' names, for example `V=0.17.0`):
+On the computer without internet, put the parts beside the same version's `phosphor-<version>.tar.gz`, unpack them all there, and install. Nothing is downloaded. In that folder (`V` is the version on the parts' names, for example `V=0.18.0`):
 
 ```bash
-V=0.17.0; sha256sum -c SHA256SUMS-offline-$V && tar xzf phosphor-$V.tar.gz && for f in phosphor-$V-offline-*.tar; do tar xf "$f"; done && cd phosphor-$V && ./install.sh
+V=0.18.0; sha256sum -c SHA256SUMS-offline-$V && tar xzf phosphor-$V.tar.gz && for f in phosphor-$V-offline-*.tar; do tar xf "$f"; done && cd phosphor-$V && ./install.sh
 ```
 
 | Pack | What it holds | Size |
@@ -193,6 +193,8 @@ Type these on CH2 (or in the text box). Tab completes them.
 | `/doctor` | why the model runs as fast as it does, and what would help, with rough numbers (below) |
 | `/compare 1 2 [-- question]` | the same question to two (or three) models, speeds and answers side by side (below) |
 | `/card` | a 1200×630 picture of your last benchmark, saved to `~/Pictures/Phosphor` and put on the clipboard |
+| `/character [name\|off\|list]` | role-play, co-writing and screenwriting with a character card (no name: the library) |
+| `/story save\|load\|remember` | the whole story as one Markdown file; continue one; have the model update the story so far |
 | `/persona [name]` | swaps the personality and keeps the conversation: *plain* (no hidden instructions at all), *assistant*, *creative*, *teacher* (one idea at a time, checks you followed), *coach* (a Linux terminal coach for bash on Rocky) |
 | `/temp`, `/think`, `/web` | temperature, Strata's thinking, web lookups, each with a one-line explanation |
 | `/read FILE` | gives the model a text, Markdown, code, PDF (needs `pdftotext` from `poppler-utils`), Word `.docx` or LibreOffice `.odt` file. It goes with your next question and never leaves the machine. Dropping a file on the window does the same. Long files are cut to fit the model's context. |
@@ -627,6 +629,30 @@ The row under the input, **CHAT · WRITE · CODE · STUDY · STORY**, sets the j
 | STORY | fiction, role-play, games, told out loud | 1.0 | none |
 
 The task carries over when you switch models; press it again (or `/task off`) for the model's own personality and settings. `/persona` and `/temp` are still there for fine control.
+
+### Characters and stories (0.18.0)
+
+For role-play, co-writing and screenwriting, **🎭 CHARACTER** (beside STORY, or *Character…* in the Simple view's ⚙ menu, or `/character`) opens a library of **character cards**. A card holds:
+
+- **who they are**, **how they talk** (a line or two of sample dialogue works best), **what they want** and **what they never do**;
+- the **world** and the **scene**;
+- **you**: the character you play (role-play), or nothing if you're the writer directing;
+- an **opening line**, if the character speaks first;
+- **the story so far**: a running note that keeps a long story straight after the model's memory (its context) has let the early parts go. **UPDATE THE STORY SO FAR** has the model write it from the conversation; read it and fix it, the model can get things wrong.
+
+Three modes, because they ask different things of a model:
+
+| mode | the model | you |
+|---|---|---|
+| role-play | plays the character, in the third person, and never writes your lines or actions (Phosphor also stops it if it starts to) | play your character; `[text in brackets]` directs it |
+| co-write | writes the story in prose | are the author and direct it |
+| screenplay | writes in standard screenplay format: scene headings, action, names over dialogue | direct it |
+
+**USE IN THIS CHAT** keeps the conversation; **NEW STORY** starts from the scene; **PUT AWAY** (or any task button) gives the model back its own personality. The character stays in use across model changes and restarts.
+
+**A story is one file.** **SAVE THE STORY…** (`/story save`) writes the card, the story so far and the whole conversation into one Markdown document, in `Documents/Phosphor/stories`. It opens in any text editor or on your phone. When a story ran out of room or went somewhere you didn't want, edit the file and load it back (**IMPORT…** or `/story load FILE`): the story continues from what the file says. Cards themselves are Markdown files in Phosphor's data folder (`characters/`), so you can write them in any editor too.
+
+On the phone, **New chat** offers your characters; a chat started with one keeps its own copy of the card, so its story so far is its own. Its menu has *Update the story so far*, *The story so far*, and *Save as a file*, which saves the same Markdown document to wherever you choose.
 
 ## How "done speaking" works
 

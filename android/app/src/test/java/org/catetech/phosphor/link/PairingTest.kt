@@ -22,6 +22,20 @@ class PairingTest {
         assertEquals("Workstation", p.name)
     }
 
+    @Test fun aCodeCopiedOffAWrappedScreenStillPairs() {
+        // the shape a code has when copied off Phosphor's screen: wrapped, padded, indented
+        // (made-up address, token and name)
+        val pasted = "  phosphor+link://100.101.102.103:8765/?t=${tok.take(30)}\n" +
+                     "${tok.drop(30)}&n=Phosphor&v=1&h=desktop.tail1234.ts.net  "
+        val p = Pairing.parse(pasted)
+        assertEquals("http://100.101.102.103:8765", p.base)
+        assertEquals(tok, p.token)
+        assertEquals("http://desktop.tail1234.ts.net:8765", p.dnsBase)
+        // with words before it, as from a message, and junk stuck to the end of the name
+        assertEquals(p, Pairing.parse("here it is: $pasted"))
+        assertEquals(p.dns, Pairing.parse(pasted.trimEnd() + "thanks").dns)
+    }
+
     @Test fun anOlderCodeWithoutTheNameStillWorks() {
         val p = Pairing.parse("  phosphor+link://100.64.0.9:9000/?t=$tok&v=1  ")
         assertEquals(9000, p.port)

@@ -100,7 +100,9 @@ class WindowHost(link.Host):
                 engine=w.engine_name(), tools_enabled=eng.tools_enabled,
                 _tools_supported=eng._tools_supported, _stops_supported=eng._stops_supported,
                 _implicit_think=eng._implicit_think, _guard_noted=True,
-                draw=self.draw_picture if can_draw else None, system_prompt=system_prompt)
+                draw=self.draw_picture if can_draw else None, system_prompt=system_prompt,
+                tools_prompt=lambda: engine_mod.date_prompt() + " "
+                + engine_mod.tool_prompt(box.tools))
         return self.on_gui(build)
 
     def draw_picture(self, prompt: str, timeout: float = 1200):

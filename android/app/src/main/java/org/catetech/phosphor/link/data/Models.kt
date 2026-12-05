@@ -35,7 +35,22 @@ val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputVa
 
 @Serializable data class ChatSummary(
     val id: String, val title: String = "New chat", val updated: Double = 0.0,
-    val model: String = "", val messages: Int = 0, val preview: String = "")
+    val model: String = "", val messages: Int = 0, val preview: String = "",
+    val character: String = "")
+
+/** A character card from the computer's library (0.18.0). */
+@Serializable data class CharacterInfo(
+    val id: String, val name: String, val mode: String = "roleplay",
+    val mode_label: String = "", val you_play: String = "", val about: String = "")
+
+@Serializable data class CharacterList(val data: List<CharacterInfo> = emptyList())
+
+/** The chat's own copy of its card: the story so far is this chat's. */
+@Serializable data class ChatCharacter(
+    val name: String = "", val mode: String = "roleplay", val you_name: String = "",
+    val memory: String = "", val scene: String = "")
+
+@Serializable data class Remembered(val memory: String = "")
 
 @Serializable data class ChatList(val data: List<ChatSummary> = emptyList())
 
@@ -55,7 +70,7 @@ val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputVa
 @Serializable data class Chat(
     val id: String, val title: String = "New chat", val thinking: String = "medium",
     val model: String = "", val answering: Boolean = false,
-    val messages: List<Message> = emptyList())
+    val messages: List<Message> = emptyList(), val character: ChatCharacter? = null)
 
 /** One server-sent event from POST /v1/chats/<id>/messages. */
 @Serializable data class ChatEvent(

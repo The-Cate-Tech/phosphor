@@ -404,6 +404,11 @@ QLineEdit {{
     background: {css(INPUT_BG)}; color: {css(INPUT_FG)}; border: 1px solid {css(PANEL_EDGE)};
     border-radius: {radius}px; padding: 7px; selection-background-color: {css(SELECT_BG)};
 }}
+QPlainTextEdit#cardText {{
+    background: {css(INPUT_BG)}; color: {css(INPUT_FG)}; border: 1px solid {css(PANEL_EDGE)};
+    border-radius: {radius}px; padding: 4px; selection-background-color: {css(SELECT_BG)};
+}}
+QLabel#cardHeading {{ color: {css(ACCENT)}; font-size: 11px; padding-top: 6px; }}
 QTextBrowser {{
     background: {css(VIEW_BG)}; border: 1px solid {css(PANEL_EDGE)}; border-radius: {radius}px;
     padding: 6px; color: {css(INPUT_FG)};

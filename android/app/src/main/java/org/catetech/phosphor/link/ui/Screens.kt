@@ -5,6 +5,7 @@ package org.catetech.phosphor.link.ui
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +86,13 @@ fun App(vm: AppViewModel) {
             s.chat == null -> ChatListScreen(vm, s)
             else -> ChatScreen(vm, s)
         }
+        s.notice?.let { msg ->
+            LaunchedEffect(msg) { kotlinx.coroutines.delay(2500); vm.dismissNotice() }
+            Text(msg, color = Modern.text, fontSize = 14.sp, modifier = Modifier
+                .align(Alignment.BottomCenter).padding(bottom = 96.dp)
+                .clip(RoundedCornerShape(12.dp)).background(Modern.select)
+                .padding(horizontal = 16.dp, vertical = 10.dp))
+        }
         s.error?.let { msg ->
             AlertDialog(onDismissRequest = vm::dismissError,
                 confirmButton = { TextButton(onClick = vm::dismissError) { Text("OK") } },
@@ -98,6 +107,9 @@ fun App(vm: AppViewModel) {
 fun PairScreen(vm: AppViewModel) {
     var code by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
+    var computer by remember { mutableStateOf("") }
+    var short by remember { mutableStateOf("") }
+    var pairing by remember { mutableStateOf(false) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
         r.contents?.let { problem = vm.pair(it) }
     }
@@ -107,15 +119,36 @@ fun PairScreen(vm: AppViewModel) {
         Text("Chat with the models on your own computer, over Tailscale. Your chats stay " +
              "on the computer; this phone keeps only the key to it.", color = Modern.label)
         Spacer(Modifier.height(24.dp))
-        Text("On the computer, in Phosphor: /link on, then /link pair.", color = Modern.dim)
+        Text("On the computer, in Phosphor: /link on, then /link pair. Tailscale on, on both.", color = Modern.dim)
         Spacer(Modifier.height(16.dp))
         Button(onClick = {
             scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                 .setBeepEnabled(false).setOrientationLocked(false)
+                // light-on-dark codes too (Phosphor before 0.18.0 drew them that way)
+                .addExtra(com.google.zxing.client.android.Intents.Scan.SCAN_TYPE,
+                          com.google.zxing.client.android.Intents.Scan.MIXED_SCAN)
                 .setPrompt("Point at the code Phosphor shows"))
         }, modifier = Modifier.fillMaxWidth()) { Text("Scan the code") }
         Spacer(Modifier.height(20.dp))
-        Text("Or paste it", color = Modern.dim)
+        Text("Or type the computer and the code /link pair shows", color = Modern.dim)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(computer, { computer = it; problem = null }, Modifier.weight(1f),
+                placeholder = { Text("computer (desktop)", color = Modern.dim) }, singleLine = true,
+                colors = fieldColors())
+            Spacer(Modifier.width(8.dp))
+            OutlinedTextField(short, { short = it.uppercase(); problem = null }, Modifier.weight(1f),
+                placeholder = { Text("code", color = Modern.dim) }, singleLine = true,
+                colors = fieldColors())
+        }
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = {
+            pairing = true
+            vm.pairWithCode(computer, short) { pairing = false; problem = it }
+        }, enabled = !pairing && computer.isNotBlank() && short.count { it.isLetterOrDigit() } >= 8) {
+            Text(if (pairing) "Pairing…" else "Pair")
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Or paste the whole code", color = Modern.dim)
         OutlinedTextField(code, { code = it; problem = null }, Modifier.fillMaxWidth(),
             placeholder = { Text("phosphor+link://100.…", color = Modern.dim) },
             singleLine = true, colors = fieldColors())
@@ -136,7 +169,8 @@ fun ChatListScreen(vm: AppViewModel, s: UiState) {
     var renaming by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
     var models by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { vm.refreshChats() }
+    var picking by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.refreshChats(); vm.refreshCharacters() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -175,7 +209,8 @@ fun ChatListScreen(vm: AppViewModel, s: UiState) {
                                  overflow = TextOverflow.Ellipsis)
                             if (c.preview.isNotBlank()) Text(c.preview, color = Modern.dim,
                                 fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOf(when_(c.updated), c.model).filter { it.isNotBlank() }
+                            Text(listOf(when_(c.updated), c.character.takeIf { it.isNotBlank() }
+                                ?.let { "🎭 $it" } ?: "", c.model).filter { it.isNotBlank() }
                                 .joinToString(" · "), color = Modern.disabled, fontSize = 12.sp)
                         }
                         DropdownMenu(open, { open = false }) {
@@ -187,8 +222,8 @@ fun ChatListScreen(vm: AppViewModel, s: UiState) {
                 }
             }
         }
-        Button(onClick = { vm.newChat() }, enabled = s.online,
-               modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("New chat") }
+        Button(onClick = { if (s.characters.isEmpty()) vm.newChat() else picking = true },
+               enabled = s.online, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("New chat") }
     }
     renaming?.let { (id, title) ->
         var t by remember { mutableStateOf(title) }
@@ -206,6 +241,38 @@ fun ChatListScreen(vm: AppViewModel, s: UiState) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
     }
     if (models) ModelSheet(vm, s) { models = false }
+    if (picking) CharacterSheet(s, onPick = { vm.newChat(it); picking = false }) { picking = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CharacterSheet(s: UiState, onPick: (String?) -> Unit, onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Modern.panel) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("New chat", color = Modern.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().clickable { onPick(null) }.padding(vertical = 12.dp)) {
+                Text("Just chat", color = Modern.text, fontSize = 15.sp)
+            }
+            HorizontalDivider(color = Modern.edge)
+            Text("Or with a character from ${s.status?.name ?: "the computer"}:",
+                 color = Modern.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(s.characters, key = { it.id }) { c ->
+                    Column(Modifier.fillMaxWidth().clickable { onPick(c.id) }.padding(vertical = 10.dp)) {
+                        Text("🎭 ${c.name}", color = Modern.text, fontSize = 15.sp)
+                        Text(listOf(c.mode_label.ifBlank { c.mode },
+                                    if (c.you_play.isNotBlank()) "you play ${c.you_play}" else "")
+                                 .filter { it.isNotBlank() }.joinToString(" · "),
+                             color = Modern.amber, fontSize = 12.sp)
+                        if (c.about.isNotBlank()) Text(c.about, color = Modern.dim, fontSize = 12.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    HorizontalDivider(color = Modern.edge.copy(alpha = 0.5f))
+                }
+            }
+        }
+    }
 }
 
 private fun statusLine(s: UiState): String {
@@ -229,7 +296,16 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
     var text by remember { mutableStateOf("") }
     var models by remember { mutableStateOf(false) }
     var thinkMenu by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var showMemory by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
+    val context = LocalContext.current
+    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) vm.export { text ->
+            context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                ?: error("the file couldn't be opened")
+        }
+    }
     BackHandler { vm.closeChat() }
     val count = chat.messages.size + (if (s.live != null) 1 else 0)
     LaunchedEffect(count, s.live?.answer?.length, s.live?.thought?.length) {
@@ -240,9 +316,30 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { vm.closeChat() }) { Text("‹", fontSize = 26.sp, color = Modern.label) }
-            Text(chat.title, color = Modern.text, fontSize = 17.sp, fontWeight = FontWeight.Medium,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(chat.title, color = Modern.text, fontSize = 17.sp, fontWeight = FontWeight.Medium,
+                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                chat.character?.let { c ->
+                    Text("🎭 ${c.name} · " + (if (c.mode == "roleplay") "role-play" else if (c.mode == "cowrite") "co-write" else c.mode)
+                         + (if (c.you_name.isNotBlank() && c.mode == "roleplay") " · you play ${c.you_name}" else ""),
+                         color = Modern.amber, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Box {
+                TextButton(onClick = { menu = true }) { Text("⋮", fontSize = 22.sp, color = Modern.label) }
+                DropdownMenu(menu, { menu = false }) {
+                    if (chat.character != null) {
+                        DropdownMenuItem({ Text(if (s.remembering) "Updating the story so far…" else "Update the story so far") },
+                            enabled = !s.remembering && !s.sending && chat.messages.size > 1,
+                            onClick = { menu = false; vm.remember() })
+                        DropdownMenuItem({ Text("The story so far") }, { menu = false; showMemory = true })
+                    }
+                    DropdownMenuItem({ Text("Save as a file (Markdown)") }, { menu = false; saveAs.launch(vm.exportName()) })
+                }
+            }
         }
+        if (s.remembering) Text("The model is writing the story so far…", color = Modern.dim, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp))
         HorizontalDivider(color = Modern.edge)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
                    verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -253,8 +350,12 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
                          ", which can use " + s.status.tools.joinToString(", ") { it.label.ifBlank { it.name } }.lowercase()
                      else "") + ".", color = Modern.dim)
             }
-            items(chat.messages) { m -> if (m.role == "user") YouBubble(m.content) else AiBubble(vm, m, null) }
-            s.live?.let { live -> item { AiBubble(vm, null, live) } }
+            items(chat.messages) { m ->
+                if (m.role == "user") YouBubble(m.content, chat.character?.you_name?.takeIf {
+                    it.isNotBlank() && chat.character.mode == "roleplay" })
+                else AiBubble(vm, m, null, chat.character?.name)
+            }
+            s.live?.let { live -> item { AiBubble(vm, null, live, chat.character?.name) } }
         }
         // the bar: model chip, thinking chip, input, send/stop
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -300,6 +401,11 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
         }
     }
     if (models) ModelSheet(vm, s) { models = false }
+    if (showMemory) AlertDialog(onDismissRequest = { showMemory = false }, containerColor = Modern.face,
+        title = { Text("The story so far") },
+        text = { SelectionContainer { Text(chat.character?.memory?.ifBlank { null }
+            ?: "Nothing yet. \"Update the story so far\" asks the model to write it.", color = Modern.label) } },
+        confirmButton = { TextButton(onClick = { showMemory = false }) { Text("OK") } })
 }
 
 @Composable
@@ -313,8 +419,9 @@ private fun Chip(label: String, modifier: Modifier = Modifier, enabled: Boolean 
 }
 
 @Composable
-private fun YouBubble(text: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+private fun YouBubble(text: String, who: String? = null) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        who?.let { Text(it, color = Modern.dim, fontSize = 11.sp, modifier = Modifier.padding(end = 6.dp, bottom = 2.dp)) }
         SelectionContainer {
             Text(text, color = Modern.text, modifier = Modifier.widthIn(max = 300.dp)
                 .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(Modern.select)
@@ -325,7 +432,7 @@ private fun YouBubble(text: String) {
 
 /** An answer: the saved message `m`, or the one being written (`live`). */
 @Composable
-private fun AiBubble(vm: AppViewModel, m: Message?, live: Live?) {
+private fun AiBubble(vm: AppViewModel, m: Message?, live: Live?, who: String? = null) {
     val thought = m?.thought ?: live?.thought ?: ""
     val answer = m?.content ?: live?.answer ?: ""
     val tools = m?.tools ?: live?.tools ?: emptyList()
@@ -333,6 +440,7 @@ private fun AiBubble(vm: AppViewModel, m: Message?, live: Live?) {
     val notes = m?.notes ?: live?.notes ?: emptyList()
     Column(Modifier.fillMaxWidth(0.94f).clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp))
         .background(Modern.face).padding(horizontal = 14.dp, vertical = 10.dp).animateContentSize()) {
+        who?.let { Text(it, color = Modern.amber, fontSize = 11.sp, modifier = Modifier.padding(bottom = 2.dp)) }
         if (thought.isNotBlank()) ThoughtLine(thought, writing = live != null && answer.isEmpty())
         tools.forEach { ToolLine(it) }
         live?.running?.let {
