@@ -440,3 +440,130 @@ def test_a_429_is_tried_again_once_after_the_wait_the_site_asks_for(monkeypatch)
     with pytest.raises(tools.ToolError, match="429"):
         tools.fetch("https://en.wikipedia.org/w/api.php?x=1")
     assert len(calls) == 2
+
+
+# ------------------------------------------------- 0.17.0: vatican.va's own document lists
+
+_POPE_PAGE = """<ul><li><div class="item"><h2><a href="/content/francesco/en/encyclicals/documents/
+papa-francesco_20150524_enciclica-laudato-si.html"> Laudato si' (24 May 2015) </a></h2>
+<a href="/content/francesco/it/encyclicals/documents/x.html">IT</a></div></li>
+<li><h2><a href="/content/francesco/en/encyclicals/documents/20241024-enciclica-dilexit-nos.html">
+Dilexit nos (24 October 2024)</a></h2></li></ul><a href="/content/vatican/en.html">English</a>"""
+_PAUL_PAGE = """<h2><a href="/content/paul-vi/en/encyclicals/documents/hf_p-vi_enc_25071968_humanae-vitae.html">
+Humanae Vitae (July 25, 1968)</a></h2>"""
+_CCC_PAGE = """<A HREF=__P2N.HTM>III. The Final Purification, or Purgatory</A>
+<a href=_AIUTO.HTM>Help</a><a href=__P8.HTM><b>Article 3 THE SACRAMENT OF THE EUCHARIST</b></a>"""
+_V2_PAGE = """<a href="documents/vat-ii_const_19651118_dei-verbum_en.html">Dei Verbum</a>
+<a href="documents/vat-ii_const_19651118_dei-verbum_ar.html">Arabic</a>
+<a href="documents/vat-ii_const_19641121_lumen-gentium_en.html">Lumen Gentium</a>
+<a href="https://evil.example.org/documents/x_en.html">Not the Vatican</a>"""
+
+
+def _fake_vatican(monkeypatch, tmp_path, calls=None, fail=False):
+    from phosphor import config, tools
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(tools, "_vatican_index", None)
+    pages = {"/content/francesco/en/encyclicals.index.html": _POPE_PAGE,
+             "/content/paul-vi/en/encyclicals.index.html": _PAUL_PAGE,
+             "/archive/ENG0015/_INDEX.HTM": _CCC_PAGE,
+             "/archive/hist_councils/ii_vatican_council/index.htm": _V2_PAGE}
+
+    def fetch(url, timeout=12.0, **k):
+        if calls is not None:
+            calls.append(url)
+        path = url.split("vatican.va", 1)[-1]
+        if fail:
+            raise tools.ToolError("could not reach www.vatican.va: offline")
+        if path in pages:
+            return url, pages[path]
+        if "/documents/" in path or path.endswith(".HTM"):
+            return url, ("<html><title>Doc</title><body><p>PREFACE 1. The opening words of "
+                         "the document.</p><p>9. Tradition and Scripture flow from the same "
+                         "wellspring.</p></body></html>")
+        raise tools.ToolError(f"{url} answered HTTP 404")
+    monkeypatch.setattr(tools, "fetch", fetch)
+    return tools
+
+
+def test_vatican_lists_are_read_once_and_kept_for_a_week(monkeypatch, tmp_path):
+    calls = []
+    tools = _fake_vatican(monkeypatch, tmp_path, calls)
+    idx = tools.vatican_index()
+    titles = {t for t, _, _ in idx}
+    assert {"Laudato si' (24 May 2015)", "Humanae Vitae (July 25, 1968)", "Dei Verbum",
+            "III. The Final Purification, or Purgatory",
+            "Article 3 THE SACRAMENT OF THE EUCHARIST"} <= titles
+    # other languages, help pages, other sites and the language menu are left out
+    assert not any("/it/" in u or "_ar." in u or "AIUTO" in u or "evil" in u
+                   or u.endswith("/en.html") for _, u, _ in idx)
+    assert all(u.startswith("https://www.vatican.va/") for _, u, _ in idx)
+    assert tools._vatican_index_path().exists()  # 404s (no such list) don't spoil it
+    n = len(calls)
+    monkeypatch.setattr(tools, "_vatican_index", None)  # a new start of Phosphor
+    assert tools.vatican_index() == idx and len(calls) == n  # from the cache
+
+
+@pytest.mark.parametrize("query,expect", [
+    ("Laudato Si care for our common home", "Laudato si'"),
+    ("Humanae vitae", "Humanae Vitae"),
+    ("catechism purgatory", "Purgatory"),
+    ("catechism eucharist", "EUCHARIST"),
+    ("Vatican II Dei Verbum", "Dei Verbum"),
+])
+def test_vatican_questions_find_the_right_document(monkeypatch, tmp_path, query, expect):
+    tools = _fake_vatican(monkeypatch, tmp_path)
+    best = tools.vatican_match(query, tools.vatican_index())
+    assert best and expect in best[0][1] and best[0][0] >= 0.35
+
+
+def test_one_shared_word_isnt_a_match(monkeypatch, tmp_path):
+    tools = _fake_vatican(monkeypatch, tmp_path)
+    idx = tools.vatican_index()
+    # the 0.17.0 bug: "Humanae vitae" matched Evangelium Vitae, one word each
+    others = [("Evangelium Vitae (25 March 1995)", "https://www.vatican.va/a/documents/ev_en.html", "x"),
+              ("Dignitatis Humanae", "https://www.vatican.va/b/documents/dh_en.html", "x")]
+    assert tools.vatican_match("Humanae vitae", others) == []
+    assert tools.vatican_match("Humanae vitae", idx + others)[0][1].startswith("Humanae Vitae")
+    assert tools.vatican_match("artificial intelligence", idx) == []
+
+
+def test_a_named_document_opens_at_its_start_and_a_topic_at_its_passage(monkeypatch, tmp_path):
+    tools = _fake_vatican(monkeypatch, tmp_path)
+    searched = []
+    monkeypatch.setattr(tools, "search", lambda *a, **k: searched.append(a) or [])
+    out = tools.vatican_documents("Vatican II Dei Verbum")
+    assert "dei-verbum_en.html" in out and "PREFACE 1. The opening" in out
+    shown = []
+    real = tools.best_passages
+    monkeypatch.setattr(tools, "best_passages", lambda text, focus, limit: shown.append(focus) or real(text, focus, limit))
+    tools.vatican_documents("Vatican II Dei Verbum")
+    assert shown == []  # the name alone: the opening, not a hunt for the name in it
+    out = tools.vatican_documents("Dei Verbum tradition scripture")
+    assert shown == ["tradition scripture"] and "9. Tradition" in out
+    assert searched == []  # no search engine was asked
+
+
+def test_vatican_falls_back_to_search_and_says_so_when_both_fail(monkeypatch, tmp_path):
+    tools = _fake_vatican(monkeypatch, tmp_path)
+    asked = []
+
+    def search(q, n=6, timeout=12.0):
+        asked.append(q)
+        return [tools.Result("Antiqua et nova", "https://www.vatican.va/roman_curia/x_en.html",
+                             "On artificial intelligence"),
+                tools.Result("Elsewhere", "https://example.org/ai", "not the Vatican")]
+    monkeypatch.setattr(tools, "search", search)
+    out = tools.vatican_documents("artificial intelligence")
+    assert asked == ["site:vatican.va artificial intelligence"]
+    assert "Antiqua et nova" in out and "example.org" not in out
+
+    def refused(*a, **k):
+        raise tools.ToolError("web search is being refused right now")
+    monkeypatch.setattr(tools, "search", refused)
+    out = tools.vatican_documents("artificial intelligence")
+    assert "No document on vatican.va's lists matches" in out and "refused" in out
+    # vatican.va itself unreachable and the search refused: an honest error
+    tools = _fake_vatican(monkeypatch, tmp_path / "x", fail=True)
+    monkeypatch.setattr(tools, "search", refused)
+    with pytest.raises(tools.ToolError):
+        tools.vatican_documents("Laudato si")

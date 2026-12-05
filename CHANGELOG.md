@@ -59,6 +59,16 @@ release key is set up (android/README.md); until then, build it yourself.
   `Phosphor/0.17 (https://github.com/The-Cate-Tech/phosphor)` (Wikimedia's format; still
   nothing about you or your computer), and a 429 is tried again once after the wait the
   site asks for. Found by testing Link against a real model and the real Wikipedia.
+- **The Vatican tool no longer depends on a search engine.** It found documents through
+  DuckDuckGo (`site:vatican.va`), so when DuckDuckGo refused, it found nothing. It now
+  reads vatican.va's own lists of documents (encyclicals, apostolic exhortations and
+  constitutions from John XXIII to Leo XIV, the Catechism, the Second Vatican Council, the
+  Code of Canon Law: about 800), once a week, kept on your computer, and matches the
+  question against their titles: "Humanae vitae", "catechism purgatory", "canon law
+  marriage", "Dei Verbum tradition" each open the right document at the right passage. A
+  document asked for by name opens at its beginning. Only what isn't on those lists goes
+  to the search engine. A question about the faith that never reaches a search engine is
+  also a more private one.
 - `scripts/link-e2e.py` plays the phone against a real llama-server: docs/TESTING.md has
   the first run (Qwen3 1.7B on two CPU cores: a real Wikipedia lookup, thinking off and
   low, a stop).
