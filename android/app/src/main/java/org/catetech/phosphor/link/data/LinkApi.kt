@@ -20,7 +20,7 @@ class LinkException(val code: Int, message: String) : IOException(message)
  *  WireGuard encrypts every packet. Blocking calls: use them from Dispatchers.IO.
  *  Tries the address first, then the computer's Tailscale name, and remembers which one
  *  answered, so a new tailnet address doesn't break the pairing. */
-class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 6000,
+class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 10_000,
               /** tests only: the app itself never changes this */
               private val allowed: (String) -> Boolean = Tailnet::allowed) {
     @Volatile var base: String = pairing.base
@@ -29,7 +29,7 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
     private fun open(path: String, method: String, body: String?,
                      readTimeoutMs: Int): HttpURLConnection {
         val bases = listOfNotNull(base, pairing.base, pairing.dnsBase).distinct()
-        var last: IOException? = null
+        val tried = mutableListOf<String>()  // every address and why it failed, in order
         for (b in bases) {
             val url = URL(b + path)
             require(allowed(url.host)) { "not a Tailscale address" }
@@ -51,11 +51,29 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
                 return c
             } catch (e: IOException) {
                 c.disconnect()
-                last = e
+                tried += "${URL(b).host}: ${why(e)}"
             }
         }
-        throw LinkException(0, "Can't reach ${pairing.name}. Is Tailscale on, on both? " +
-                "(${last?.message ?: "no answer"})")
+        throw LinkException(0, "Can't reach ${pairing.name}.\n" +
+                tried.joinToString("\n") { "• $it" })
+    }
+
+    /** What went wrong, in words someone can act on, with Android's own words after. */
+    private fun why(e: IOException): String {
+        val raw = "${e.javaClass.simpleName}: ${e.message ?: ""}".trim()
+        val hint = when {
+            e is java.net.SocketTimeoutException -> "no answer in ${connectTimeoutMs / 1000} s " +
+                "(Tailscale off on one side, or a firewall on the computer)"
+            e is java.net.ConnectException && (e.message ?: "").contains("refused", true) ->
+                "the computer refused it (is Phosphor's Link on? /link on)"
+            e is java.net.UnknownHostException -> "the name doesn't resolve here (Private DNS " +
+                "can hide Tailscale names; the address still works)"
+            e is java.net.UnknownServiceException -> "Android blocked plain HTTP to it"
+            (e.message ?: "").contains("EACCES", true) || e is SecurityException ->
+                "Android didn't let this app use the network"
+            else -> ""
+        }
+        return if (hint.isEmpty()) raw else "$hint. ($raw)"
     }
 
     private fun check(c: HttpURLConnection) {
