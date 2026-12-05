@@ -2,10 +2,14 @@
 # Copyright (C) 2026 Dennis Godowsky
 """Phosphor: a retro voice front-end for the Strata local LLM engine."""
 
-# every request Phosphor makes says only this: no version, no system, nothing about you
-USER_AGENT = "Phosphor (local AI front-end)"
+__version__ = "0.17.0"
 
-__version__ = "0.16.6"
+# Every request Phosphor makes says only this: which program, which release (major.minor,
+# as Wikimedia's User-Agent policy asks: name/version (contact)), and where it comes
+# from. Nothing about you, your system or your computer. 0.16.4 dropped the version and
+# the address; sites that want to know who is asking (Wikipedia) may then refuse.
+USER_AGENT = ("Phosphor/" + ".".join(__version__.split(".")[:2])
+              + " (https://github.com/The-Cate-Tech/phosphor)")
 
 import os as _os
 

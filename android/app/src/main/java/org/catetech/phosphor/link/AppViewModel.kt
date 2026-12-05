@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dennis Godowsky
+package org.catetech.phosphor.link
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.catetech.phosphor.link.data.Chat
+import org.catetech.phosphor.link.data.ChatSummary
+import org.catetech.phosphor.link.data.LinkApi
+import org.catetech.phosphor.link.data.Message
+import org.catetech.phosphor.link.data.ModelEntry
+import org.catetech.phosphor.link.data.Pairing
+import org.catetech.phosphor.link.data.Picture
+import org.catetech.phosphor.link.data.Status
+import org.catetech.phosphor.link.data.ToolStep
+import org.catetech.phosphor.link.data.TokenStore
+
+/** The answer being written right now, built from the events as they arrive. */
+data class Live(val thought: String = "", val answer: String = "",
+                val tools: List<ToolStep> = emptyList(), val running: String? = null,
+                val pictures: List<Picture> = emptyList(), val notes: List<String> = emptyList())
+
+data class UiState(
+    val pairing: Pairing? = null,
+    val status: Status? = null,
+    val online: Boolean = false,
+    val chats: List<ChatSummary> = emptyList(),
+    val chat: Chat? = null,
+    val live: Live? = null,           // set while an answer is streaming
+    val sending: Boolean = false,
+    val thinking: String = "medium",
+    val models: List<ModelEntry> = emptyList(),
+    val loadingModel: String? = null,
+    val error: String? = null,
+)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = TokenStore(app)
+    private val _state = MutableStateFlow(UiState(pairing = store.load()))
+    val state: StateFlow<UiState> = _state
+    private var api: LinkApi? = _state.value.pairing?.let { LinkApi(it) }
+    private var poller: Job? = null
+    private val pictures = HashMap<String, Bitmap>()
+
+    init { if (api != null) start() }
+
+    // ------------------------------------------------------------ pairing
+    fun pair(code: String): String? {
+        val p = try { Pairing.parse(code) } catch (e: IllegalArgumentException) {
+            return e.message
+        }
+        store.save(p)
+        api = LinkApi(p)
+        _state.update { UiState(pairing = p) }
+        start()
+        return null
+    }
+
+    fun unpair() {
+        poller?.cancel()
+        store.forget()
+        api = null
+        pictures.clear()
+        _state.value = UiState()
+    }
+
+    private fun start() {
+        poller?.cancel()
+        poller = viewModelScope.launch {
+            refreshChats()
+            while (isActive) {
+                val st = io { api?.status() }
+                _state.update { it.copy(status = st ?: it.status, online = st != null) }
+                delay(if (st?.loading == true) 2000 else 6000)
+            }
+        }
+    }
+
+    fun dismissError() = _state.update { it.copy(error = null) }
+
+    private suspend fun <T> io(block: () -> T): T? = withContext(Dispatchers.IO) {
+        try { block() } catch (e: Exception) {
+            _state.update { it.copy(error = e.message ?: e.toString()) }
+            null
+        }
+    }
+
+    // ------------------------------------------------------------ chats
+    fun refreshChats() = viewModelScope.launch {
+        io { api?.chats() }?.let { list -> _state.update { it.copy(chats = list) } }
+    }
+
+    fun newChat() = viewModelScope.launch {
+        io { api?.newChat() }?.let { c ->
+            _state.update { it.copy(chat = c, live = null) }
+            refreshChats()
+        }
+    }
+
+    fun openChat(id: String) = viewModelScope.launch {
+        io { api?.chat(id) }?.let { c ->
+            _state.update { it.copy(chat = c, thinking = c.thinking.ifBlank { it.thinking }) }
+            if (c.answering) followUntilDone(id)
+        }
+    }
+
+    fun closeChat() {
+        _state.update { it.copy(chat = null, live = null) }
+        refreshChats()
+    }
+
+    fun rename(id: String, title: String) = viewModelScope.launch {
+        io { api?.rename(id, title) }?.let { c ->
+            _state.update { s -> s.copy(chat = if (s.chat?.id == id) c else s.chat) }
+            refreshChats()
+        }
+    }
+
+    fun delete(id: String) = viewModelScope.launch {
+        io { api?.delete(id) }
+        _state.update { s -> s.copy(chat = if (s.chat?.id == id) null else s.chat) }
+        refreshChats()
+    }
+
+    fun setThinking(level: String) = _state.update { it.copy(thinking = level) }
+
+    /** The app left while an answer was being written: look again until it's done. */
+    private fun followUntilDone(id: String) = viewModelScope.launch {
+        _state.update { it.copy(sending = true, live = Live(running = "answering")) }
+        while (isActive) {
+            delay(3000)
+            val c = io { api?.chat(id) } ?: break
+            if (_state.value.chat?.id != id) break
+            if (!c.answering) {
+                _state.update { it.copy(chat = c, sending = false, live = null) }
+                return@launch
+            }
+        }
+        _state.update { it.copy(sending = false, live = null) }
+    }
+
+    fun send(text: String) {
+        val chat = _state.value.chat ?: return
+        val q = text.trim()
+        if (q.isEmpty() || _state.value.sending) return
+        val level = _state.value.thinking
+        val asked = Message(role = "user", content = q)
+        _state.update { it.copy(sending = true, live = Live(running = "thinking"),
+                                chat = chat.copy(messages = chat.messages + asked)) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    api?.send(chat.id, q, level) { ev -> onEvent(ev) }
+                } catch (e: Exception) {
+                    _state.update { it.copy(error = e.message) }
+                }
+            }
+            // whatever happened, the computer has the true story: read it back
+            val fresh = io { api?.chat(chat.id) }
+            _state.update { s ->
+                s.copy(sending = false, live = null,
+                       chat = if (fresh != null && s.chat?.id == chat.id) fresh else s.chat)
+            }
+            refreshChats()
+        }
+    }
+
+    private fun onEvent(ev: org.catetech.phosphor.link.data.ChatEvent) {
+        _state.update { s ->
+            val l = s.live ?: Live()
+            val live = when (ev.type) {
+                "thought" -> l.copy(thought = l.thought + ev.text, running = null)
+                "answer" -> l.copy(answer = l.answer + ev.text, running = null)
+                "reset" -> l.copy(thought = l.thought + l.answer, answer = "")
+                "tool" -> l.copy(tools = l.tools + ToolStep(ev.name, ev.args),
+                                 running = ev.cue.ifBlank { "Using ${ev.name}…" })
+                "tool_done" -> l.copy(running = null, tools = l.tools.toMutableList().also { t ->
+                    val i = t.indexOfLast { it.name == ev.name && it.ok == null }
+                    if (i >= 0) t[i] = t[i].copy(ok = ev.ok, result = ev.preview)
+                })
+                "picture" -> l.copy(pictures = l.pictures + Picture(ev.name, ev.url, ev.caption))
+                "info" -> l.copy(notes = l.notes + ev.text)
+                "state" -> if (ev.state == "searching") l else l.copy(running = l.running)
+                "error" -> l.copy(notes = l.notes + ev.text.ifBlank { "Something went wrong." })
+                else -> l
+            }
+            s.copy(live = live)
+        }
+    }
+
+    fun stop() {
+        val id = _state.value.chat?.id ?: return
+        viewModelScope.launch { io { api?.stop(id) } }
+    }
+
+    // ------------------------------------------------------------ models
+    fun refreshModels() = viewModelScope.launch {
+        io { api?.models() }?.let { m -> _state.update { it.copy(models = m) } }
+    }
+
+    fun loadModel(id: String) = viewModelScope.launch {
+        _state.update { it.copy(loadingModel = id) }
+        io { api?.load(id) }
+        _state.update { it.copy(loadingModel = null) }
+        io { api?.status() }?.let { st -> _state.update { it.copy(status = st) } }
+        refreshModels()
+    }
+
+    fun unloadModel() = viewModelScope.launch {
+        _state.update { it.copy(loadingModel = "") }
+        io { api?.unload() }
+        _state.update { it.copy(loadingModel = null) }
+        io { api?.status() }?.let { st -> _state.update { it.copy(status = st) } }
+        refreshModels()
+    }
+
+    // ------------------------------------------------------------ pictures
+    suspend fun picture(url: String): Bitmap? {
+        pictures[url]?.let { return it }
+        val bytes = withContext(Dispatchers.IO) {
+            try { api?.media(url) } catch (_: Exception) { null }
+        } ?: return null
+        val bmp = withContext(Dispatchers.Default) {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } ?: return null
+        pictures[url] = bmp
+        return bmp
+    }
+}

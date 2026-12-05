@@ -20,6 +20,9 @@ What a paired device can do (docs/LINK-API.md has the details for app authors):
   POST /v1/audio/speech         text to speech with Phosphor's voice (WAV)
   POST /v1/bench                benchmark the loaded model
   GET  /v1/bench/last           the last result; /v1/bench/card.png its stats image
+  GET  /v1/chats                the conversations kept on this computer (0.17.0)
+  POST /v1/chats                start one; .../{id}/messages answers in it, streamed live,
+                                with Phosphor's own tools and thinking level
 
 The token lives in Phosphor's data folder (link.json, readable by you only). /link pair
 shows it as a QR code to scan; /link new-token replaces it, which unpairs every device.
@@ -49,12 +52,15 @@ from io import BytesIO
 from pathlib import Path
 
 from . import __version__
+from . import link_chats
 from .config import DATA_DIR
 
 DEFAULT_PORT = 8765
 TAILNET4 = ipaddress.ip_network("100.64.0.0/10")
 TAILNET6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 MAX_JSON = 8 << 20
+MAX_MESSAGE = 64 << 10  # one chat message: 64 KB of text
+API = 2  # 1: 0.11-0.16; 2: adds /v1/chats and /v1/media (0.17.0)
 MAX_AUDIO = 32 << 20
 LOCKOUT_TRIES, LOCKOUT_S = 10, 300
 SCHEME = "phosphor+link"
@@ -137,8 +143,31 @@ def tailscale_ip() -> str | None:
     return None
 
 
-def pairing_uri(host: str, port: int, tok: str, name: str = "Phosphor") -> str:
-    q = urllib.parse.urlencode({"t": tok, "n": name, "v": 1})
+def tailscale_dns_name() -> str | None:
+    """This computer's MagicDNS name ("workstation.tail1234.ts.net"), or None. Put in the
+    pairing code so the phone still finds the computer when its 100.x address changes
+    (a new tailnet, a re-login). Asks the local tailscale command only."""
+    exe = shutil.which("tailscale")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "status", "--json", "--self", "--peers=false"],
+                             capture_output=True, text=True, timeout=4)
+        name = (json.loads(out.stdout or "{}").get("Self") or {}).get("DNSName") or ""
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    name = name.rstrip(".")
+    return name if name.endswith(".ts.net") or name.count(".") >= 2 else None
+
+
+def pairing_uri(host: str, port: int, tok: str, name: str = "Phosphor",
+                dns: str | None = None) -> str:
+    """The code the phone scans. `h`, when there is one: the computer's Tailscale name,
+    tried when its address no longer answers (since 0.17.0; older apps ignore it)."""
+    fields = {"t": tok, "n": name, "v": 1}
+    if dns:
+        fields["h"] = dns
+    q = urllib.parse.urlencode(fields)
     return f"{SCHEME}://{host}:{port}/?{q}"
 
 
@@ -241,6 +270,8 @@ class Host:
     def last_bench(self) -> dict | None: ...
     def card_png(self) -> bytes | None: ...
     def note(self, text: str) -> None: ...
+    # 0.17.0: chats answered on this computer (link_chats.py)
+    def turn_host(self) -> "link_chats.TurnHost | None": ...  # None: no model loaded
 
 
 class LinkServer:
@@ -253,6 +284,9 @@ class LinkServer:
         self._fails: dict[str, list[float]] = {}
         self._lock = threading.Lock()
         self.loading = threading.Lock()
+        self.chats = link_chats.ChatStore()
+        self.running: link_chats.Running | None = None  # the phone answer in progress
+        self._turn_lock = threading.Lock()
         server = self
 
         class Handler(_Handler):
@@ -378,13 +412,18 @@ class _Handler(BaseHTTPRequestHandler):
             ("POST", "/v1/bench"): self.post_bench,
             ("GET", "/v1/bench/last"): self.get_bench_last,
             ("GET", "/v1/bench/card.png"): self.get_card,
+            ("GET", "/v1/chats"): self.get_chats,
+            ("POST", "/v1/chats"): self.post_chats,
         }
         fn = routes.get((method, path))
+        args: tuple = ()
+        if fn is None:
+            fn, args = self._chat_route(method, path)
         if fn is None:
             self._error(404, f"no {method} {path}")
             return
         try:
-            fn()
+            fn(*args)
         except LinkError as exc:
             self._error(exc.code, str(exc))
         except (BrokenPipeError, ConnectionResetError):
@@ -398,11 +437,30 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._route("POST")
 
+    def do_DELETE(self) -> None:
+        self._route("DELETE")
+
+    def _chat_route(self, method: str, path: str):
+        """/v1/chats/<id>[/messages|/stop|/rename] and /v1/media/<id>/<name>."""
+        parts = path.split("/")[1:]  # "", then v1, chats, id, ...
+        if len(parts) >= 3 and parts[:2] == ["v1", "chats"]:
+            cid, rest = parts[2], "/".join(parts[3:])
+            table = {("GET", ""): self.get_chat, ("DELETE", ""): self.delete_chat,
+                     ("POST", "delete"): self.delete_chat, ("POST", "rename"): self.rename_chat,
+                     ("POST", "messages"): self.post_message, ("POST", "stop"): self.stop_chat}
+            fn = table.get((method, rest))
+            return (fn, (cid,)) if fn else (None, ())
+        if len(parts) == 4 and parts[:2] == ["v1", "media"] and method == "GET":
+            return self.get_media, (parts[2], urllib.parse.unquote(parts[3]))
+        return None, ()
+
     # -- endpoints
     def get_link(self) -> None:
         st = dict(self.link.host.status())
+        run = self.link.running
         st.update({"app": "phosphor", "version": __version__, "name": self.link.host.name,
-                   "loading": self.link.loading.locked()})
+                   "api": API, "loading": self.link.loading.locked(),
+                   "answering": run.chat_id if run is not None else None})
         self._send(200, st)
 
     def get_models(self) -> None:
@@ -514,6 +572,114 @@ class _Handler(BaseHTTPRequestHandler):
         if not png:
             raise LinkError(404, "no benchmark yet: POST /v1/bench")
         self._send(200, png, "image/png")
+
+
+    # -- chats (0.17.0)
+    def get_chats(self) -> None:
+        self._send(200, {"object": "list", "data": self.link.chats.list()})
+
+    def post_chats(self) -> None:
+        title = str(self._json().get("title", ""))
+        self._send(201, link_chats.public_chat(self.link.chats.create(title)))
+
+    def _chat(self, cid: str) -> dict:
+        try:
+            return self.link.chats.get(cid)
+        except KeyError as exc:
+            raise LinkError(404, "no such chat (GET /v1/chats lists them)") from exc
+
+    def get_chat(self, cid: str) -> None:
+        chat = link_chats.public_chat(self._chat(cid))
+        run = self.link.running
+        chat["answering"] = run is not None and run.chat_id == cid
+        self._send(200, chat)
+
+    def rename_chat(self, cid: str) -> None:
+        title = str(self._json().get("title", "")).strip()
+        if not title:
+            raise LinkError(400, "say what to call it: {\"title\": \"...\"}")
+        self._chat(cid)
+        self._send(200, link_chats.public_chat(self.link.chats.rename(cid, title)))
+
+    def delete_chat(self, cid: str) -> None:
+        run = self.link.running
+        if run is not None and run.chat_id == cid:
+            raise LinkError(409, "that chat is answering; stop it first")
+        try:
+            self.link.chats.delete(cid)
+        except KeyError as exc:
+            raise LinkError(404, "no such chat") from exc
+        self._send(200, {"ok": True, "deleted": cid})
+
+    def stop_chat(self, cid: str) -> None:
+        run = self.link.running
+        if run is None or run.chat_id != cid:
+            self._send(200, {"ok": True, "stopped": False})
+            return
+        run.cancel.set()
+        abort = getattr(run.client, "abort", None)
+        if abort:
+            abort()  # cuts the model's reply off now, not at its next piece
+        self._send(200, {"ok": True, "stopped": True})
+
+    def get_media(self, cid: str, name: str) -> None:
+        try:
+            path = self.link.chats.media_path(cid, name)
+        except KeyError as exc:
+            raise LinkError(404, "no such picture") from exc
+        ctype = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                 ".webp": "image/webp", ".gif": "image/gif", ".mp4": "video/mp4",
+                 ".webm": "video/webm"}[path.suffix.lower()]
+        self._send(200, path.read_bytes(), ctype)
+
+    def post_message(self, cid: str) -> None:
+        """Answer a message in a chat, streamed as server-sent events:
+        data: {"type": "start"|"thought"|"answer"|"reset"|"tool"|"tool_done"|"picture"|
+               "state"|"info"|"done"|"error", ...}"""
+        if self.link.loading.locked():
+            raise LinkError(503, "a model is loading; try again when /v1/link says it's done")
+        body = self._json()
+        text = str(body.get("text", "")).strip()
+        if not text:
+            raise LinkError(400, "nothing to answer: {\"text\": \"...\"}")
+        if len(text.encode()) > MAX_MESSAGE:
+            raise LinkError(413, "that message is too long (64 KB at most)")
+        level = str(body.get("thinking", "medium")).lower()
+        if level not in link_chats.LEVELS:
+            raise LinkError(400, f"thinking is one of {', '.join(link_chats.LEVELS)}")
+        self._chat(cid)
+        if not self.link._turn_lock.acquire(blocking=False):
+            raise LinkError(409, "already answering a message; wait, or stop it")
+        try:
+            host = self.link.host.turn_host()
+            if host is None:
+                raise LinkError(503, "no model is loaded on the computer")
+            running = link_chats.Running(cid, client=host.client)
+            self.link.running = running
+            self.link.host.note(f"{self.client_address[0]} asked in a chat: "
+                                f"{link_chats.title_from(text, 60)}")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            gone = {"phone": False}
+
+            def emit(event: dict) -> None:
+                if gone["phone"]:
+                    return  # the phone left: the answer still finishes and is saved
+                try:
+                    self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    gone["phone"] = True
+            try:
+                link_chats.answer(self.link.chats, cid, text, level, host, emit, running)
+            except Exception as exc:  # after the headers: say it as an event
+                emit({"type": "error", "text": f"{type(exc).__name__}: {exc}"})
+        finally:
+            self.link.running = None
+            self.link._turn_lock.release()
 
 
 def start(host: Host, *, port: int = 0, bind: str | None = None, tok: str | None = None,

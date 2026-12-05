@@ -16,8 +16,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_every_request_carries_the_same_plain_user_agent():
-    assert phosphor.USER_AGENT == "Phosphor (local AI front-end)"
-    assert phosphor.__version__ not in phosphor.USER_AGENT
+    # Wikimedia's policy: name/version (contact). Major.minor only, and nothing about
+    # you or your machine (0.17.0: 0.16.4's version-less string was refused by Wikipedia)
+    major_minor = ".".join(phosphor.__version__.split(".")[:2])
+    assert phosphor.USER_AGENT == (f"Phosphor/{major_minor} "
+                                   "(https://github.com/The-Cate-Tech/phosphor)")
     for py in (ROOT / "phosphor").rglob("*.py"):
         text = py.read_text()
         for m in re.finditer(r"User-Agent[\"']\s*:\s*([^,}\n]+)", text):

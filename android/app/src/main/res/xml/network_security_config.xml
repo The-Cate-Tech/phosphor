@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain HTTP is allowed because Phosphor Link runs inside your tailnet, where WireGuard
+     already encrypts and authenticates every packet between the phone and the computer.
+     The app itself refuses any address that isn't Tailscale's (data/Pairing.kt, Tailnet):
+     100.64.0.0/10, fd7a:115c:a1e0::/48 and *.ts.net names. Android's config can't express
+     address ranges, so that rule lives in the code. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,93 @@
+# Phosphor Link for Android
+
+A chat app for the models on your own computer. Your phone asks; Phosphor on your
+computer answers, with its own tools (web search through your SearXNG or DuckDuckGo,
+Wikipedia, reading a page, pictures through CH6) and the thinking level you pick. The
+chats live on the computer. The phone keeps only the key to it, sealed in Android's
+Keystore.
+
+Works on GrapheneOS and any Android 10 or newer. No Google Play services, no account, no
+analytics, no crash reporting. It talks to one thing: your computer, over Tailscale. It
+refuses any address that isn't Tailscale's (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`,
+`*.ts.net`).
+
+GPL-3.0-or-later, like Phosphor. Copyright Dennis Godowsky.
+
+## Pairing
+
+1. On the computer, in Phosphor: `/link on`, then `/link pair`. A QR code appears.
+2. On the phone: Tailscale on, open Phosphor Link, **Scan the code**. Or paste the
+   `phosphor+link://...` text.
+
+The code holds the computer's Tailscale address and, since Phosphor 0.17.0, its Tailscale
+name. When the address changes (a new tailnet, a re-login), the app tries the name, so
+you don't have to pair again. `/link new-token` on the computer unpairs every phone.
+
+## Using it
+
+- **New chat**, then ask. The answer streams in. Tool steps show as small lines
+  ("⚙ wikipedia: Cyrix 6x86 ✓"): tap one to see what came back. "Thought (N words)"
+  opens the model's thinking.
+- **⌬ model chip**: the models on the computer. Tap one to load it; **Unload** frees the
+  computer's memory for a game or Resolve.
+- **Thinking chip**: Off, Low, Medium, High. Levels the loaded model can't use are greyed
+  out, with a sentence saying why.
+- **■** stops the answer. Lose signal mid-answer and it still finishes on the computer;
+  open the chat again and it's there.
+- Long-press a chat to rename or delete it (deleting removes it from the computer).
+
+Voice (talking to it) isn't in this version yet; the computer's Link already has the
+endpoints for it.
+
+## Building
+
+Needs JDK 17 or newer and the Android SDK (platform 35, build-tools 35).
+
+```bash
+cd android
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # where your SDK is
+./gradlew testDebugUnitTest assembleDebug
+```
+
+The APK is `app/build/outputs/apk/debug/app-debug.apk`.
+
+### A release key (once, on your own computer)
+
+Android only installs an update signed with the same key as the version already
+installed. Make the key once and keep it safe: lose it, and every phone has to uninstall
+and reinstall.
+
+```bash
+keytool -genkeypair -v -keystore ~/phosphor-link-release.jks -alias phosphor-link \
+  -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Cate-Tech"
+```
+
+To build signed on your computer, write `android/keystore.properties` (it is in
+`.gitignore`; never commit it):
+
+```
+storeFile=/home/you/phosphor-link-release.jks
+storePassword=...
+keyAlias=phosphor-link
+keyPassword=...
+```
+
+then `./gradlew assembleRelease`.
+
+For GitHub to build and sign the APK with each release, add four repository secrets
+(Settings, Secrets and variables, Actions): `PHOSPHOR_KEYSTORE_B64` (the output of
+`base64 -w0 ~/phosphor-link-release.jks`), `PHOSPHOR_KEYSTORE_PASSWORD`,
+`PHOSPHOR_KEY_ALIAS` (`phosphor-link`) and `PHOSPHOR_KEY_PASSWORD`. Without them the
+release is published without an APK, and the build log says so.
+
+## Installing on GrapheneOS
+
+Download `Phosphor-Link-VERSION.apk` from the release and open it. GrapheneOS asks you to
+allow installs from that app (your browser or file manager) the first time. Check it
+first if you like: `sha256sum -c SHA256SUMS --ignore-missing` on a computer.
+
+## Third-party code
+
+AndroidX and Jetpack Compose (Apache-2.0), Kotlin and kotlinx.coroutines and
+kotlinx.serialization (Apache-2.0), ZXing and zxing-android-embedded (Apache-2.0), all
+compatible with GPL-3.0. The full list is in ../THIRD-PARTY.md.

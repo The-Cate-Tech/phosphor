@@ -1045,3 +1045,46 @@ code to GitHub but not tags, so a release is two steps: the code goes to main, t
 `scripts/tag-release.sh` (run by Dennis) tags the version with its CHANGELOG entry and
 pushes the tag, and GitHub builds and publishes it. That keeps the last step, the one
 that puts a download in front of the public, in the owner's hands.
+
+## 0.17.0: the phone is a chat app, the computer its server
+
+**Phosphor Link's app starts again, as a chat app.** Milestone 1 of the Android app
+(pairing, a QR reader, the token in the Keystore, the MODERN look) was built in a
+workspace that was later cleared, and it was never pushed anywhere: nothing of it
+survived but its design. It is rebuilt inside this repository (`android/`), so the same
+release carries the AppImage and the APK and the app can't be lost the same way. Its
+look is the Simple view's: a chat list, bubbles, a model chip and a thinking chip above
+the input, tool steps as small lines. No instrument panel on a phone.
+
+**Chats live on the computer.** The phone keeps nothing but the token. A lost or wiped
+phone loses no conversation, the computer's `/chats` reads the same ones, and the
+computer is a server in the plain sense: the phone asks, it answers.
+
+**Tools run on the computer, in the same loop as the desktop's.** The answer loop (tool
+rounds, the lookup budget, the retry when thinking eats every token, the turn guard) was
+taken out of the voice engine into `turn.py`, and both the desktop and Link use it. A
+second copy for the phone would have drifted; one loop means a fix reaches both. Searches
+leave from the computer, through the user's own SearXNG when it is set, and a picture is
+drawn by CH6 and comes back to the phone. Each phone answer gets its own connection to the
+model and its own toolbox, so stopping it from the phone never stops the desktop, and a
+picture it asks for goes back to the phone.
+
+**One phone answer at a time.** Two answers at once would fight over the same graphics
+card; a second message gets a plain "already answering" until the first is done or stopped.
+
+**Thinking levels say what they do.** llama.cpp's server takes `reasoning_effort` per
+request and hands it to the model's template; there is no per-request thinking budget.
+So Off always works, and Low, Medium and High mean something only for models whose
+template reads them (and on Strata). `/v1/link` says which, in a sentence the app shows,
+instead of offering four levels that silently do the same thing.
+
+**The answer is kept when the phone loses signal.** Writing to the phone stops; the
+answer finishes and is saved, and the app finds it when it opens the chat again.
+
+**The User-Agent names its release again.** 0.16.4 made it "Phosphor (local AI
+front-end)", without a version. Testing Link against the real Wikipedia showed why that
+was wrong: Wikimedia's policy asks for `name/version (contact)`, and refuses generic
+strings. It is now `Phosphor/0.17 (https://github.com/The-Cate-Tech/phosphor)`: the
+program, its major and minor release, where it comes from, and still nothing about the
+person or the computer. A 429 ("too many requests") is tried again once, after the wait
+the site asks for.

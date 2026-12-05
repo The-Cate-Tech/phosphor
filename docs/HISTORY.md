@@ -108,3 +108,12 @@ really sit on the drive instead of guessing.
 findings fixed, from pictures that trampled each other's "done" to an install script that
 trusted a version name it was about to delete a folder with. Every finding, and the ones
 that turned out not to be bugs, is in [AUDIT-0.16.4.md](AUDIT-0.16.4.md).
+
+**0.17.0** turned Phosphor Link around. Until then the phone app was meant to be a
+remote control for the panel; the first one (pairing, a QR reader, the token in the
+Keystore) was built in a workspace that was later cleared and never pushed, and only its
+design survived. It came back as a chat app, in this repository: the phone asks, the
+computer answers with its own tools and keeps the chats. The desktop's answer loop was
+lifted out of the voice engine so both are answered by the same code. Testing it against
+a real model and the real Wikipedia found that 0.16.4's "plain" User-Agent had quietly
+broken Wikipedia lookups.
