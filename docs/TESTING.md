@@ -287,6 +287,22 @@ Found by this run and fixed: Wikipedia answered HTTP 429 to 0.16.4's version-les
 User-Agent; it now follows Wikimedia's format (`Phosphor/0.17 (project address)`), and a
 429 is retried once after the wait the site asks for.
 
+Every web tool, called live from the development workspace (a cloud server) the way
+the model calls it, before release:
+
+| tool | result |
+|---|---|
+| `wikipedia` "Cyrix 6x86" | the article's introduction, 0.5 s |
+| `read_page` vatican.va's home page; a Wikipedia article with a focus | both read, 0.2 to 0.4 s |
+| `vatican_documents` "Laudato Si care for our common home", "Vatican II Dei Verbum", "catechism purgatory" | the right document from vatican.va's own lists, without a search engine, opened at the right passage |
+| `web_search` (DuckDuckGo) | refused, HTTP 202: DuckDuckGo turns away cloud servers. Phosphor backed off as designed and told the model to use another tool. Checked on the reference workstation instead (below) |
+
+On the reference workstation, with the installed Phosphor:
+
+```bash
+~/.local/share/phosphor/venv/bin/python -c 'from phosphor import tools; print(tools.web_search("Rocky Linux 10 release")[:600])'
+```
+
 On a phone (needs the app):
 
 1. `/link on`, `/link pair`; pair the app by scanning.

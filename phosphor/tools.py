@@ -487,23 +487,191 @@ def wikipedia(topic: str, limit: int = 2500, timeout: float = 12.0) -> str:
 _EN_URL = re.compile(r"/en/|_en\.htm|/ENG\d|/eng/|_ENG|lang=en", re.I)
 
 
+# vatican.va's own lists of its documents (0.17.0). Matching a question against these
+# titles needs no search engine at all: DuckDuckGo often refuses programs, and a question
+# about the faith that never leaves for a search engine is a more private one too.
+VATICAN = "https://www.vatican.va"
+VATICAN_POPES = ("leo-xiv", "francesco", "benedict-xvi", "john-paul-ii", "paul-vi",
+                 "john-xxiii")
+VATICAN_KINDS = ("encyclicals", "apost_exhortations", "apost_constitutions")
+VATICAN_ARCHIVES = (
+    ("Catechism of the Catholic Church", f"{VATICAN}/archive/ENG0015/_INDEX.HTM"),
+    ("Second Vatican Council", f"{VATICAN}/archive/hist_councils/ii_vatican_council/index.htm"),
+    ("Code of Canon Law", f"{VATICAN}/archive/cod-iuris-canonici/cic_index_en.html"),
+)
+VATICAN_INDEX_DAYS = 7  # how long the lists are kept on this computer
+_ANCHOR = re.compile(r'(?is)<a\s[^>]*?href\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))[^>]*>(.*?)</a>')
+_WORD = re.compile(r"[a-z0-9]+")
+_STOP = {"the", "and", "for", "with", "from", "that", "this", "what", "does", "about",
+         "church", "catholic", "pope", "document", "documents", "vatican", "say", "says",
+         "teach", "teaching", "letter", "encyclical", "on", "of", "in", "a", "an", "to",
+         "is", "are", "how", "why", "when", "which", "who"}
+_vatican_index: list[tuple[str, str, str]] | None = None  # (title, url, where)
+_vatican_lock = threading.Lock()
+
+
+def _fold(text: str) -> list[str]:
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
+    return _WORD.findall(plain)
+
+
+def _parse_vatican_index(html: str, page: str, where: str) -> list[tuple[str, str, str]]:
+    """The documents an index page links to: (title, absolute url, where)."""
+    import html as html_mod
+    out, seen = [], set()
+    for a, b, c, inner in _ANCHOR.findall(html):
+        href = (a or b or c).strip()
+        title = " ".join(html_mod.unescape(re.sub(r"(?s)<[^>]+>", " ", inner)).split())
+        if not href or len(title) < 4 or href.startswith(("#", "mailto:", "javascript:")):
+            continue
+        url = urllib.parse.urljoin(page, href)
+        host = urllib.parse.urlsplit(url).hostname or ""
+        if not (host == "vatican.va" or host.endswith(".vatican.va")):
+            continue
+        path = urllib.parse.urlsplit(url).path
+        document = ("/documents/" in path and ("/en/" in path or "_en." in path)) \
+            or "/ENG0015/" in path.upper() and path.upper().endswith(".HTM") \
+            and "_INDEX" not in path.upper() and "AIUTO" not in path.upper() \
+            or "/cod-iuris-canonici/eng/documents/" in path
+        if not document or url in seen:
+            continue
+        seen.add(url)
+        out.append((title, url, where))
+    return out
+
+
+def _vatican_index_path() -> Path:
+    from .config import DATA_DIR
+    return DATA_DIR / "cache" / "vatican-index.json"
+
+
+def vatican_index(timeout: float = 12.0) -> list[tuple[str, str, str]]:
+    """Every document vatican.va's own lists name (recent popes, the Catechism, Vatican
+    II, Canon Law), read once and kept on this computer for a week."""
+    global _vatican_index
+    with _vatican_lock:
+        if _vatican_index is not None:
+            return _vatican_index
+        path = _vatican_index_path()
+        try:
+            if time.time() - path.stat().st_mtime < VATICAN_INDEX_DAYS * 86400:
+                _vatican_index = [tuple(x) for x in json.loads(path.read_text())]
+                return _vatican_index
+        except (OSError, ValueError):
+            pass
+        pages = [(f"{pope.replace('-', ' ').title().replace('Francesco', 'Francis').replace(' Ii', ' II').replace(' Xvi', ' XVI').replace(' Xiv', ' XIV').replace(' Vi', ' VI').replace(' Xxiii', ' XXIII')} "
+                  f"({kind.replace('apost_', 'apostolic ').replace('_', ' ')})",
+                  f"{VATICAN}/content/{pope}/en/{kind}.index.html")
+                 for pope in VATICAN_POPES for kind in VATICAN_KINDS] + list(VATICAN_ARCHIVES)
+        found: list[tuple[str, str, str]] = []
+        failed = 0
+        for where, url in pages:
+            try:
+                _, html = fetch(url, timeout=timeout)
+            except ToolError as exc:
+                if "HTTP 404" not in str(exc):  # a pope with no such list is no failure
+                    failed += 1
+                continue
+            found.extend(_parse_vatican_index(html, url, where))
+        if not found:
+            raise ToolError("vatican.va's document lists didn't answer")
+        _vatican_index = found
+        if not failed:  # keep only a complete list
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(found))
+            except OSError:
+                pass
+        return found
+
+
+_SCOPES = (("catechism", "Catechism"), ("ccc", "Catechism"), ("council", "Vatican Council"),
+           ("canon", "Canon Law"))
+
+
+def vatican_match(query: str, index: list[tuple[str, str, str]], n: int = 5
+                  ) -> list[tuple[float, str, str, str]]:
+    """The documents whose title (or address) best match the question, best first, with
+    a score from 0 to about 1.5. Rare words count for more than common ones ("laudato"
+    against "common"); words that appear in no title at all don't count; "catechism",
+    "council" and "canon" say which list to look in."""
+    import math
+    raw = _fold(query)
+    words = [w for w in raw if w not in _STOP and len(w) > 1]
+    scope = None
+    if "vatican" in raw and ("ii" in raw or "2" in raw or "second" in raw):
+        scope = "Vatican Council"
+        words = [w for w in words if w not in ("ii", "2", "second")]
+    for word, where in _SCOPES:
+        if word in words:
+            scope = where
+            words = [w for w in words if w not in (word, "law", "vatican", "ii", "second")]
+    pool = [d for d in index if scope is None or scope in d[2]] if scope else index
+    if not words or not pool:
+        return []
+    docs = [(title, url, where, set(_fold(title))
+             | set(_fold(urllib.parse.urlsplit(url).path.replace("-", " "))))
+            for title, url, where in pool]
+    df = {w: sum(1 for d in docs if w in d[3]) for w in set(words)}
+    known = [w for w in words if df[w]]
+    if not known:
+        return []
+    weight = {w: math.log(1 + len(docs) / df[w]) for w in known}
+    total = sum(weight[w] for w in known)
+    phrase = " ".join(words)
+    scored = []
+    for title, url, where, have in docs:
+        hit = [w for w in known if w in have]
+        if not hit or (len(known) >= 2 and len(hit) < 2 and phrase not in " ".join(_fold(title))):
+            continue  # two words asked: one of them isn't enough ("humanae" alone)
+        score = sum(weight[w] for w in hit) / total
+        if phrase in " ".join(_fold(title)):
+            score += 0.5  # the name written out ("laudato si")
+        scored.append((score, title, url, where))
+    scored.sort(key=lambda x: -x[0])
+    return scored[:n]
+
+
 def vatican_documents(query: str, limit: int = 2500, timeout: float = 12.0) -> str:
     def official(url: str) -> bool:
         host = urllib.parse.urlsplit(url).hostname or ""
         return any(host == h or host.endswith("." + h) for h in VATICAN_HOSTS)
 
-    results = [r for r in search(f"site:vatican.va {query}", n=10, timeout=timeout)
-               if official(r.url)]
-    english = [r for r in results if _EN_URL.search(r.url)]
-    picked = (english or results)[:5]
+    picked: list[Result] = []
+    note = ""
+    try:
+        # a document's name, or most of the rare words asked: good enough to open
+        best = [m for m in vatican_match(query, vatican_index(timeout)) if m[0] >= 0.35]
+        picked = [Result(title, url, where) for _, title, url, where in best]
+    except ToolError as exc:
+        note = f"(vatican.va's document lists didn't answer: {exc})\n"
+    if not picked:
+        # not among the lists: ask the search engine for vatican.va pages instead
+        try:
+            results = [r for r in search(f"site:vatican.va {query}", n=10, timeout=timeout)
+                       if official(r.url)]
+        except ToolError as exc:
+            if note:
+                raise
+            return (f"No document on vatican.va's lists matches {query!r}, and the web "
+                    f"search couldn't be used ({exc}). Try the document's name.")
+        english = [r for r in results if _EN_URL.search(r.url)]
+        picked = (english or results)[:5]
     if not picked:
         return f"No documents found on vatican.va for {query!r}."
-    out = "Vatican documents (vatican.va):\n" + _format_results(picked, 1200)
+    out = note + "Vatican documents (vatican.va):\n" + _format_results(picked, 1200)
     try:
         final, html = fetch(picked[0].url, timeout=timeout)
         title, text = html_to_text(html)
-        out += (f"\n\nFrom [1] {title or picked[0].title}:\n"
-                + best_passages(text, query, limit=max(600, limit - len(out) - 100)))
+        room = max(600, limit - len(out) - 100)
+        # what the question asks beyond the document's name: "Dei Verbum" alone means
+        # its opening; "Dei Verbum tradition" means the passages about tradition
+        named = set(_fold(picked[0].title)) | _STOP | {"catechism", "council", "canon",
+                                                        "law", "ii", "second"}
+        topic = " ".join(w for w in _fold(query) if w not in named and len(w) > 2)
+        body = best_passages(text, topic, limit=room) if topic else _clip(text, room)
+        out += f"\n\nFrom [1] {title or picked[0].title}:\n" + body
     except ToolError as exc:
         out += f"\n\n(Could not open [1]: {exc})"
     return _clip(out, limit)
@@ -564,9 +732,13 @@ BUILTIN = [
          _params(topic="article topic"), wikipedia, "Checking Wikipedia.", label="Wikipedia", group="web"),
     Tool("vatican_documents",
          "Search official Catholic Church documents in English on vatican.va: "
-         "encyclicals, apostolic letters, the Catechism, council and dicastery documents. "
-         "Returns matching documents and the most relevant passages from the best one.",
-         _params(query="topic or document name, e.g. 'Laudato Si care for creation'"),
+         "encyclicals, apostolic exhortations and constitutions (Leo XIV, Francis, "
+         "Benedict XVI, John Paul II), the Catechism, the Second Vatican Council, the Code "
+         "of Canon Law, and other vatican.va pages. Works best with a document's name or "
+         "a few topic words. Returns matching documents and the most relevant passages "
+         "from the best one.",
+         _params(query="document name or topic words, e.g. 'Laudato Si' or 'Dei Verbum "
+                       "revelation' or 'catechism eucharist'"),
          vatican_documents, "Searching the Vatican archives.", label="Vatican documents", group="web"),
     Tool("read_page",
          "Read the text of a web page, usually a link from earlier search results.",
