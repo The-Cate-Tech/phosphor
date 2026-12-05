@@ -1088,3 +1088,10 @@ strings. It is now `Phosphor/0.17 (https://github.com/The-Cate-Tech/phosphor)`: 
 program, its major and minor release, where it comes from, and still nothing about the
 person or the computer. A 429 ("too many requests") is tried again once, after the wait
 the site asks for.
+
+**Search's last resort is Wikipedia, not another engine (0.17.0).** When DuckDuckGo
+refuses, the alternatives were checked: Mojeek, Brave Search, Qwant and Marginalia's
+search pages all forbid programs in their robots.txt; Brave's and Mojeek's APIs need an
+account and a key, and Phosphor never signs in anywhere. Wikipedia's search API is meant
+for programs and is already one of Phosphor's sources. It isn't the whole web, and the
+model is told exactly that. The real fix for refusals stays a SearXNG of your own.

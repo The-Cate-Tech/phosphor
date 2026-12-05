@@ -458,8 +458,40 @@ def search(query: str, n: int = 6, timeout: float = 12.0) -> list[Result]:
     return ddg_search(query, n=n, timeout=timeout)
 
 
+def wikipedia_search(query: str, n: int = 5, timeout: float = 12.0) -> list[Result]:
+    """Wikipedia's own search, as results: the last resort when DuckDuckGo refuses. Allowed
+    (Wikipedia's API is meant for programs), needs no account or key, and Wikipedia is
+    already one of Phosphor's sources, so no new site sees the question."""
+    import html as html_mod
+    q = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": query,
+                                "srlimit": n, "srprop": "snippet", "format": "json",
+                                "utf8": 1})
+    _, raw = fetch(f"{WIKI_API}?{q}", timeout=timeout)
+    hits = json.loads(raw).get("query", {}).get("search", [])
+    return [Result(h["title"],
+                   "https://en.wikipedia.org/wiki/" + urllib.parse.quote(h["title"].replace(" ", "_")),
+                   " ".join(html_mod.unescape(re.sub(r"<[^>]+>", "", h.get("snippet", ""))).split()))
+            for h in hits if h.get("title")]
+
+
 def web_search(query: str, limit: int = 2500, timeout: float = 12.0) -> str:
-    return _format_results(search(query, timeout=timeout), limit)
+    try:
+        return _format_results(search(query, timeout=timeout), limit)
+    except ToolError as refused:
+        # DuckDuckGo refused (a SearXNG of your own is never replaced: you chose it).
+        # Last resort: Wikipedia's search, said plainly, so the model knows what it has.
+        if search_engine()[0] != "duckduckgo":
+            raise
+        try:
+            results = wikipedia_search(query, timeout=timeout)
+        except ToolError:
+            raise refused from None
+        if not results:
+            raise refused from None
+        return _clip("DuckDuckGo refused this search, so these are Wikipedia's best "
+                     "matches instead (encyclopedia articles, not the whole web: for news "
+                     "or prices, say the search failed):\n" + _format_results(results, limit),
+                     limit)
 
 
 def wikipedia(topic: str, limit: int = 2500, timeout: float = 12.0) -> str:

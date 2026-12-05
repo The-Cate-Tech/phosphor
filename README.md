@@ -596,7 +596,7 @@ Safety limits for the web tools:
 - they refuse your own machine and home network, including through redirects (127.x, 192.168.x, 10.x and so on)
 - results are trimmed hard, because the model re-reads the whole prompt every turn
 
-Web pages can contain text aimed at manipulating AI. Since these tools can only read, the worst case is a misleading answer, so treat web answers like any web source. DuckDuckGo has no official API: Phosphor reads its plain HTML page, so DuckDuckGo may sometimes refuse automated requests. The Vatican tool doesn't need it: since 0.17.0 it finds documents in vatican.va's own lists (read once a week and kept on your computer), so a question about the faith usually never reaches a search engine; only what isn't on those lists is searched for, with `site:vatican.va`.
+Web pages can contain text aimed at manipulating AI. Since these tools can only read, the worst case is a misleading answer, so treat web answers like any web source. DuckDuckGo has no official API: Phosphor reads its plain HTML page, so DuckDuckGo may sometimes refuse automated requests. When it does, Phosphor answers from Wikipedia's search instead and tells the model so (since 0.17.0). Other engines (Mojeek, Brave, Qwant) forbid programs from searching them, so Phosphor doesn't. For searches that don't get refused, run SearXNG on your computer: `/search` explains. The Vatican tool doesn't need it: since 0.17.0 it finds documents in vatican.va's own lists (read once a week and kept on your computer), so a question about the faith usually never reaches a search engine; only what isn't on those lists is searched for, with `site:vatican.va`.
 
 ### Pictures
 
