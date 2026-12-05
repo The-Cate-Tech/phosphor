@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -50,6 +51,7 @@ data class UiState(
     val notice: String? = null,       // a short note that goes away (saved, updated)
     val pictureMode: Boolean = false, // 🖼: the next message is a picture to draw
     val lastCrash: String? = null,    // what went wrong the last time the app stopped
+    val offlineWhy: String? = null,   // why the last status check failed (shown quietly)
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -121,19 +123,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = UiState()
     }
 
+    /** On screen or not (MainActivity's onStart/onStop): no polling in the background. */
+    private val visible = MutableStateFlow(true)
+    fun setVisible(on: Boolean) { visible.value = on }
+
     private fun start() {
         poller?.cancel()
         poller = viewModelScope.launch {
             refreshChats()
+            var wasOnline = true
             while (isActive) {
-                val st = io { api?.status() }
-                _state.update { it.copy(status = st ?: it.status, online = st != null) }
-                delay(if (st?.loading == true) 2000 else 6000)
+                visible.first { it }  // waits while the app is in the background
+                // the status check is quiet: being offline shows as a line, not a dialog
+                // every few seconds (0.18.2)
+                var why: String? = null
+                val st = withContext(Dispatchers.IO) {
+                    try { api?.status() } catch (e: Exception) { why = e.message ?: e.toString(); null }
+                }
+                _state.update { it.copy(status = st ?: it.status, online = st != null,
+                                        offlineWhy = if (st != null) null else why) }
+                if (st != null && !wasOnline) refreshChats()  // back: catch up
+                wasOnline = st != null
+                delay(when { st?.loading == true -> 2000L; st == null -> 4000L; else -> 6000L })
             }
         }
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }
+
+    fun explainOffline() = _state.update { it.copy(error = it.offlineWhy ?: "Checking again…") }
 
     private suspend fun <T> io(block: () -> T): T? = withContext(Dispatchers.IO) {
         try { block() } catch (e: Exception) {

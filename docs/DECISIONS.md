@@ -1122,3 +1122,32 @@ nothing that didn't happen). The story so far is always shown for the person to 
 
 **A phone chat gets a copy of the card.** The same character can be in several chats,
 each with its own story so far; the library's card stays as written.
+
+## 0.18.3: Phosphor U
+
+**A second app, not a mode of Phosphor Link.** Link is a thin client: 25 MB, no models,
+one job. Running models on the phone needs llama.cpp, LiteRT-LM and the voice: 340 MB,
+and a newer Kotlin than Link uses. Two apps keep Link small and mean nothing in Phosphor
+U can break it. Each is its own Gradle project (android/, android-u/).
+
+**No TPU, said plainly.** The Tensor G5's TPU is reached through Google's Tensor SDK, a
+sign-up beta, and the phone admits only apps on Google's allowlist (package and signing
+key). A GPL app anyone can rebuild can't be on it. LiteRT-LM is Google's way to the TPU
+when it opens, so Phosphor U uses LiteRT-LM already, for the GPU.
+
+**Both engines, picked by the file.** llama.cpp runs any GGUF, the same files as on the
+computer; LiteRT-LM is faster on the GPU but runs only Google-converted models. The
+person chooses a model, not an engine.
+
+**The model's own template, through llama.cpp's common library.** llama.h's built-in
+template list knows formats, not switches: Qwen3's Off would have needed a prompt hack.
+common_chat_session renders the GGUF's Jinja template with enable_thinking and
+reasoning_effort, and parses the stream back into thought and answer for every format it
+knows, gpt-oss's channels included.
+
+**Voice in the APK, as asked.** Kokoro and Whisper tiny.en make the APK 340 MB, but
+voice works offline from the first start, with nothing fetched later.
+
+**Tested where there's no phone.** The engine is plain C++ behind a thin JNI layer, so
+the same file runs on a computer against a real model (test/host-test.sh). The sandbox
+has no KVM for an emulator, so the screens are checked on the phone itself.

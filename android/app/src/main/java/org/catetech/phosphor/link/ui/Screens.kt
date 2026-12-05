@@ -198,7 +198,8 @@ fun ChatListScreen(vm: AppViewModel, s: UiState) {
                 Text(s.status?.name ?: s.pairing?.name ?: "Phosphor", color = Modern.text,
                      fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Text(statusLine(s), color = Modern.dim, fontSize = 13.sp, maxLines = 1,
-                     overflow = TextOverflow.Ellipsis)
+                     overflow = TextOverflow.Ellipsis,
+                     modifier = Modifier.clickable(enabled = s.offlineWhy != null) { vm.explainOffline() })
             }
             Box {
                 TextButton(onClick = { menu = true }) { Text("⋮", fontSize = 22.sp, color = Modern.label) }
@@ -293,8 +294,10 @@ private fun CharacterSheet(s: UiState, onPick: (String?) -> Unit, onClose: () ->
 }
 
 private fun statusLine(s: UiState): String {
-    val st = s.status ?: return if (s.online) "connecting…" else "not reachable: is Tailscale on?"
-    if (!s.online) return "not reachable: is Tailscale on?"
+    val offline = if (s.offlineWhy != null) "not reachable, retrying · tap for why"
+                  else "not reachable: is Tailscale on?"
+    val st = s.status ?: return if (s.online) "connecting…" else offline
+    if (!s.online) return offline
     if (st.loading) return "loading a model…"
     return st.model.id.ifBlank { "no model loaded" }
 }
@@ -355,6 +358,10 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
                 }
             }
         }
+        if (!s.online && s.pairing != null) Text("Not connected to ${s.pairing.name}. Retrying… (tap for why)",
+            color = Modern.amber, fontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth().clickable { vm.explainOffline() }
+                .padding(horizontal = 16.dp, vertical = 4.dp))
         if (s.remembering) Text("The model is writing the story so far…", color = Modern.dim, fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 16.dp))
         HorizontalDivider(color = Modern.edge)

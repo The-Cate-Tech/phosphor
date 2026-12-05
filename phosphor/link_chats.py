@@ -206,8 +206,10 @@ def card_of(chat: dict) -> "story.Card | None":
 
 
 def transcript_of(chat: dict) -> list[tuple[str, str]]:
+    # "/image ..." asked of CH6 isn't part of the story (or of a transcript)
     return [(m["role"], m.get("content", "")) for m in chat.get("messages", [])
-            if m.get("role") in ("user", "assistant") and (m.get("content") or "").strip()]
+            if m.get("role") in ("user", "assistant") and (m.get("content") or "").strip()
+            and not m.get("picture_request")]
 
 
 def export_markdown(chat: dict) -> str:
@@ -394,6 +396,8 @@ def answer(store: ChatStore, chat_id: str, text: str, level: str, host: TurnHost
     # still gives one that always thinks the room to do it
     if host.profile is not None and not getattr(host.profile, "reasoning", True):
         effort = "none"
+    elif effort == "none" and getattr(host.profile, "think_style", "") == "effort":
+        effort = "low"  # gpt-oss can't stop thinking; "off" means as little as it can
     thinks = effort != "none"
     started = time.monotonic()
     emit({"type": "start", "chat": chat_id, "model": host.model, "thinking": level})
