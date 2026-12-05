@@ -142,6 +142,21 @@ TASKS: dict[str, dict] = {
 }
 
 
+# Fiction on small models loops: the same paragraph again, a few words changed. llama.cpp's
+# DRY sampler stops a run of words the reply already used (not single common words, as a
+# plain repeat penalty does); min_p keeps the rare-but-sensible words a story needs. Only
+# Phosphor's own llama-server is sent these; other servers get the standard OpenAI ones.
+STORY_SAMPLER_LLAMACPP = {"top_p": 0.95, "min_p": 0.05, "repeat_penalty": 1.05,
+                          "repeat_last_n": 256, "dry_multiplier": 0.8, "dry_base": 1.75,
+                          "dry_allowed_length": 2, "dry_penalty_last_n": 2048}
+STORY_SAMPLER_OPENAI = {"top_p": 0.95, "presence_penalty": 0.3, "frequency_penalty": 0.2}
+
+
+def story_sampler(engine: str) -> dict:
+    """The sampling a story sends to this engine (see STORY_SAMPLER_LLAMACPP)."""
+    return dict(STORY_SAMPLER_LLAMACPP if engine == "llamacpp" else STORY_SAMPLER_OPENAI)
+
+
 def task_settings(name: str, cfg: dict) -> dict:
     """The engine settings a task sets."""
     t = TASKS[name]

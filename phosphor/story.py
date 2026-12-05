@@ -229,6 +229,128 @@ def handoff(card: Card, transcript: list[tuple[str, str]]) -> str:
     return to_markdown(card, transcript, title=title)
 
 
+# ------------------------------------------------------------------ screenplays (0.18.3)
+# Fountain (fountain.io) is the plain-text screenplay format: Beat, Highland, Fade In,
+# WriterSolo and others open it and lay it out to the industry standard (Courier 12,
+# the margins, page breaks) and make the PDF. Its rules are few: a scene heading starts
+# with INT. or EXT., a character's name is a line in capitals with their dialogue right
+# under it, a parenthetical sits between them, everything else is action.
+
+_HEADING = re.compile(r"^(?:INT\.?/EXT\.?|EXT\.?/INT\.?|I/E\.?|INT\.|EXT\.)\s+\S", re.I)
+_CUE = re.compile(r"^[A-Z][A-Z0-9 .'\-]{0,30}(?:\s*\((?:V\.O\.|O\.S\.|O\.C\.|CONT'D|CONT’D)\))?$")
+_TRANSITION = re.compile(r"^[A-Z ]+(?:TO|OUT|IN):$|^FADE (?:IN|OUT)\.?:?$")
+
+
+_NAMEISH = re.compile(r"^[A-Z][A-Za-z.'\-]*(?: [A-Z][A-Za-z.'\-]*){0,2}"
+                      r"(?:\s*\((?:V\.O\.|O\.S\.|O\.C\.|CONT'D)\))?$")
+
+
+def _split_screenplay_lines(text: str) -> list[str]:
+    """The model's lines, with what small models run together pulled apart: "CUT TO:
+    INT. ..." on one line, "(quietly) Hello" after a name, and a name written "Lena"
+    instead of LENA on a line of its own before what they say."""
+    raw = [ln.rstrip() for ln in text.replace("\r", "").split("\n")]
+    out: list[str] = []
+    for i, ln in enumerate(raw):
+        st = ln.strip().strip("*_").strip()
+        m = re.match(r"^([A-Z][A-Z ]*TO:)\s+(\S.*)$", st)
+        if m and _HEADING.match(m.group(2)):
+            out += ["", m.group(1), "", m.group(2)]
+            continue
+        nxt = next((r.strip() for r in raw[i + 1:] if r.strip()), "")
+        prev = out[-1].strip() if out else ""
+        if (_NAMEISH.match(st) and st != st.upper() and nxt and not _HEADING.match(nxt)
+                and not st.endswith(".") and prev == ""):
+            st = st.upper()  # a name on its own line, before its speech: a cue
+            out.append(st)
+            continue
+        m = re.match(r"^(\([^)]{1,60}\))\s+(\S.*)$", st)
+        if m and out and _CUE.match(out[-1].strip()):
+            out += [m.group(1), m.group(2)]  # "(quietly) Hello" under a name
+            continue
+        out.append(ln)
+    return out
+
+
+def tidy_screenplay(text: str) -> str:
+    """A model's screenplay, made into clean Fountain. Small models put action in
+    parentheses, wrap headings in brackets or bold, and run blocks together; this puts
+    each element where the format expects it, without changing a word of the writing."""
+    lines = _split_screenplay_lines(text)
+    out: list[str] = []
+    prev_kind = "blank"  # blank, heading, action, cue, paren, dialogue, transition
+
+    def blank():
+        if out and out[-1] != "":
+            out.append("")
+
+    for raw in lines:
+        line = raw.strip().strip("*_").strip()
+        line = re.sub(r"^#+\s*", "", line)
+        if re.fullmatch(r"\[[^\]]*\]", line):  # [EXT. PARKING LOT - NIGHT] -> a heading
+            inner = line[1:-1].strip()
+            line = inner if (_HEADING.match(inner) or _TRANSITION.match(inner.upper())) else ""
+            if not line:
+                continue
+        if not line:
+            if prev_kind not in ("cue", "paren"):  # a blank inside a speech would end it
+                blank()
+                prev_kind = "blank"
+            continue
+        if _HEADING.match(line):
+            blank()
+            out += [line.upper(), ""]
+            prev_kind = "heading"
+        elif _TRANSITION.match(line.upper()) and line.upper() == line:
+            blank()
+            out += [line.upper(), ""]
+            prev_kind = "transition"
+        elif line.startswith("(") and line.endswith(")"):
+            inner = line[1:-1].strip()
+            # right under a name it's in the parenthetical's place, whatever its length;
+            # mid-speech only a short one is (a long one there is action)
+            if prev_kind == "cue" or (prev_kind == "dialogue" and len(inner.split()) <= 6):
+                out.append(f"({inner})")  # a real parenthetical: how the line is said
+                prev_kind = "paren"
+            else:  # action written in parentheses: it's action
+                blank()
+                out += [inner[:1].upper() + inner[1:], ""]
+                prev_kind = "action"
+        elif _CUE.match(line) and len(line.split()) <= 5 and prev_kind in ("blank", "heading", "action", "transition", "dialogue"):
+            blank()
+            out.append(line)
+            prev_kind = "cue"
+        elif prev_kind in ("cue", "paren", "dialogue"):
+            out.append(line)
+            prev_kind = "dialogue"
+        else:
+            if prev_kind != "action":
+                blank()
+            out.append(line)
+            prev_kind = "action"
+    text = "\n".join(out)
+    return re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+
+
+def fountain(card: Card, transcript: list[tuple[str, str]], author: str = "") -> str:
+    """The script so far as one Fountain file: a title page, then every scene the model
+    wrote, tidied. The user's turns are directions, not script, so they're left out."""
+    title = [f"Title: {card.name.strip() or 'Untitled'}", "Credit: Written by",
+             f"Author: {author.strip() or 'Phosphor and you'}",
+             f"Draft date: {time.strftime('%d %B %Y')}"]
+    if card.world.strip():
+        title.append(f"Notes: {' '.join(card.world.split())}")
+    body = [tidy_screenplay(text) for role, text in transcript if role == "assistant" and text.strip()]
+    script = "\n".join(body).strip()
+    if not script.upper().startswith(("FADE IN", "INT", "EXT", "I/E")):
+        script = "FADE IN:\n\n" + script
+    return "\n".join(title) + "\n\n" + script + "\n"
+
+
+def fountain_name(card: Card) -> str:
+    return f"{card.slug}-{time.strftime('%Y-%m-%d-%H%M')}.fountain"
+
+
 # ------------------------------------------------------------------ what the model is told
 
 def system_prompt(card: Card) -> str:
@@ -238,20 +360,31 @@ def system_prompt(card: Card) -> str:
     name = card.name.strip() or "the character"
     you = card.you_name.strip()
     if card.mode == "screenplay":
-        head = (f"You are co-writing a screenplay with the user, who directs it. Write in "
-                f"standard screenplay format: scene headings (INT. or EXT. PLACE - DAY or "
-                f"NIGHT), action in present tense, each character's name in capitals on its "
-                f"own line above their dialogue, parentheticals only when needed. The lead "
-                f"character is {name}. Write the scene or the beat the user asks for; when "
-                f"they write in brackets, it is a direction to you, not part of the script. "
-                f"No notes or commentary outside the script.")
+        head = (f"You are co-writing a screenplay with the user, who directs it. The lead "
+                f"character is {name}. Write the scene or beat the user asks for, in "
+                f"standard screenplay format, continuing from where the script left off. "
+                f"Format rules: every new place or time starts with a scene heading on its "
+                f"own line, in capitals: INT. or EXT., the place, a dash, then DAY, NIGHT, "
+                f"CONTINUOUS or LATER. Action is plain present-tense sentences on their own "
+                f"lines, never in parentheses: only what can be seen or heard. Dialogue is "
+                f"the character's name in capitals on its own line, then their words on the "
+                f"next line. A parenthetical is at most a few words on how a line is said, "
+                f"on its own line between the name and the words, and only when the line "
+                f"would be misread without it. A voice from off screen or on a phone is the "
+                f"name followed by (O.S.) or (V.O.). Transitions such as CUT TO: only when "
+                f"the user asks for them. Show feelings through action and dialogue, not by "
+                f"naming them. Don't repeat or rewrite earlier scenes. Text the user writes "
+                f"in brackets is a direction to you, never part of the script. No notes or "
+                f"commentary outside the script.")
     elif card.mode == "cowrite":
         head = (f"You are co-writing a story with the user, who is its author and directs "
                 f"it. Write the next part in vivid prose, with concrete detail and natural "
                 f"dialogue, in the voice the story has so far. The lead character is {name}. "
-                f"Follow the user's directions; when they write in brackets, it is a "
-                f"direction to you, not part of the story. Write a few paragraphs at a time "
-                f"and stop where the author can steer. No notes or commentary.")
+                f"Pick up exactly where the last part ended and move the story forward: "
+                f"never repeat or retell what was already written. Follow the user's "
+                f"directions; when they write in brackets, it is a direction to you, not part "
+                f"of the story. Write a few paragraphs at a time and stop where the author "
+                f"can steer. No notes or commentary.")
     else:
         player = f"{you}, played by the user" if you else "the user's character"
         head = (f"This is a role-play. You are {name}. Write only what {name} says and "
@@ -259,10 +392,13 @@ def system_prompt(card: Card) -> str:
                 f"with {name}'s actions written in the third person. "
                 f"The user plays {player}: never write {you or 'their'}"
                 f"{chr(39) + 's' if you else ''} words, actions, thoughts or feelings, and "
-                f"never decide for them. Stay in character: no notes about the role-play, no "
-                f"summaries, no questions about what the user wants next. Write a few "
-                f"paragraphs at most and stop where the user can answer. Text in brackets "
-                f"from the user is a direction to you, outside the story.")
+                f"never decide for them. Each reply answers what the user's character just "
+                f"said or did, and moves the scene forward with something new: a reaction, "
+                f"a detail, a demand, a decision. Never repeat a line or a description from "
+                f"an earlier reply. Stay in character: no notes about the role-play, no "
+                f"summaries, no questions about what the user wants next. Write one to three "
+                f"short paragraphs and stop where the user can answer. Text in brackets from "
+                f"the user is a direction to you, outside the story: follow it in the story.")
     parts = [head]
     if card.who.strip():
         parts.append(f"About {name}: {card.who.strip()}")

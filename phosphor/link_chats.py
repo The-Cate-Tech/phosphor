@@ -319,8 +319,9 @@ def answer(store: ChatStore, chat_id: str, text: str, level: str, host: TurnHost
         # and the guard against writing the user's character
         from .models import TASKS
         t = TASKS["story"]
+        from .models import story_sampler
         host.settings.update(temperature=t["temperature"], top_p=t["top_p"],
-                             max_tokens=t["max_tokens"])
+                             max_tokens=t["max_tokens"], sampler=story_sampler(host.engine))
         host.guard_names = story.guard_names(card)
         base_prompt = story.system_prompt(card)
 

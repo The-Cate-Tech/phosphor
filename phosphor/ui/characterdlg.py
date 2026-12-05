@@ -113,7 +113,8 @@ class CharacterDialog(QDialog):
         self.remember_btn.clicked.connect(self._remember)
         self.handoff_btn = QPushButton("SAVE THE STORY…")
         self.handoff_btn.setToolTip("One Markdown file: this card, the story so far and the "
-                                    "whole conversation. Readable anywhere; IMPORT loads it back.")
+                                    "whole conversation. Readable anywhere; IMPORT loads it back. "
+                                    "Or the script as a Fountain screenplay.")
         self.handoff_btn.clicked.connect(self._save_story)
         self.off_btn = QPushButton("PUT AWAY")
         self.off_btn.setToolTip("Back to the model's own personality (the conversation stays).")
@@ -292,12 +293,24 @@ class CharacterDialog(QDialog):
         self.win.remember_story(done)
 
     def _save_story(self) -> None:
-        if self.win.character is None:
+        """The story as Markdown (the handoff, loads back), or, 0.18.3, the script as
+        Fountain: a screenplay app opens it and lays it out to the industry standard."""
+        card = self.win.character
+        if card is None:
             return
-        default = self.win.stories_dir() / story.handoff_name(self.win.character)
-        path, _ = QFileDialog.getSaveFileName(self, "Save the story", str(default),
-                                              "Markdown (*.md)")
-        if path:
+        md, fountain = "Story, Markdown (*.md)", "Screenplay, Fountain (*.fountain)"
+        first = fountain if card.mode == "screenplay" else md
+        name = story.fountain_name(card) if first == fountain else story.handoff_name(card)
+        path, chosen = QFileDialog.getSaveFileName(
+            self, "Save the story", str(self.win.stories_dir() / name),
+            ";;".join([first, md if first == fountain else fountain]), first)
+        if not path:
+            return
+        if path.lower().endswith(".fountain") or (chosen == fountain and not path.lower().endswith(".md")):
+            saved = self.win.save_screenplay(Path(path))
+            self.status.setText(f"Saved: {saved}. Open it in Beat, Highland, Fade In or "
+                                "WriterSolo for the formatted script and a PDF.")
+        else:
             saved = self.win.save_story(Path(path))
             self.status.setText(f"Saved: {saved}")
 

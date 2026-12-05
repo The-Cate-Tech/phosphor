@@ -458,6 +458,9 @@ class SimpleView(QWidget):
         menu.addAction(f"Character: {ch.name}…" if ch else "Character…", win.open_characters)
         if ch is not None:
             menu.addAction("Save the story…", lambda: win.commands.cmd_story("save"))
+            if ch.mode == "screenplay":
+                menu.addAction("Save the screenplay (Fountain)…",
+                               lambda: win.commands.cmd_story("screenplay"))
         menu.addAction("New conversation", win._forget)
         menu.addAction("Engine (llama.cpp)…", win.open_engine_settings)
         menu.addAction("Bug report", lambda: win.commands.cmd_bug(""))

@@ -1151,3 +1151,22 @@ voice works offline from the first start, with nothing fetched later.
 **Tested where there's no phone.** The engine is plain C++ behind a thin JNI layer, so
 the same file runs on a computer against a real model (test/host-test.sh). The sandbox
 has no KVM for an emulator, so the screens are checked on the phone itself.
+
+## 0.18.3: stories, checked on a real model
+
+**Run it, then change it.** Each mode ran three turns on Qwen3 1.7B (tests/ fixtures keep
+what it wrote). Role-play looped: the same paragraph three times, ignoring the user's
+confession. The cause was below the prompt: the story's sampling settings never reached
+the request. They do now, and on llama-server they include DRY, which penalises
+repeating a run of words rather than every common word (a plain repeat penalty hurts
+prose). llama-server refuses -1 for DRY's window, so it is 2048 tokens: the real server
+caught it before release.
+
+**Fountain, not a PDF.** A screenplay's layout (Courier 12, margins, page breaks, scene
+numbers) is what screenwriting apps are for. Fountain is plain text anyone can read and
+edit, and every serious app opens it, so Phosphor writes Fountain and leaves the
+printing to them.
+
+**Tidy the format, never the writing.** A small model formats a script loosely: names
+in ordinary case, action in parentheses, a heading in brackets. The rules are
+mechanical, so code fixes them on export; the words stay the model's and yours.

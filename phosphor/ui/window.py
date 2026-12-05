@@ -2230,6 +2230,7 @@ class MainWindow(QMainWindow):
             b.setChecked(key == name)
         prof = self.engine.profile
         if name is None:
+            self.engine.update_settings(sampler=None)  # no story sampling outside a story
             base = self.cfg["strata"]
             if prof is not None:
                 self.engine.update_settings(system_prompt=models.persona_prompt(prof, self.cfg),
@@ -2247,7 +2248,9 @@ class MainWindow(QMainWindow):
                            theme.DIM)
             return
         t = models.TASKS[name]
-        self.engine.update_settings(**models.task_settings(name, self.cfg))
+        self.engine.update_settings(**models.task_settings(name, self.cfg),
+                                    sampler=models.story_sampler(self.engine_name())
+                                    if name == "story" else None)
         thinks = prof is None or prof.reasoning
         if thinks:
             self.engine.reasoning_effort = t["effort"]
@@ -2275,7 +2278,8 @@ class MainWindow(QMainWindow):
             self._applying_character = False
         self.engine.update_settings(system_prompt=story.system_prompt(card),
                                     temperature=t["temperature"], top_p=t["top_p"],
-                                    max_tokens=t["max_tokens"])
+                                    max_tokens=t["max_tokens"],
+                                    sampler=models.story_sampler(self.engine_name()))
         self.engine.guard_names = story.guard_names(card)
         self.engine.story_active = True
         prof = self.engine.profile
@@ -2370,6 +2374,19 @@ class MainWindow(QMainWindow):
             path = path.with_suffix(".md")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(story.handoff(self.character, self.story_transcript()))
+        return path
+
+    def save_screenplay(self, path: Path | None = None) -> Path | None:
+        """The script so far as a Fountain screenplay (story.fountain), for Beat,
+        Highland, Fade In, WriterSolo and the rest to lay out and print."""
+        from .. import story
+        if self.character is None:
+            return None
+        path = Path(path or self.stories_dir() / story.fountain_name(self.character))
+        if path.suffix.lower() != ".fountain":
+            path = path.with_suffix(".fountain")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(story.fountain(self.character, self.story_transcript()))
         return path
 
     def load_story(self, path: Path) -> int:

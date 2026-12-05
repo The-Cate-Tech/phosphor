@@ -248,3 +248,130 @@ def test_the_editor_makes_and_uses_cards(app, win, lib):
     assert win.character is None
     d.dirty = False
     d.reject()
+
+
+# ------------------------------------------------------------------ screenplays (0.18.3)
+
+# what Qwen3 1.7B really wrote, faults and all (docs/DECISIONS.md, 0.18.3)
+MESSY = """INT. THE DINER - NIGHT
+
+The rain taps against the window.
+
+Lena
+(looking up) You got any coffee?
+
+(She reaches for the envelope, her fingers trembling.)
+
+LENA
+(looking at the envelope under her cup)
+You left it here.
+
+STRANGER
+(quietly)
+I don't drink coffee.
+
+[EXT. PARKING LOT - NIGHT]
+
+**A black SUV pulls in.**
+
+CUT TO: INT. DINER - KITCHEN - CONTINUOUS
+
+DRIVER (V.O.)
+Lena, it's me.
+"""
+
+
+def test_a_messy_script_becomes_clean_fountain():
+    out = story.tidy_screenplay(MESSY)
+    assert "LENA\n(looking up)\nYou got any coffee?" in out  # name in capitals, split
+    assert "\nShe reaches for the envelope, her fingers trembling.\n" in out  # action, not ( )
+    assert "LENA\n(looking at the envelope under her cup)\nYou left it here." in out
+    assert "STRANGER\n(quietly)\nI don't drink coffee." in out
+    assert "\nEXT. PARKING LOT - NIGHT\n\nA black SUV pulls in.\n" in out  # no brackets, no **
+    assert "\nCUT TO:\n\nINT. DINER - KITCHEN - CONTINUOUS\n" in out
+    assert "DRIVER (V.O.)\nLena, it's me." in out
+    assert "\n\n\n" not in out and "[" not in out
+
+
+def test_a_clean_script_is_left_as_it_is():
+    clean = "INT. DINER - NIGHT\n\nRain.\n\nLENA\n(dry)\nWe're closed.\n"
+    assert story.tidy_screenplay(clean) == clean
+
+
+def test_the_screenplay_file_has_a_title_page_and_only_the_script():
+    card = story.Card(name="Night Shift", mode="screenplay", world="Miami, now.")
+    talk = [("assistant", "INT. DINER - NIGHT\n\nRain."), ("user", "[make it darker]"),
+            ("assistant", "LENA\nWe're closed.")]
+    f = story.fountain(card, talk, author="Dennis")
+    head, _, body = f.partition("\n\n")
+    assert head.splitlines()[0] == "Title: Night Shift" and "Author: Dennis" in head
+    assert "make it darker" not in f  # directions aren't script
+    assert body.startswith("INT. DINER - NIGHT") and body.rstrip().endswith("We're closed.")
+    assert story.fountain_name(card).endswith(".fountain")
+    # no scene heading first: FADE IN, as scripts begin
+    assert "FADE IN:" in story.fountain(card, [("assistant", "Rain falls.")])
+
+
+def test_the_screenplay_prompt_spells_out_the_format():
+    sp = story.system_prompt(story.Card(name="Lena", mode="screenplay"))
+    assert "never in parentheses" in sp and "DAY, NIGHT" in sp and "(V.O.)" in sp
+    rp = story.system_prompt(ANA)
+    assert "Never repeat a line" in rp and "moves the scene forward" in rp
+
+
+def test_a_story_sends_its_sampler_and_a_task_change_takes_it_away(app, win, lib):
+    from phosphor import models
+    win.use_character(story.find("ana"), say=False, opening=False)
+    assert win.engine.settings["sampler"] == models.story_sampler(win.engine_name())
+    win.clear_character(say=False)
+    assert not win.engine.settings.get("sampler")
+    win.set_task("story", say=False)
+    assert win.engine.settings["sampler"]
+    win.set_task(None, say=False)
+    assert not win.engine.settings.get("sampler")
+
+
+def test_only_llama_server_gets_dry():
+    from phosphor import models
+    assert "dry_multiplier" in models.story_sampler("llamacpp")
+    assert models.story_sampler("llamacpp")["dry_penalty_last_n"] >= 0  # llama-server refuses -1
+    other = models.story_sampler("lmstudio")
+    assert "dry_multiplier" not in other and other["top_p"] == 0.95
+
+
+def test_the_sampler_reaches_the_request():
+    from phosphor import llm
+    import json as _json
+    sent = {}
+
+    class Fake(llm.StrataClient):
+        pass
+    c = Fake("http://127.0.0.1:9", "m")
+    import urllib.request
+
+    def fake_open(req, timeout=0):
+        sent.update(_json.loads(req.data))
+        raise OSError("stop here")
+    orig = urllib.request.urlopen
+    urllib.request.urlopen = fake_open
+    try:
+        try:
+            list(c.stream_chat([{"role": "user", "content": "hi"}], sampler={"min_p": 0.05, "top_p": None}))
+        except Exception:
+            pass
+    finally:
+        urllib.request.urlopen = orig
+    assert sent.get("min_p") == 0.05 and "top_p" not in sent
+
+
+def test_save_screenplay_from_the_window(app, win, lib, tmp_path):
+    card = story.Card(name="Night Shift", mode="screenplay")
+    story.save(card)
+    win.use_character(story.find("night-shift"), say=False, opening=False)
+    win.engine.history += [{"role": "user", "content": "Open on the diner."},
+                           {"role": "assistant", "content": "INT. DINER - NIGHT\n\nLena\n(dry) We're closed."}]
+    win._send_text(f"/story screenplay {tmp_path / 'ns'}")
+    _settle(app)
+    f = (tmp_path / "ns.fountain").read_text()
+    assert "Title: Night Shift" in f and "LENA\n(dry)\nWe're closed." in f
+    win.clear_character(say=False)

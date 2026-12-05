@@ -116,6 +116,7 @@ class StrataClient:
         stop: list[str] | None = None,
         implicit_think: bool = False,
         trace: dict | None = None,
+        sampler: dict | None = None,
     ) -> Iterator[tuple[str, object]]:
         """Yield ('thought', text), ('answer', text), ('tool_call', call), maybe
         ('orphan_close', '') and finally ('done', stats).
@@ -131,6 +132,8 @@ class StrataClient:
         payload = {"model": model, "messages": messages, "stream": True,
                    "max_tokens": max_tokens, "temperature": temperature}
         payload.update(self.extra)
+        if sampler:  # the task's or the story's sampling, over the profile's
+            payload.update({k: v for k, v in sampler.items() if v is not None})
         if stop:
             payload["stop"] = list(stop)
         if tools:

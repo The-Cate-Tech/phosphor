@@ -80,9 +80,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(pictureMode = !it.pictureMode) }
     }
 
-    fun exportName(): String {
+    fun exportName(fountain: Boolean = false): String {
         val t = _state.value.chat?.title ?: "chat"
-        return t.replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').take(60).ifBlank { "chat" } + ".md"
+        return t.replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').take(60).ifBlank { "chat" } +
+            if (fountain) ".fountain" else ".md"
     }
 
     // ------------------------------------------------------------ pairing
@@ -193,10 +194,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The chat as a Markdown file, written where the person chose (Android's picker). */
-    fun export(write: (String) -> Unit) {
+    /** fountain: the script as a Fountain screenplay (screenplay apps lay it out). */
+    fun export(fountain: Boolean = false, write: (String) -> Unit) {
         val id = _state.value.chat?.id ?: return
         viewModelScope.launch {
-            val text = io { api?.export(id) } ?: return@launch
+            val text = io { api?.export(id, fountain) } ?: return@launch
             val ok = withContext(Dispatchers.IO) {
                 try { write(text); true } catch (e: Exception) {
                     _state.update { it.copy(error = "Couldn't save it: ${e.message}") }; false
