@@ -5,7 +5,7 @@
 # every request Phosphor makes says only this: no version, no system, nothing about you
 USER_AGENT = "Phosphor (local AI front-end)"
 
-__version__ = "0.16.5"
+__version__ = "0.16.6"
 
 import os as _os
 

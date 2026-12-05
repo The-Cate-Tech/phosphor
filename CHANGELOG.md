@@ -19,6 +19,17 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.16.6 (2026-12-04): a new icon
+
+- **Phosphor has a new icon: a green-phosphor CRT showing a "P", with its amber power
+  light.** The old one, a desktop monitor on a stand with a wave on its screen, looked
+  like a system monitor or an audio app. The new one says the name and the look, and
+  doesn't look like the Terminal (`>_`) or a messaging app (speech bubble) next to them
+  in the menu. It still reads at 32 px.
+- Drawn as plain SVG (gradients and strokes, no filters), so Qt, KDE, GNOME and
+  browsers all draw it the same; `phosphor-256.png` and `phosphor-48.png` are rendered
+  from it. `./install.sh` replaces the menu icon and refreshes the icon caches.
+
 ## 0.16.5 (2026-12-04): the drive, measured for LM Studio and Strata too
 
 - **CH4 EXPERTS shows the drive for models other engines run.** Until now, only a model

@@ -70,10 +70,10 @@ scripts/make-offline-packs.sh ~/Phosphor/offline-packs
 
 It fetches every file from its publisher, checks each against the publisher's SHA-256, and cuts the result into `phosphor-<version>-offline-*.tar` parts under 2 GB each (for USB sticks, FAT32 disks and GitHub's limit), with a `SHA256SUMS-offline-<version>` for the parts. Stopped halfway, it picks up where it was. Keep that folder: it's your whole Phosphor, intact, for any computer.
 
-On the computer without internet, put the parts beside the same version's `phosphor-<version>.tar.gz`, unpack them all there, and install. Nothing is downloaded. In that folder (`V` is the version on the parts' names, for example `V=0.16.5`):
+On the computer without internet, put the parts beside the same version's `phosphor-<version>.tar.gz`, unpack them all there, and install. Nothing is downloaded. In that folder (`V` is the version on the parts' names, for example `V=0.16.6`):
 
 ```bash
-V=0.16.5; sha256sum -c SHA256SUMS-offline-$V && tar xzf phosphor-$V.tar.gz && for f in phosphor-$V-offline-*.tar; do tar xf "$f"; done && cd phosphor-$V && ./install.sh
+V=0.16.6; sha256sum -c SHA256SUMS-offline-$V && tar xzf phosphor-$V.tar.gz && for f in phosphor-$V-offline-*.tar; do tar xf "$f"; done && cd phosphor-$V && ./install.sh
 ```
 
 | Pack | What it holds | Size |
