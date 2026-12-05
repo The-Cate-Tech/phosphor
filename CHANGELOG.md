@@ -69,6 +69,12 @@ release key is set up (android/README.md); until then, build it yourself.
   document asked for by name opens at its beginning. Only what isn't on those lists goes
   to the search engine. A question about the faith that never reaches a search engine is
   also a more private one.
+- **When DuckDuckGo refuses a search, Wikipedia answers instead**, said plainly to the
+  model ("these are Wikipedia's best matches instead... for news or prices, say the
+  search failed"). Every other engine (Mojeek, Brave, Qwant, Marginalia's site) forbids
+  programs in its robots.txt, so Phosphor doesn't use them; Wikipedia's search API is
+  meant for programs, needs no account or key, and Wikipedia is already one of
+  Phosphor's sources. A SearXNG of your own is never swapped for anything: you chose it.
 - `scripts/link-e2e.py` plays the phone against a real llama-server: docs/TESTING.md has
   the first run (Qwen3 1.7B on two CPU cores: a real Wikipedia lookup, thinking off and
   low, a stop).

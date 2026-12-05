@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dennis Godowsky
+import json
 import time
 
 import pytest
@@ -567,3 +568,35 @@ def test_vatican_falls_back_to_search_and_says_so_when_both_fail(monkeypatch, tm
     monkeypatch.setattr(tools, "search", refused)
     with pytest.raises(tools.ToolError):
         tools.vatican_documents("Laudato si")
+
+
+def test_a_refused_duckduckgo_search_falls_back_to_wikipedia_said_plainly(monkeypatch, tmp_path):
+    from phosphor import config, tools
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+
+    def refused(*a, **k):
+        raise tools.ToolError("web search is being refused right now (HTTP 202)")
+    monkeypatch.setattr(tools, "ddg_search", refused)
+    asked = []
+
+    def fetch(url, timeout=12.0, **k):
+        asked.append(url)
+        return url, json.dumps({"query": {"search": [
+            {"title": "Rocky Linux", "snippet": 'an <span class="searchmatch">enterprise</span> distribution'}]}})
+    monkeypatch.setattr(tools, "fetch", fetch)
+    out = tools.web_search("rocky linux release")
+    assert out.startswith("DuckDuckGo refused this search, so these are Wikipedia's")
+    assert "https://en.wikipedia.org/wiki/Rocky_Linux" in out and "an enterprise distribution" in out
+    assert asked and asked[0].startswith(tools.WIKI_API)
+    # nothing on Wikipedia either: the original refusal, so the model is told the truth
+    monkeypatch.setattr(tools, "fetch", lambda *a, **k: ("u", '{"query": {"search": []}}'))
+    with pytest.raises(tools.ToolError, match="refused"):
+        tools.web_search("something obscure")
+    # SearXNG chosen: never swapped for something else
+    tools.set_search_engine("searxng")
+    monkeypatch.setattr(tools, "searxng_search", lambda *a, **k: refused())
+    monkeypatch.setattr(tools, "fetch", fetch)
+    asked.clear()
+    with pytest.raises(tools.ToolError):
+        tools.web_search("rocky linux release")
+    assert asked == []
