@@ -333,6 +333,7 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
     pl: placing.Placement | None = d.get("placement")
     rep = d.get("report")
     if pl is None:
+        out.extend(outside_drive_lines(d.get("outside"), w))
         out.append("")
         for line in d.get("notes") or []:
             out.extend(f"  {D}{part}{RESET}" for part in textwrap.wrap(line, max(20, w - 4)))
@@ -364,7 +365,7 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
             word = (f"{W}{pl.disk_read_gb:.2f} GB read from it{RESET}{rate}"
                     if pl.disk_read_gb >= 0.01 else f"{G}nothing read from it{RESET}")
             out.append(f"  {K}last answer{RESET} {word}  "
-                       f"{D}(llama-server's own count){RESET}")
+                       f"{D}(llama-server's count, exact){RESET}")
         if pl.disk_by_layer:
             worst = sorted(pl.disk_by_layer.items(), key=lambda kv: -kv[1])[:4]
             out.append(f"  {K}on the drive{RESET} " + ", ".join(
@@ -414,17 +415,71 @@ def render_experts(d: dict, cols: int, rows: int) -> str:
     return _page(out, rows, w)
 
 
+_ENGINE_NAMES = {"lmstudio": "LM Studio", "strata": "Strata"}
+
+
+def outside_drive_lines(o: dict | None, w: int) -> list[str]:
+    """CH4's DRIVE block for a model another engine runs: what can be measured from
+    outside, and plainly what can't."""
+    if not o:
+        return []
+    who = _ENGINE_NAMES.get(o.get("engine", ""), o.get("engine") or "the engine")
+    out = ["", f"{H}DRIVE{RESET}  {D}measured from outside {who}: Linux's own counts{RESET}"]
+
+    def say(text: str, color: str = D) -> None:
+        out.extend(f"  {color}{part}{RESET}" for part in textwrap.wrap(text, max(20, w - 4)))
+    use = o.get("use")
+    if use is None:
+        if o.get("searching"):
+            say(f"Looking for {who}'s process...")
+        else:
+            say(f"No program of yours has this model file open, so nothing can be measured. "
+                f"Is {who} running it, and as you (not another user or a container)?")
+        return out
+    proc = use.name or f"process {use.pid}"
+    read = o.get("read_gb")
+    if read is not None:
+        rate = (f", {read / o['read_s']:.2f} GB/s" if o.get("read_s") and read >= 0.01
+                else "")
+        word = (f"{W}{read:.2f} GB read from the drive{RESET}{rate}" if read >= 0.01
+                else f"{G}nothing read from the drive{RESET}")
+        out.append(f"  {K}last answer{RESET} {word}  {D}({proc}'s count, exact){RESET}")
+    else:
+        out.append(f"  {K}last answer{RESET} {D}ask something: what {proc} reads from the "
+                   f"drive while it answers is counted{RESET}")
+    if not use.mapped:
+        say(f"{proc} reads the file directly instead of mapping it into memory, so Linux "
+            "can't say which layers are in memory; the count above is still exact.")
+        return out
+    total, off, worst = o.get("residency") or (0, 0, [])
+    if not total:
+        say("Measuring which parts of the file are in memory...")
+        return out
+    if not off:
+        out.append(f"  {K}in memory{RESET} {G}all of the file{RESET} "
+                   f"{D}({_gb(total)}): nothing has to come from the drive{RESET}")
+        return out
+    out.append(f"  {K}not in memory{RESET} {W}{_gb(off)}{RESET} of {_gb(total)}  "
+               + ", ".join(f"layer {i}: {b / 1e9:.1f} GB" for i, b in worst[:4])
+               + (f" {D}(+{len(worst) - 4} more){RESET}" if len(worst) > 4 else ""))
+    say(f"At most this much is read from the drive: {who} doesn't say which layers it put "
+        "on the graphics card, and those don't need to stay in memory. The last answer's "
+        "count is the real amount.")
+    return out
+
+
 def experts_notes_for(engine: str) -> list[str]:
     if engine == "strata":
         return ["Strata manages the experts itself: the ones used most stay in graphics "
                 "memory, the rest live in system RAM and move as needed. Phosphor cannot read "
                 "that placement from outside; CH1 shows Strata's own monitor. The file layout "
-                "above is still exact.",
+                "and the drive above are still exact.",
                 "A folder model run by Phosphor's own engine shows the full placement here."]
     if engine == "lmstudio":
         return ["LM Studio decides the placement when it loads a model (its GPU offload "
-                "slider). Phosphor sees the file layout and the graphics memory in use, not "
-                "LM Studio's split. The same file in your models folder shows everything."]
+                "slider). Phosphor sees the file layout, the drive and the graphics memory "
+                "in use, not LM Studio's split. The same file in your models folder shows "
+                "everything."]
     return []
 
 

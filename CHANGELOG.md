@@ -19,6 +19,24 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.16.5 (2026-12-04): the drive, measured for LM Studio and Strata too
+
+- **CH4 EXPERTS shows the drive for models other engines run.** Until now, only a model
+  Phosphor's own llama.cpp loaded showed what came off the drive. A model in LM Studio or
+  Strata showed nothing, and those are the setups where a machine with less RAM is most
+  likely to read experts from an SSD or a hard disk. Phosphor now finds the process of
+  yours that has the model file (in `/proc`; nothing is read from the drive and no
+  engine is touched) and measures from outside what Linux can tell:
+  - **what each answer read from the drive**: exact, for any engine (`/proc/<pid>/io`);
+  - **which layers aren't in memory**, when the engine maps the file (LM Studio does,
+    like llama.cpp): shown as the most that can be read from the drive, because LM
+    Studio and Strata don't say which layers they put on the graphics card;
+  - an engine that reads the file instead of mapping it gets the per-answer count, and
+    CH4 says plainly that it can't see layers;
+  - nobody with the file open: CH4 says so, instead of showing nothing.
+- The release build uses `actions/checkout@v5` (GitHub is retiring the Node 20 that v4
+  ran on).
+
 ## 0.16.4 (2026-12-04): a start-to-finish audit
 
 A full pass over the code, scripts and docs, looking for bugs, loose ends and things that

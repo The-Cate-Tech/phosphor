@@ -70,10 +70,10 @@ scripts/make-offline-packs.sh ~/Phosphor/offline-packs
 
 It fetches every file from its publisher, checks each against the publisher's SHA-256, and cuts the result into `phosphor-<version>-offline-*.tar` parts under 2 GB each (for USB sticks, FAT32 disks and GitHub's limit), with a `SHA256SUMS-offline-<version>` for the parts. Stopped halfway, it picks up where it was. Keep that folder: it's your whole Phosphor, intact, for any computer.
 
-On the computer without internet, put the parts beside the same version's `phosphor-<version>.tar.gz`, unpack them all there, and install. Nothing is downloaded. In that folder (`V` is the version on the parts' names, for example `V=0.16.4`):
+On the computer without internet, put the parts beside the same version's `phosphor-<version>.tar.gz`, unpack them all there, and install. Nothing is downloaded. In that folder (`V` is the version on the parts' names, for example `V=0.16.5`):
 
 ```bash
-V=0.16.4; sha256sum -c SHA256SUMS-offline-$V && tar xzf phosphor-$V.tar.gz && for f in phosphor-$V-offline-*.tar; do tar xf "$f"; done && cd phosphor-$V && ./install.sh
+V=0.16.5; sha256sum -c SHA256SUMS-offline-$V && tar xzf phosphor-$V.tar.gz && for f in phosphor-$V-offline-*.tar; do tar xf "$f"; done && cd phosphor-$V && ./install.sh
 ```
 
 | Pack | What it holds | Size |
@@ -439,8 +439,9 @@ A mixture-of-experts model reads only a few of its experts for each token. Where
 - **where the bytes are**: per GPU, system RAM and disk, from the launch settings, and, once llama-server has loaded, what its log says it put on each device, with its cache and working buffers
 - **per token**: the bytes each level has to read, that level's bandwidth, and the time it costs, giving a memory-bound ceiling next to the speed `/bench` measured
 - **a layer map**: which device holds each layer, and which layers keep their experts in RAM
+- **the drive, measured**: the drive's name and kind (NVMe, SATA SSD, hard disk), how much the last answer really read from it, and which layers aren't in memory (marked **D** on the map). When a model is bigger than the RAM there is to spare, this is where it slows down. Linux says what is in memory (`mincore`) and what a program has read (`/proc/<pid>/io`); asking reads nothing from the drive.
 
-The per-token figures are estimates for understanding; the engine's numbers and `/bench` are the measurements. Strata and LM Studio decide their own placement, so for them CH4 shows the file's layout and says so. `/experts off` (or `ui.experts_screen = false`) stops reading headers and following the engine's log, should it ever get in the way under load.
+The per-token figures are estimates for understanding; the engine's numbers, the drive counts and `/bench` are the measurements. Strata and LM Studio decide their own placement, so for them CH4 shows the file's layout and says so; it still measures the drive from outside: Phosphor finds the process of yours that has the model file, counts what each answer reads (exact, for any engine), and, when the engine maps the file as LM Studio does, which layers aren't in memory (an upper limit, since they don't say which layers they put on the card). `/experts off` (or `ui.experts_screen = false`) stops reading headers and following the engine's log, should it ever get in the way under load.
 
 ## CH5: every MB of graphics memory
 

@@ -1935,12 +1935,50 @@ class MainWindow(QMainWindow):
         proc = getattr(srv, "proc", None) if srv is not None and srv.running else None
         return getattr(proc, "pid", None)
 
+    def _external_engine(self, path: str):
+        """The other engine's process (LM Studio, Strata...) that has the model file
+        `path`: residency.EngineUse, or None. The last one found; looked for again in the
+        background when the model changed or every 10 s, so the window never waits."""
+        if not path:
+            return None
+        from .. import residency
+        cached = getattr(self, "_engine_use", None)
+        key, when, use = cached if cached else (None, 0.0, None)
+        stale = key != path or time.monotonic() - when > 10.0
+        if stale and not getattr(self, "_engine_use_busy", False):
+            self._engine_use_busy = True
+            pid = use.pid if (use is not None and key == path) else None
+
+            def look():
+                # the one found last time, if it still has the file: cheap
+                if pid is not None:
+                    again = residency.uses(pid, path)
+                    if again is not None:
+                        return again
+                return residency.find_engine(path)
+
+            def done(r) -> None:
+                self._engine_use_busy = False
+                self._engine_use = (path, time.monotonic(),
+                                    r if isinstance(r, residency.EngineUse) else None)
+            self.run_bg(look, done)
+        return use if key == path else None
+
+    def _engine_pid(self) -> int | None:
+        """The process answering: Phosphor's own llama-server for a folder model, else the
+        other engine's process that has the model file (found in the background)."""
+        prof = self.engine.profile
+        if prof is not None and prof.is_folder:
+            return self._llama_pid()
+        use = self._external_engine(self._model_file())
+        return use.pid if use is not None else None
+
     def _on_state(self, state: str) -> None:
-        # what llama-server reads from the drive while it answers: at "thinking" the count
+        # what the engine reads from the drive while it answers: at "thinking" the count
         # starts, and the answer's end (_on_turn_done) takes the difference
+        pid = self._engine_pid()  # for another engine: found ahead of the first answer
         if state in ("thinking", "THINK", "think") and getattr(self, "_io_start", None) is None:
             from .. import residency
-            pid = self._llama_pid()
             got = residency.read_bytes(pid)
             self._io_start = (pid, got, time.monotonic()) if got is not None else None
         self.lamps.set_state(state)
@@ -2277,7 +2315,7 @@ class MainWindow(QMainWindow):
             from .. import residency
             pid, before, t0 = start
             after = residency.read_bytes(pid)
-            if after is not None and pid == self._llama_pid():
+            if after is not None and pid == self._engine_pid():
                 self._last_turn["disk_read_gb"] = max(0, after - before) / 1e9
                 self._last_turn["disk_read_s"] = max(0.001, time.monotonic() - t0)
         self._last_turn["thought_chars"] = self._turn_chars["thought"]
@@ -2535,7 +2573,27 @@ class MainWindow(QMainWindow):
         return screens.render_experts({
             "enabled": True, "model": self._model_card(), "info": info, "placement": pl,
             "report": rep, "storage": hardware.storage_of(path) if path else {},
-            "measured_tok_s": self._measured_speed(), "notes": notes}, cols, rows)
+            "measured_tok_s": self._measured_speed(), "notes": notes,
+            "outside": self._outside_drive(info, path) if pl is None else None},
+            cols, rows)
+
+    def _outside_drive(self, info, path: str) -> dict | None:
+        """For a model another engine runs (LM Studio, Strata...): what Phosphor can
+        measure from outside. Its process, whether it maps the file (then: what of the file
+        isn't in memory), and what the last answer read from the drive."""
+        prof = self.engine.profile
+        if not path or prof is None or prof.is_folder or info is None or info.error:
+            return None
+        use = self._external_engine(path)
+        out = {"engine": self.engine_name(), "searching": use is None
+               and getattr(self, "_engine_use_busy", False), "use": use}
+        if use is not None and use.mapped:
+            from .. import residency
+            out["residency"] = residency.summary(self._residency_now(info, path))
+        if self._last_turn.get("disk_read_gb") is not None:
+            out["read_gb"] = self._last_turn["disk_read_gb"]
+            out["read_s"] = self._last_turn.get("disk_read_s")
+        return out
 
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:
