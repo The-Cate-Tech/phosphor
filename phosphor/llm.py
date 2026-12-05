@@ -49,6 +49,14 @@ class StrataClient:
         self._resp = None  # the reply being streamed, so abort() can cut it off
         self._resp_lock = threading.Lock()
 
+    def clone(self) -> "StrataClient":
+        """The same server, model and settings on a connection of its own: stopping one
+        (abort) never stops the other. Phosphor Link answers the phone with one."""
+        c = type(self)(self.base, self.model, self.timeout, self.api_key)
+        c.think_switch = self.think_switch
+        c.extra = dict(self.extra)
+        return c
+
     @property
     def send_reasoning(self) -> bool:
         return self.think_switch == "strata"
@@ -134,6 +142,9 @@ class StrataClient:
                 payload["chat_template_kwargs"] = {"enable_thinking": False}
         elif reasoning_effort and self.think_switch == "template":
             payload["chat_template_kwargs"] = {"enable_thinking": reasoning_effort != "none"}
+            # llama-server hands this to the model's template (gpt-oss-style templates
+            # use low/medium/high); "none" also switches thinking off on its side
+            payload["reasoning_effort"] = reasoning_effort
         req = urllib.request.Request(
             f"{self.base}/v1/chat/completions",
             data=json.dumps(payload).encode(),

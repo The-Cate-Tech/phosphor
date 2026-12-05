@@ -2139,16 +2139,19 @@ class MainWindow(QMainWindow):
         """After the model's turn: draw what it asked for (one at a time)."""
         if not self._queued_pictures or self.pictures.busy:
             return
-        prompt = self._queued_pictures.pop(0)
-        self.draw_in_chat(prompt)
+        item = self._queued_pictures.pop(0)  # a prompt, or (prompt, phone listener)
+        if isinstance(item, tuple):
+            self.draw_in_chat(*item)
+        else:
+            self.draw_in_chat(item)
 
-    def draw_in_chat(self, prompt: str) -> None:
+    def draw_in_chat(self, prompt: str, also=None) -> None:
         """A picture asked for in the chat (/image, 🖼, the model's generate_image): CH6's
         engine draws it, it appears in the chat, and if the chat model had to make room
         on the card, it is loaded again afterwards, so the conversation carries on with the
         same model instead of leaving you on nothing (or another model)."""
         if self.pictures.busy:  # one at a time: this one waits for the one being drawn
-            self._queued_pictures.append(prompt)
+            self._queued_pictures.append(prompt if also is None else (prompt, also))
             self.picture_reply("note", "Queued: it is drawn after the picture being drawn now.")
             return
         # the chat model to bring back afterwards: the one loaded now, or, when this is the
@@ -2159,6 +2162,11 @@ class MainWindow(QMainWindow):
 
         def reply(kind, *args):
             self.picture_reply(kind, *args)
+            if also is not None:  # a phone chat asked for it (Phosphor Link)
+                try:
+                    also(kind, *args)
+                except Exception:
+                    pass
             if kind in ("media", "failed"):
                 self._after_chat_picture()
         self.pictures.draw(prompt, reply=reply)

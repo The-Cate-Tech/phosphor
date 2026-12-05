@@ -80,6 +80,7 @@ HELP = """## PHOSPHOR COMMANDS
   /save              save the conversation as a Markdown file
   /copy [what]       the last answer; all, screen, raw, log, stats or bench
   /link [on|pair]    Phosphor Link: your phone or another computer, over Tailscale
+  /chats [N]         the phone app's chats (kept on this computer); a number shows one
   /remote [add CODE] use another Phosphor's models (a bigger computer's) through its link
   /about             who made Phosphor, and where to find them
   /theme [name]      how Phosphor looks: crt, modern, glass or synthwave (LOOK button)
@@ -130,7 +131,7 @@ Things to try:
 JOURNAL_ARGS = {"/search", "/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
                 "/theme", "/vram", "/bench", "/link", "/get", "/import", "/doctor"}
 
-COMMANDS = ["/help", "/commands", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
+COMMANDS = ["/help", "/commands", "/chats", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/mtp", "/font", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
@@ -1730,6 +1731,46 @@ class Commands:
             next_step()
         next_step()
 
+    def cmd_chats(self, arg: str) -> None:
+        """/chats: the conversations from Phosphor Link's phone app. They live on this
+        computer (Phosphor's data folder), so they can be read here too."""
+        from .. import link_chats
+        store = link_chats.ChatStore()
+        listed = store.list()
+        if not listed:
+            self.say("No phone chats yet. Phosphor Link's app keeps its chats on this "
+                     "computer: pair a phone (/link pair) and start one there.")
+            return
+        word = arg.strip()
+        if not word:
+            lines = ["Phone chats, newest first (/chats N shows one):"]
+            for i, c in enumerate(listed[:30], 1):
+                when = time.strftime("%d %b %H:%M", time.localtime(c["updated"] or 0))
+                lines.append(f"  {i:>2}. {c['title']}  ({c['messages']} messages, {when}"
+                             + (f", {c['model']}" if c["model"] else "") + ")")
+            if len(listed) > 30:
+                lines.append(f"  … and {len(listed) - 30} older ones")
+            self.out("\n".join(lines))
+            return
+        if not word.isdigit() or not 1 <= int(word) <= len(listed):
+            self.out(f"/chats: say a number from 1 to {len(listed)}.", "error")
+            return
+        chat = store.get(listed[int(word) - 1]["id"])
+        self.out(f"PHONE CHAT: {chat['title']}")
+        for m in chat.get("messages", []):
+            if m["role"] == "user":
+                self.out(f"you › {m['content']}")
+                continue
+            for t in m.get("tools") or []:
+                self.out(f"  ⚙ {t['name']}" + ("" if t.get("ok", True) else " (failed)"),
+                         "note")
+            for pic in m.get("pictures") or []:
+                self.out(f"  🖼 {pic['name']}", "note")
+            if m.get("content"):
+                self.out(f"ai › {m['content']}")
+            for n in m.get("notes") or []:
+                self.out(f"  {n}", "note")
+
     def cmd_link(self, arg: str) -> None:
         from .. import link
         a = arg.lower().strip()
@@ -1754,7 +1795,7 @@ class Commands:
                 self.say("Phosphor Link is off. /link on starts it (Tailscale only).")
                 return
             uri = link.pairing_uri(srv.bind, srv.port, srv.token, win.cfg.get("link", {})
-                                   .get("name") or "Phosphor")
+                                   .get("name") or "Phosphor", link.tailscale_dns_name())
             try:
                 code = link.qr_text(uri)
             except ImportError:

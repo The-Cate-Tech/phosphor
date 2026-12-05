@@ -70,10 +70,10 @@ scripts/make-offline-packs.sh ~/Phosphor/offline-packs
 
 It fetches every file from its publisher, checks each against the publisher's SHA-256, and cuts the result into `phosphor-<version>-offline-*.tar` parts under 2 GB each (for USB sticks, FAT32 disks and GitHub's limit), with a `SHA256SUMS-offline-<version>` for the parts. Stopped halfway, it picks up where it was. Keep that folder: it's your whole Phosphor, intact, for any computer.
 
-On the computer without internet, put the parts beside the same version's `phosphor-<version>.tar.gz`, unpack them all there, and install. Nothing is downloaded. In that folder (`V` is the version on the parts' names, for example `V=0.16.6`):
+On the computer without internet, put the parts beside the same version's `phosphor-<version>.tar.gz`, unpack them all there, and install. Nothing is downloaded. In that folder (`V` is the version on the parts' names, for example `V=0.17.0`):
 
 ```bash
-V=0.16.6; sha256sum -c SHA256SUMS-offline-$V && tar xzf phosphor-$V.tar.gz && for f in phosphor-$V-offline-*.tar; do tar xf "$f"; done && cd phosphor-$V && ./install.sh
+V=0.17.0; sha256sum -c SHA256SUMS-offline-$V && tar xzf phosphor-$V.tar.gz && for f in phosphor-$V-offline-*.tar; do tar xf "$f"; done && cd phosphor-$V && ./install.sh
 ```
 
 | Pack | What it holds | Size |
@@ -492,7 +492,9 @@ stable-diffusion.cpp adds no content filter and no watermark, and Phosphor adds 
 
 It listens on this computer's **Tailscale** address only (`100.x.y.z`): not on your home network, not on localhost, not on the internet. Requests from anywhere but a Tailscale address are refused, every request needs the link's token, and ten wrong tokens lock an address out for five minutes. Traffic goes over your tailnet, encrypted by WireGuard. The token lives in `~/.local/share/phosphor/link.json`, readable by you only; `/link new-token` unpairs every device. `/link off` stops it; it's off until you switch it on, and remembered.
 
-The API is the OpenAI one for chat plus a few Phosphor endpoints: `docs/LINK-API.md` has everything an app needs.
+**Chats from your phone, answered by your computer (0.17.0).** The phone app is a chat app; your computer is its server. Chats are kept on the computer (`/chats` lists them there too), and a message from the phone is answered exactly as one typed here: the same tools (your SearXNG or DuckDuckGo, Wikipedia, reading a page, pictures through CH6), with the thinking level you pick (off, low, medium, high), streamed live with each tool step. Stop it from the phone; lose signal and the answer is still there when you come back.
+
+The API is the OpenAI one for chat plus Phosphor's own endpoints, chats included: `docs/LINK-API.md` has everything an app needs.
 
 ### Using another Phosphor's models: `/remote`
 

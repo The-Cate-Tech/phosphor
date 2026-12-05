@@ -27,11 +27,14 @@ import numpy as np
 from . import bench as benchmark
 from . import journal
 from .audio import Player, Recorder
-from .llm import StopUnsupported, StrataClient, ToolsUnsupported
+from . import turn as turns
+from .llm import StrataClient
 from .models import persona_prompt
 from .reader import approx_tokens
-from .textproc import TURN_STOPS, SentenceChunker, TurnGuard, clean_for_speech
+from .textproc import SentenceChunker, clean_for_speech
 from .tools import Toolbox
+# kept importable from here (bench.py, tests, older code)
+from .turn import ANSWER_NOW, ANSWER_NOW_AGAIN, THINK_BUDGET  # noqa: F401
 from .vad import Endpointer, frame_rms
 
 # states shown on the panel lamps
@@ -67,15 +70,6 @@ def tool_prompt(names) -> str:
 
 
 TOOL_PROMPT = tool_prompt(LOOKUPS)  # the lookups, as older code and tests know them
-# extra room for reasoning on top of the answer budget (strata.max_tokens)
-# Sent (and not kept in the conversation) when the lookups for a question are used up.
-ANSWER_NOW = ("That was the last lookup allowed for this question. Do not call any more "
-              "tools. Answer my question now, in plain words, from the results above. If "
-              "they don't settle it, say what you found and what is still unknown.")
-ANSWER_NOW_AGAIN = ("No more lookups are possible, and a tool call will not be run. Write "
-                    "your answer to my question now as ordinary text, using the results "
-                    "you already have.")
-THINK_BUDGET = {"none": 0, "low": 1500, "medium": 3000, "high": 4500}
 
 
 def date_prompt(today: date | None = None) -> str:
@@ -579,206 +573,55 @@ class VoiceEngine:
         self.history.append({"role": "user", "content": text})
         use_tools = self.tools_enabled and self._tools_supported and bool(self.toolbox.tools)
         messages = self._messages(self.system_prompt(with_tools=use_tools))
-        tool_msgs: list[dict] = []
         self._set_state(THINKING)
         cancel = self._cancel
         speak = self.speak_replies and self.tts is not None
         thought_chunker, answer_chunker = SentenceChunker(), SentenceChunker()
-        thought_chars = 0
-        thought_cut = False
-        answer_parts: list[str] = []
-        round_text: list[str] = []
-        stats: dict = {}
+        spoken = {"thought_chars": 0, "thought_cut": False}
         thinks = self.profile is None or self.profile.reasoning
         effort = (self.reasoning_effort or "high") if thinks else "none"
-        retried = False
-        # anything but Strata gets the turn guard (Strata's own templates are known good)
-        guarded = self.profile is not None and self.profile.kind != "strata"
 
-        def say_answer(piece: str) -> None:
-            round_text.append(piece)
-            answer_parts.append(piece)
+        def on_answer(piece: str) -> None:
             self.cb.answer(piece)
             if speak:
-                if self.speak_thoughts and not thought_cut:
+                if self.speak_thoughts and not spoken["thought_cut"]:
                     for sentence in thought_chunker.flush():
                         self._speech.put((turn, sentence, True))
                 for sentence in answer_chunker.feed(piece):
                     self._speech.put((turn, sentence, False))
 
-        # Lookups have a budget (max_rounds). A round in which every lookup failed (a
-        # site refused, a search was rate-limited) doesn't spend it, up to as many again.
-        # When it is spent the model is told so and must answer: a model that is simply
-        # no longer offered tools often writes its next tool call out as text instead.
-        round_no = spent = 0
-        pressed = 0  # times it was told to answer and asked for a lookup anyway
-        wanted_more = False
-        while True:
-            last = (spent >= self.max_tool_rounds
-                    or round_no >= 2 * self.max_tool_rounds)
-            offer = use_tools and not last
-            send = messages
-            if last and round_no:
-                send = messages + [{"role": "user", "content":
-                                    ANSWER_NOW_AGAIN if pressed else ANSWER_NOW}]
-            round_text.clear()
-            calls: list[dict] = []
-            stats = {}
-            guard = TurnGuard() if guarded else None
-            stream = None
-            rt: dict = {}
-            tt["rounds"].append(rt)
-            try:
-                budget = THINK_BUDGET.get(effort, 3000)
-                if not thinks and self.profile is not None and self.profile.thinks:
-                    budget = THINK_BUDGET["medium"]  # it thinks and can't be told not to
-                stream = self.client.stream_chat(
-                    send, cancel=cancel,
-                    max_tokens=int(s["max_tokens"]) + budget,
-                    temperature=float(s["temperature"]),
-                    tools=self.toolbox.specs() if offer else None,
-                    reasoning_effort=effort,
-                    stop=TURN_STOPS if guarded and self._stops_supported else None,
-                    implicit_think=self._implicit_think, trace=rt)
-                for kind, payload in stream:
-                    if not self._current(turn):
+        def on_thought(piece: str) -> None:
+            self.cb.thought(piece)
+            if speak and self.speak_thoughts and not spoken["thought_cut"]:
+                for sentence in thought_chunker.feed(piece):
+                    spoken["thought_chars"] += len(sentence)
+                    if (self.max_thought_chars
+                            and spoken["thought_chars"] > self.max_thought_chars):
+                        spoken["thought_cut"] = True
                         break
-                    if kind == "done":
-                        stats = payload
-                        break
-                    if kind == "tool_call":
-                        calls.append(payload)
-                        continue
-                    if kind == "orphan_close":
-                        note("A bare </think> arrived: everything before it was the "
-                             "model's thinking. It was taken out of the answer, and thinking "
-                             "is expected from the start from now on.")
-                        self._thinking_leaked(answer_chunker, round_text, answer_parts)
-                        continue
-                    if kind == "thought":
-                        self.cb.thought(payload)
-                        if speak and self.speak_thoughts and not thought_cut:
-                            for sentence in thought_chunker.feed(payload):
-                                thought_chars += len(sentence)
-                                if self.max_thought_chars and thought_chars > self.max_thought_chars:
-                                    thought_cut = True
-                                    break
-                                self._speech.put((turn, sentence, True))
-                        continue
-                    if guard is not None:
-                        payload = guard.feed(payload)
-                        if payload:
-                            say_answer(payload)
-                        if guard.stopped:  # it began writing your next message: stop it
-                            stats = {"finish_reason": "turn_guard"}
-                            note("Turn guard: the model began writing the user's side of "
-                                 "the conversation, so the reply was cut off there.")
-                            break
-                        continue
-                    say_answer(payload)
-            except ToolsUnsupported as exc:
-                self._tools_supported = False
-                use_tools = False
-                note(f"The server refused the tools ({exc}); asked again without them.")
-                self.cb.info(f"The model server refused the web tools, continuing without them ({exc}).")
-                messages = self._messages(self.system_prompt(with_tools=False))
-                continue
-            except StopUnsupported:
-                self._stops_supported = False  # this server wants no `stop` list
-                note("The server refused the stop list; asked again without it.")
-                continue
-            finally:
-                if stream is not None:
-                    stream.close()  # closes the connection, so the server stops generating
-            if guard is not None:
-                if guard.stopped:
-                    if not self._guard_noted:
-                        self._guard_noted = True
-                        self.cb.info("The model started writing your side of the "
-                                     "conversation, so Phosphor cut its reply off there.")
-                else:
-                    rest = guard.flush()
-                    if rest and self._current(turn):
-                        say_answer(rest)
-            if not self._current(turn):
-                break
-            if last and calls:
-                # told to answer, it asked for another lookup: that one is not run
-                asked = ", ".join(c["name"] for c in calls)
-                note(f"The lookup limit was reached and the model asked for another "
-                     f"({asked}) instead of answering; it was not run.")
-                calls = []
-                if not "".join(round_text).strip():
-                    wanted_more = True
-                    if pressed < 1:
-                        pressed += 1
-                        self._set_state(THINKING)
-                        continue
-                    break
-            if not calls and not "".join(round_text).strip():
-                # the reply ended with no answer: usually the thinking used up every token.
-                # Ask once more with thinking switched off so there is always an answer.
-                if not retried and effort != "none":
-                    retried = True
-                    effort = "none"
-                    why = ("thinking ran out of room" if stats.get("finish_reason") == "length"
-                           else "no answer came back")
-                    note(f"The model's {why}; asked again with thinking off.")
-                    self.cb.info(f"The model's {why}; answering again without thinking.")
-                    self._set_state(THINKING)
-                    continue
-                break
-            if not calls:
-                break
+                    self._speech.put((turn, sentence, True))
 
-            # the model asked for tools: run them, hand back the results, go again
+        def on_tool_call(name: str, args: dict) -> None:
+            self.cb.tool_call(name, args)
+            if speak and self.announce_tools and self.toolbox.cue(name):
+                self._speech.put((turn, self.toolbox.cue(name), False))
+
+        def before_tools() -> None:
             if speak:
                 for sentence in answer_chunker.flush():
                     self._speech.put((turn, sentence, False))
-            call_msg = {
-                "role": "assistant",
-                "content": "".join(round_text) or None,
-                "tool_calls": [{"id": c["id"], "type": "function", "function": {
-                    "name": c["name"],
-                    "arguments": c["arguments"] if isinstance(c["arguments"], str)
-                    else json.dumps(c["arguments"])}} for c in calls],
-            }
-            messages.append(call_msg)
-            tool_msgs.append(call_msg)
-            results: list[str] = []
-            for call in calls:
-                if not self._current(turn):
-                    break
-                args = call["arguments"]
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args) if args.strip() else {}
-                    except ValueError:
-                        pass
-                self.cb.tool_call(call["name"], args if isinstance(args, dict) else {"raw": args})
-                if speak and self.announce_tools and self.toolbox.cue(call["name"]):
-                    self._speech.put((turn, self.toolbox.cue(call["name"]), False))
-                self._set_state(SEARCHING)
-                result = self.toolbox.call(call["name"], args, cancel=cancel)
-                results.append(result)
-                self.cb.tool_result(call["name"], result)
-                tool_msg = {"role": "tool", "tool_call_id": call["id"],
-                            "name": call["name"], "content": result}
-                messages.append(tool_msg)
-                tool_msgs.append(tool_msg)
-            self._set_state(THINKING)
-            round_no += 1
-            if not all(r.startswith("Error:") for r in results):
-                spent += 1
-            if (spent >= self.max_tool_rounds or round_no >= 2 * self.max_tool_rounds):
-                failed = round_no - spent
-                note(f"Lookup limit reached ({spent} round(s) that worked"
-                     + (f", {failed} that failed" if failed else "")
-                     + "); the model was told to answer from what it has.")
-                self.cb.info("Lookup limit reached; answering from what it found. "
-                             "([tools] max_rounds in the settings file changes the limit.)")
-            if answer_parts and not "".join(answer_parts).endswith((" ", "\n")):
-                answer_parts.append(" ")
+
+        hooks = turns.Hooks(
+            thought=on_thought, answer=on_answer, tool_call=on_tool_call,
+            tool_result=self.cb.tool_result, info=self.cb.info, state=self._set_state,
+            before_tools=before_tools,
+            leaked=lambda: self._thinking_leaked(answer_chunker, [], []),
+            current=lambda: self._current(turn))
+        res = turns.run(self, messages, effort=effort, thinks=thinks, use_tools=use_tools,
+                        rebuild=lambda tools: self._messages(self.system_prompt(with_tools=tools)),
+                        hooks=hooks, cancel=cancel, note=note, trace_rounds=tt["rounds"])
+        messages, tool_msgs, stats = res.messages, res.tool_msgs, res.stats
+        round_no, wanted_more = res.rounds, res.wanted_more
 
         if not self._current(turn):
             # interrupted: drop the unanswered question so the history stays paired
@@ -786,7 +629,7 @@ class VoiceEngine:
                 self.history.pop()
             note("Interrupted (HUSH, or a new question) before the reply finished.")
             return
-        answer = "".join(answer_parts).strip()
+        answer = res.answer
         tt["answer"] = answer
         if answer:
             reply = {"role": "assistant", "content": answer}

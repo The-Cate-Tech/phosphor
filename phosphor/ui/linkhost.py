@@ -11,7 +11,9 @@ import threading
 import time
 from pathlib import Path
 
-from .. import __version__, bench, compat, link, llamacpp
+from .. import __version__, bench, compat, link, link_chats, llamacpp
+from .. import engine as engine_mod
+from ..tools import Toolbox
 from . import theme
 
 
@@ -57,8 +59,75 @@ class WindowHost(link.Host):
                     "voice": {"transcribe": w.cfg["stt"]["backend"] != "none",
                               "speak": w.cfg["tts"]["backend"] != "none",
                               "whisper_loaded": w.engine.stt is not None},
-                    "task": w.task, "machine": bench.machine_name(w.hw)}
+                    "task": w.task, "machine": bench.machine_name(w.hw),
+                    # 0.17.0: what a chat from the phone can use with this model
+                    "thinking": link_chats.thinking_support(
+                        getattr(w.engine.client, "think_switch", ""), prof),
+                    "tools": [{"name": t.name, "label": t.label}
+                              for t in w.engine.toolbox.tools.values()]
+                    if w.engine.tools_enabled else [],
+                    "pictures": w._local_picture_queue() is not None}
         return self.on_gui(read)
+
+    # ------------------------------------------------------------ chats (0.17.0)
+    def turn_host(self):
+        """What a phone chat is answered with: the loaded model on a connection of its
+        own, a toolbox of its own with the desktop's tool settings, and CH6 for pictures.
+        None when no model is loaded."""
+        def build():
+            w = self.win
+            eng = w.engine
+            if not w.server_online():
+                return None
+            box = Toolbox(w.cfg, getattr(eng.registry, "tools", None))
+            box.modes.update(eng.toolbox.modes)  # the desktop's ON/OFF/AUTO, as set now
+            prof = eng.profile
+            settings = dict(eng.settings)
+            can_draw = w._local_picture_queue() is not None
+
+            def system_prompt(with_tools: bool) -> str:
+                base = (settings.get("system_prompt") or "").strip()
+                parts = [base] if base else []
+                if base or with_tools:
+                    parts.append(engine_mod.date_prompt())
+                if with_tools:
+                    parts.append(engine_mod.tool_prompt(box.tools))
+                return " ".join(parts)
+            return link_chats.TurnHost(
+                client=eng.client.clone(), toolbox=box, settings=settings, profile=prof,
+                max_tool_rounds=eng.max_tool_rounds,
+                model=prof.name if prof else (w.current_model_name() or ""),
+                engine=w.engine_name(), tools_enabled=eng.tools_enabled,
+                _tools_supported=eng._tools_supported, _stops_supported=eng._stops_supported,
+                _implicit_think=eng._implicit_think, _guard_noted=True,
+                draw=self.draw_picture if can_draw else None, system_prompt=system_prompt)
+        return self.on_gui(build)
+
+    def draw_picture(self, prompt: str, timeout: float = 1200):
+        """(server thread) Draw with CH6 for a phone chat; the picture shows on the
+        computer too, and the chat model is loaded again afterwards. Returns its path."""
+        got: dict = {}
+        done = threading.Event()
+
+        def listener(kind, *args):
+            if kind == "media":
+                got["path"] = Path(args[0])
+                done.set()
+            elif kind == "failed":
+                got["error"] = str(args[0]) if args else "the picture engine failed"
+                done.set()
+        self.on_gui(lambda: self.win.draw_in_chat(prompt, also=listener))
+        if not done.wait(timeout):
+            raise RuntimeError("the picture is taking too long; it will still appear on "
+                               "the computer")
+        if "error" in got:
+            raise RuntimeError(got["error"])
+        # the chat model comes back after the picture: wait for it, so the next message
+        # from the phone has a model to answer it
+        end = time.monotonic() + 600
+        while time.monotonic() < end and not self.on_gui(self.win.server_online):
+            time.sleep(1.0)
+        return got["path"]
 
     def _profiles(self) -> list:
         w = self.win

@@ -86,16 +86,28 @@ def fetch(url: str, data: dict | None = None, timeout: float = 12.0,
         "User-Agent": BROWSER_UA if browser else USER_AGENT,
         "Accept-Language": "en-US,en;q=0.8",
     })
-    try:
-        with _opener.open(req, timeout=timeout) as resp:
-            raw = resp.read(MAX_BYTES + 1)[:MAX_BYTES]
-            charset = resp.headers.get_content_charset()
-            final = resp.geturl()
-            status = resp.status
-    except urllib.error.HTTPError as exc:
-        raise ToolError(f"{urllib.parse.urlsplit(url).hostname} answered HTTP {exc.code}") from exc
-    except (urllib.error.URLError, OSError) as exc:
-        raise ToolError(f"could not reach {urllib.parse.urlsplit(url).hostname}: {exc}") from exc
+    for attempt in (1, 2):
+        try:
+            with _opener.open(req, timeout=timeout) as resp:
+                raw = resp.read(MAX_BYTES + 1)[:MAX_BYTES]
+                charset = resp.headers.get_content_charset()
+                final = resp.geturl()
+                status = resp.status
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 and attempt == 1:
+                # "too many requests": wait as long as the site asks (at most 5 s), once
+                try:
+                    wait = float(exc.headers.get("Retry-After") or 2)
+                except ValueError:
+                    wait = 2.0
+                time.sleep(min(max(wait, 0.5), 5.0))
+                continue
+            raise ToolError(f"{urllib.parse.urlsplit(url).hostname} answered HTTP "
+                            f"{exc.code}") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise ToolError(f"could not reach {urllib.parse.urlsplit(url).hostname}: "
+                            f"{exc}") from exc
     if status == 202:
         raise ToolError("the site refused an automated request (HTTP 202)")
     if not charset:

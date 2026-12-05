@@ -1,8 +1,9 @@
 # Phosphor Link API
 
 For anyone writing an app that talks to Phosphor: the Android app first, a script, or
-another Phosphor (that's what `/remote add` does). Version 1, since Phosphor 0.11 (unchanged
-in 0.12).
+another Phosphor (that's what `/remote add` does). Version 2, since Phosphor 0.17.0:
+version 1 (0.11 to 0.16) plus **chats kept on the computer** (`/v1/chats`). Everything in
+version 1 still works unchanged; `GET /v1/link` says `"api": 2`.
 
 ## The deal
 
@@ -33,6 +34,7 @@ phosphor+link://100.101.102.103:8765/?t=<token>&n=<name>&v=1
 | `t`   | the token (43 characters, URL-safe base64)                |
 | `n`   | what to call this computer ("Phosphor" unless `[link] name` is set) |
 | `v`   | the API version, 1                                        |
+| `h`   | (since 0.17.0, when Tailscale gives one) the computer's Tailscale name, e.g. `workstation.tail1234.ts.net`: try it when the address stops answering |
 
 Base URL: `http://<host>:<port>`. Keep the token like a password (Android Keystore /
 EncryptedSharedPreferences). `/link new-token` on the computer replaces it, which unpairs
@@ -82,11 +84,20 @@ Every error is JSON with the status code repeated:
             "ready": true, "context": 32768},
   "voice": {"transcribe": true, "speak": true, "whisper_loaded": false},
   "task": "chat", "machine": "AMD Ryzen 9 5900X / RTX 4070 Ti SUPER",
-  "loading": false
+  "loading": false, "api": 2, "answering": null,
+  "thinking": {"can_think": true, "can_turn_off": true, "levels": true,
+               "note": "Off always works. Low, Medium and High are passed to the model; many models treat them alike."},
+  "tools": [{"name": "web_search", "label": "Web search"},
+            {"name": "wikipedia", "label": "Wikipedia"}],
+  "pictures": true
 }
 ```
 
 Poll this (every few seconds at most) to show "loading..." while `loading` is true.
+Since 0.17.0 it also says what a chat can use with the loaded model: `thinking` (whether
+it thinks, whether thinking can be switched off, whether the levels mean anything, and a
+sentence to show), `tools` (the ones switched on in Phosphor's TOOLS menu right now),
+`pictures` (CH6 has a picture model), and `answering` (the chat being answered, or null).
 
 ### `GET /v1/models` — what it can switch to
 
@@ -181,6 +192,101 @@ result is recorded on the computer like any `/bench`, shown on its CH2, and retu
 
 The last result (same shape), and its stats card as a 1200×630 PNG in the look the
 computer uses, ready to share. `404` until there is a result.
+
+## Chats (since 0.17.0)
+
+The chats live on the computer, in Phosphor's data folder (`link/chats/<id>.json`,
+readable by its user only; pictures in `link/media/<id>/`). The phone keeps nothing but
+the token: a lost or wiped phone loses no conversation, and `/chats` on the computer
+reads the same chats.
+
+A message is answered by the same loop as a question typed on the computer: Phosphor's
+own tools (web search through the user's SearXNG or DuckDuckGo, Wikipedia, reading a
+page, pictures through CH6), the same lookup limit, the same retry when thinking runs out
+of room. The app sends text and gets events; it never sees the model's raw tool exchange.
+
+One message is answered at a time (another gets `409` until it is done or stopped).
+
+### `GET /v1/chats`, `POST /v1/chats`
+
+```json
+{"object": "list", "data": [
+  {"id": "3f9c0a1b2c3d4e5f", "title": "Cyrix memories", "created": 1765000000.1,
+   "updated": 1765000300.4, "model": "Qwen3.5-9B-Q4_K_M", "messages": 6,
+   "preview": "The 6x86 ran hot because..."}
+]}
+```
+
+Newest first. `POST /v1/chats` with `{"title": "..."}` (or `{}`) starts one and answers
+`201` with the whole chat. A chat without a title is named after its first message.
+
+### `GET /v1/chats/<id>`
+
+```json
+{"id": "3f9c0a1b2c3d4e5f", "title": "Cyrix memories", "thinking": "medium",
+ "model": "Qwen3.5-9B-Q4_K_M", "answering": false, "messages": [
+   {"role": "user", "content": "Why did the 6x86 run hot?", "time": 1765000000.2},
+   {"role": "assistant", "content": "It drew more power than...", "thought": "...",
+    "tools": [{"name": "web_search", "args": {"query": "Cyrix 6x86 heat"},
+               "result": "first 1500 characters", "ok": true}],
+    "pictures": [{"name": "cpu.png", "url": "/v1/media/3f9c0a1b2c3d4e5f/cpu.png",
+                  "caption": "z-image-turbo"}],
+    "notes": [], "stats": {"seconds": 8.4, "tool_rounds": 1, "ctx_tokens": 1830},
+    "model": "Qwen3.5-9B-Q4_K_M", "thinking": "medium"}
+]}
+```
+
+`answering: true` means an answer is being written in it right now (the app left and
+came back): show it as busy and fetch again in a few seconds. An assistant message may
+carry `"stopped": true` (stopped from the app) or `"error": true` with the reason in
+`notes`.
+
+### `POST /v1/chats/<id>/messages` — ask, and watch it answer
+
+```json
+{"text": "What's new in Rocky Linux 10.3?", "thinking": "medium"}
+```
+
+`thinking` is `off`, `low`, `medium` or `high`. The question is saved at once. The
+answer streams back as server-sent events, one JSON object per `data:` line:
+
+| `type`      | fields                       | show it as                                   |
+|-------------|------------------------------|----------------------------------------------|
+| `start`     | `chat`, `model`, `thinking`  | "thinking..."                                |
+| `thought`   | `text`                       | add to the collapsed thinking                |
+| `answer`    | `text`                       | add to the answer                            |
+| `reset`     | (none)                       | what came so far was thinking: clear it      |
+| `tool`      | `name`, `args`, `cue`        | a step: "Searching the web." with its args   |
+| `tool_done` | `name`, `ok`, `preview`      | that step finished (or failed)               |
+| `picture`   | `name`, `url`, `caption`     | the picture, fetched from `url`              |
+| `state`     | `state`                      | `thinking` or `searching`                    |
+| `info`      | `text`                       | a small note ("Lookup limit reached...")     |
+| `done`      | `message`                    | the saved message, as in `GET` above         |
+| `error`     | `text`                       | something broke after the answer started     |
+
+If the connection drops, the answer still finishes and is saved: fetch the chat again.
+Errors before the stream starts are ordinary JSON errors: `400` (empty, or a bad
+`thinking`), `404` (no such chat), `409` (another answer is running), `413` (over 64 KB),
+`503` (no model loaded, or one is loading).
+
+Pictures from CH6 are drawn when the answer's text is done: CH6 borrows the graphics card,
+and the chat model is loaded again afterwards, so the `picture` event can come a minute
+or two after the last `answer` piece. The picture also shows on the computer.
+
+### `POST /v1/chats/<id>/stop`
+
+Stops the answer being written in that chat: `{"ok": true, "stopped": true}`. What was
+written so far is kept, marked `stopped`.
+
+### `POST /v1/chats/<id>/rename`, `DELETE /v1/chats/<id>`
+
+`{"title": "..."}` renames. `DELETE` (or `POST .../delete`, for clients without DELETE)
+removes the chat and its pictures; `409` while it is answering.
+
+### `GET /v1/media/<id>/<name>`
+
+A picture (or video) from that chat, as named in its `pictures`. Only files the chat was
+given are served: copies made in its own folder, never a path on the computer.
 
 ## Using another Phosphor as an engine
 

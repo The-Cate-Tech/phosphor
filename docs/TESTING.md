@@ -270,6 +270,34 @@ say so in the `/testlog` note.
 - [ ] ⤓ STATS on a model split over both cards: "PCIe Gen4 x16 + Gen3 x4", "% busy" and
       the model's share of RAM on the CPU line.
 
+## Phosphor Link chats (0.17.0)
+
+Run in the development workspace before release, with no phone: `scripts/link-e2e.py`
+against a real llama-server b12774 (CPU, 2 cores) and Qwen3 1.7B Q4_K_M, the real Link
+server, the real toolbox and the real answer loop; only the phone was played by the script.
+
+| | result |
+|---|---|
+| Thinking **off**, "look it up on Wikipedia: when was the Cyrix 6x86 released?" | the model called `wikipedia` through llama-server's native tool calls; the step streamed (`tool`, then `tool_done` with the article); answer "1995", naming its source; no thinking sent |
+| Thinking **low**, follow-up "which company made it?" | the conversation was carried; 731 characters of thinking streamed live, then the answer |
+| Thinking **high**, stopped from the phone after three pieces | stopped in 1.1 s; kept, marked `stopped` |
+| The chat | saved on the computer, titled from the first message, listed with its preview |
+
+Found by this run and fixed: Wikipedia answered HTTP 429 to 0.16.4's version-less
+User-Agent; it now follows Wikimedia's format (`Phosphor/0.17 (project address)`), and a
+429 is retried once after the wait the site asks for.
+
+On a phone (needs the app):
+
+1. `/link on`, `/link pair`; pair the app by scanning.
+2. New chat: ask something that needs a lookup. The step shows while it runs, then the
+   answer. Change thinking to Off and High: the thinking section appears or doesn't.
+3. Ask for a picture (with a picture model in CH6): it appears in the chat on the phone
+   and on the computer, and the chat model is back afterwards.
+4. Lose signal mid-answer (aeroplane mode for a few seconds): open the chat again, the
+   answer is there. `/chats` on the computer shows the same chat.
+5. Load another model from the app; unload it.
+
 ## Offline (0.15.0)
 
 - [ ] Unplug the network (or `nmcli networking off`). Unpack the release and every

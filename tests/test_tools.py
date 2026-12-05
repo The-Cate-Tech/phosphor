@@ -393,3 +393,50 @@ def test_failed_turn_leaves_no_made_up_reply():
         assert eng.history == []
     finally:
         eng.shutdown()
+
+
+def test_a_429_is_tried_again_once_after_the_wait_the_site_asks_for(monkeypatch):
+    """0.17.0: Wikipedia answers a busy moment with 429 and a Retry-After."""
+    import email.message
+    import urllib.error
+    from phosphor import tools
+    calls, slept = [], []
+
+    class Resp:
+        status = 200
+        headers = email.message.Message()
+
+        def read(self, n):
+            return b'{"ok": 1}'
+
+        def geturl(self):
+            return "https://en.wikipedia.org/w/api.php"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_open(req, timeout=None):
+        calls.append(req.get_header("User-agent"))
+        if len(calls) == 1:
+            h = email.message.Message()
+            h["Retry-After"] = "1"
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many", h, None)
+        return Resp()
+    monkeypatch.setattr(tools._opener, "open", fake_open)
+    monkeypatch.setattr(tools.time, "sleep", lambda s: slept.append(s))
+    _, text = tools.fetch("https://en.wikipedia.org/w/api.php?x=1")
+    assert text == '{"ok": 1}' and len(calls) == 2 and slept == [1.0]
+    assert calls[0].startswith("Phosphor/") and "github.com/The-Cate-Tech" in calls[0]
+    # a second 429 is reported, not retried forever
+    calls.clear()
+
+    def always_busy(req, timeout=None):
+        calls.append(1)
+        raise urllib.error.HTTPError(req.full_url, 429, "Too Many", email.message.Message(), None)
+    monkeypatch.setattr(tools._opener, "open", always_busy)
+    with pytest.raises(tools.ToolError, match="429"):
+        tools.fetch("https://en.wikipedia.org/w/api.php?x=1")
+    assert len(calls) == 2

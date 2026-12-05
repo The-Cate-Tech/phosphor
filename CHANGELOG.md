@@ -19,6 +19,51 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.17.0 (2026-12-05): Phosphor Link chats, answered by your computer
+
+Your phone becomes a chat app with your computer as its server: **Phosphor Link for
+Android** is back, rebuilt in this repository (`android/`), and the computer's side
+answers it. The app is published with the release as `Phosphor-Link-0.17.0.apk` once the
+release key is set up (android/README.md); until then, build it yourself.
+
+- **The Android app** (Kotlin, Jetpack Compose; GPL-3.0): pair by scanning `/link pair`'s
+  code or pasting it; a chat list; chats with bubbles, the answer streaming in, the
+  thinking folded into one line, each tool step as a small line you can open, pictures
+  inline; a model chip (load, unload) and a thinking chip (levels the model can't use are
+  greyed out, with the reason). MODERN's colours and the new icon. The token is sealed in
+  the Android Keystore; the app talks to Tailscale addresses and names only, never
+  through a proxy, and keeps no backups. No Google Play services: works on GrapheneOS.
+- **The pairing code carries the computer's Tailscale name** (`h=`), and the app tries it
+  when the address stops answering: a new tailnet or a re-login no longer means pairing
+  again.
+
+- **Chats kept on your computer** (`/v1/chats`). Start, list, rename and delete them from
+  the phone; they live in Phosphor's data folder, readable by you only. The phone holds
+  nothing but the token. `/chats` on the computer lists them and `/chats N` shows one.
+- **Asked from the phone, answered like on the computer.** A message runs the same answer
+  loop as the desktop: Phosphor's tools (web search through your SearXNG or DuckDuckGo,
+  Wikipedia, reading a page, pictures through CH6), the same lookup limit, the same retry
+  when thinking runs out of room. Everything streams to the phone as it happens: the
+  thinking, the answer, each tool step and its result, and pictures.
+- **Thinking levels from the phone:** off, low, medium, high. Off always works. `/v1/link`
+  says plainly whether the levels mean anything for the loaded model.
+- **Stop from the phone**, and **nothing lost when the phone drops off**: the answer
+  finishes and is saved, and the app finds it when it comes back.
+- **One answer loop for both** (`phosphor/turn.py`): the desktop's loop moved out of the
+  voice engine unchanged, so a fix to it reaches the phone too. Each phone answer gets its
+  own connection to the model, so stopping it never stops the desktop.
+- **llama-server gets `reasoning_effort`** with the thinking switch, so models whose
+  template reads it (gpt-oss style) get the level you chose, on the desktop too.
+- **Wikipedia lookups work again.** 0.16.4's User-Agent left out the version and the
+  project's address, and Wikipedia answered HTTP 429 to it. It is now
+  `Phosphor/0.17 (https://github.com/The-Cate-Tech/phosphor)` (Wikimedia's format; still
+  nothing about you or your computer), and a 429 is tried again once after the wait the
+  site asks for. Found by testing Link against a real model and the real Wikipedia.
+- `scripts/link-e2e.py` plays the phone against a real llama-server: docs/TESTING.md has
+  the first run (Qwen3 1.7B on two CPU cores: a real Wikipedia lookup, thinking off and
+  low, a stop).
+- ROADMAP.md brought up to date.
+
 ## 0.16.6 (2026-12-04): a new icon
 
 - **Phosphor has a new icon: a green-phosphor CRT showing a "P", with its amber power

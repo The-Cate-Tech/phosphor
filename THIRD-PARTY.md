@@ -44,6 +44,17 @@ picks up keep the same licences unless their projects change them, and
 The AppImage also carries CPython 3.12 from python-build-standalone (PSF-2.0, with the
 licences of the libraries it bundles inside it) and the AppImage runtime (MIT).
 
+## In the Android app, Phosphor Link (android/, since 0.17.0)
+
+Built into the APK; every one is under a licence that allows it inside a GPL-3.0 app.
+
+| Library | Licence | Used for |
+|---|---|---|
+| AndroidX (Activity, Lifecycle) and Jetpack Compose with Material 3 | Apache-2.0 | the screens |
+| Kotlin standard library, kotlinx.coroutines | Apache-2.0 | the language, background work |
+| kotlinx.serialization | Apache-2.0 | reading the computer's answers |
+| ZXing core and zxing-android-embedded | Apache-2.0 | scanning the pairing code, without Google Play services |
+
 ## Fonts shipped with Phosphor (/font)
 
 Each is under the SIL Open Font License 1.1, which lets them be bundled with any
