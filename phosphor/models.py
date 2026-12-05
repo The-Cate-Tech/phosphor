@@ -187,6 +187,7 @@ class Profile:
     vision: bool = False
     tool_use: bool = False  # trained for tool calling
     thinks: bool = False  # a reasoning model: give it room to think before answering
+    think_style: str = ""  # from the template: "switch", "effort" (gpt-oss), "always" or ""
     context: int = 0  # the context length it is loaded with (0 = unknown)
     # how Phosphor's own llama-server should run a folder model
     device: str = "auto"  # auto | cpu | CUDA0 | Vulkan1 | CUDA0,CUDA1 ...
@@ -802,9 +803,10 @@ def scan_folders(roots: list[Path], port: int | None = None) -> list[Profile]:
                 # the chat template knows best: "enable_thinking" means it can be switched
                 # off from here; a <think> without it means the model always thinks
                 thinks=(_thinks_by_name(rel) or "qwen3" in info.arch.lower()
-                        or info.think in ("switch", "always")),
-                reasoning=(info.think == "switch" or _thinks_by_name(rel)
+                        or info.think in ("switch", "always", "effort")),
+                reasoning=(info.think in ("switch", "effort") or _thinks_by_name(rel)
                            or "qwen3" in info.arch.lower()),
+                think_style=info.think,
                 not_chat=not_chat, header_error=info.error, license=info.license,
                 new_quants=", ".join(gguf_info.NEW_GGML_TYPES.get(t, f"type {t}")
                                      for t in info.new_types),

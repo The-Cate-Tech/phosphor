@@ -285,6 +285,9 @@ class Host:
     def note(self, text: str) -> None: ...
     # 0.17.0: chats answered on this computer (link_chats.py)
     def turn_host(self) -> "link_chats.TurnHost | None": ...  # None: no model loaded
+    # 0.18.1: pictures straight from the phone
+    def picture_problem(self) -> str: return "this computer can't draw pictures"  # "" = can
+    def draw_picture(self, prompt: str): ...  # the finished picture's Path, or raises
 
 
 class LinkServer:
@@ -514,6 +517,7 @@ class _Handler(BaseHTTPRequestHandler):
             table = {("GET", ""): self.get_chat, ("DELETE", ""): self.delete_chat,
                      ("POST", "delete"): self.delete_chat, ("POST", "rename"): self.rename_chat,
                      ("POST", "messages"): self.post_message, ("POST", "stop"): self.stop_chat,
+                     ("POST", "picture"): self.post_picture,
                      ("POST", "remember"): self.remember_chat, ("GET", "export"): self.export_chat}
             fn = table.get((method, rest))
             return (fn, (cid,)) if fn else (None, ())
@@ -761,6 +765,8 @@ class _Handler(BaseHTTPRequestHandler):
             raise LinkError(400, "nothing to answer: {\"text\": \"...\"}")
         if len(text.encode()) > MAX_MESSAGE:
             raise LinkError(413, "that message is too long (64 KB at most)")
+        if link_chats.picture_prompt(text):  # "/image a lighthouse", as on the desktop
+            return self._picture(cid, link_chats.picture_prompt(text))
         level = str(body.get("thinking", "medium")).lower()
         if level not in link_chats.LEVELS:
             raise LinkError(400, f"thinking is one of {', '.join(link_chats.LEVELS)}")
@@ -793,6 +799,53 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 link_chats.answer(self.link.chats, cid, text, level, host, emit, running)
             except Exception as exc:  # after the headers: say it as an event
+                emit({"type": "error", "text": f"{type(exc).__name__}: {exc}"})
+        finally:
+            self.link.running = None
+            self.link._turn_lock.release()
+
+    def post_picture(self, cid: str) -> None:
+        """0.18.1: draw a picture in a chat with the computer's picture engine (CH6),
+        without the chat model. {"prompt": "..."}; streamed like a message."""
+        if self.link.loading.locked():
+            raise LinkError(503, "a model is loading; try again when /v1/link says it's done")
+        prompt = str(self._json().get("prompt", "")).strip()
+        if not prompt:
+            raise LinkError(400, "what should it draw? {\"prompt\": \"...\"}")
+        self._picture(cid, prompt)
+
+    def _picture(self, cid: str, prompt: str) -> None:
+        if len(prompt.encode()) > MAX_MESSAGE:
+            raise LinkError(413, "that prompt is too long (64 KB at most)")
+        self._chat(cid)
+        why = self.link.host.picture_problem()
+        if why:
+            raise LinkError(503, why)
+        if not self.link._turn_lock.acquire(blocking=False):
+            raise LinkError(409, "already answering a message; wait, or stop it")
+        try:
+            self.link.running = link_chats.Running(cid)
+            self.link.host.note(f"{self.client_address[0]} asked for a picture: "
+                                f"{link_chats.title_from(prompt, 60)}")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            gone = {"phone": False}
+
+            def emit(event: dict) -> None:
+                if gone["phone"]:
+                    return
+                try:
+                    self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    gone["phone"] = True
+            try:
+                link_chats.picture(self.link.chats, cid, prompt, self.link.host.draw_picture,
+                                   emit)
+            except Exception as exc:
                 emit({"type": "error", "text": f"{type(exc).__name__}: {exc}"})
         finally:
             self.link.running = None

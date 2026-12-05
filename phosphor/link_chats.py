@@ -259,6 +259,10 @@ def thinking_support(think_switch: str, profile) -> dict:
                     "note": "This model always thinks first; it can't be switched off."}
         return {"can_think": False, "can_turn_off": False, "levels": False,
                 "note": "This model doesn't think before answering."}
+    if getattr(profile, "think_style", "") == "effort":
+        return {"can_think": True, "can_turn_off": False, "levels": True,
+                "note": "This model always thinks (gpt-oss style); Low, Medium and High set "
+                        "how much."}
     if think_switch == "strata":
         return {"can_think": True, "can_turn_off": True, "levels": True,
                 "note": "Off, Low, Medium and High are each sent to the engine."}
@@ -289,7 +293,7 @@ def history_messages(chat: dict, system: str, keep_turns: int) -> list[dict]:
     text, and the tool calls and results behind the most recent answer (so "read me what
     you found" still works, as on the desktop)."""
     msgs = [m for m in chat.get("messages", []) if m.get("role") in ("user", "assistant")
-            and (m.get("content") or "").strip()]
+            and (m.get("content") or "").strip() and not m.get("picture_request")]
     msgs = msgs[-keep_turns * 2:] if keep_turns > 0 else msgs
     out = [{"role": "system", "content": system}] if system else []
     last_answer = next((m for m in reversed(msgs) if m["role"] == "assistant"), None)
@@ -439,6 +443,59 @@ def answer(store: ChatStore, chat_id: str, text: str, level: str, host: TurnHost
     public = {k: v for k, v in msg.items() if k != "tool_msgs"}
     emit({"type": "done", "message": public})
     return public
+
+
+IMAGE_COMMAND = re.compile(r"^/(?:image|draw|picture)\s+(.+)$", re.I | re.S)
+
+
+def picture_prompt(text: str) -> str:
+    """The prompt when a message is `/image ...` (as on the desktop), else ""."""
+    m = IMAGE_COMMAND.match(text.strip())
+    return m.group(1).strip() if m else ""
+
+
+def picture(store: ChatStore, chat_id: str, prompt: str, draw: Callable,
+            emit: Callable[[dict], None]) -> dict:
+    """0.18.1: draw `prompt` with the computer's picture engine, straight away, without
+    the chat model (it needn't be loaded). The request and the picture are kept in the
+    chat like any other turn. Returns the saved message."""
+    chat = store.get(chat_id)
+    now = time.time()
+    chat["messages"].append({"role": "user", "content": f"/image {prompt}", "time": now,
+                             "picture_request": True})
+    if not chat.get("titled") and sum(1 for m in chat["messages"] if m["role"] == "user") == 1:
+        chat["title"] = title_from(prompt)
+    chat["updated"] = now
+    store.save(chat)
+    msg = {"role": "assistant", "content": "", "thought": "", "tools": [], "pictures": [],
+           "notes": [], "model": "", "thinking": "off", "time": now}
+    emit({"type": "start", "chat": chat_id, "model": "", "thinking": "off"})
+    emit({"type": "tool", "name": "generate_image", "args": {"prompt": prompt},
+          "cue": "Drawing the picture on the computer."})
+    msg["tools"].append({"name": "generate_image", "args": {"prompt": prompt}, "result": None})
+    started = time.monotonic()
+    try:
+        path = Path(draw(prompt))
+        name = store.keep_media(chat_id, path)
+        pic = {"name": name, "url": f"/v1/media/{chat_id}/{name}", "caption": prompt[:120]}
+        msg["pictures"].append(pic)
+        emit({"type": "picture", **pic})
+        msg["tools"][0].update(result="drawn", ok=True)
+        emit({"type": "tool_done", "name": "generate_image", "ok": True, "preview": ""})
+    except Exception as exc:
+        why = str(exc) or type(exc).__name__
+        msg["tools"][0].update(result=f"Error: {why}"[:RESULT_KEEP], ok=False)
+        msg["notes"].append(f"The picture wasn't made: {why}")
+        msg["error"] = True
+        emit({"type": "tool_done", "name": "generate_image", "ok": False, "preview": why[:300]})
+        emit({"type": "info", "text": msg["notes"][-1]})
+    msg["stats"] = {"seconds": round(time.monotonic() - started, 2)}
+    chat = store.get(chat_id)
+    chat["messages"].append(msg)
+    chat["updated"] = time.time()
+    store.save(chat)
+    emit({"type": "done", "message": msg})
+    return msg
 
 
 def public_chat(chat: dict) -> dict:

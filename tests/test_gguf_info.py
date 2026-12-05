@@ -67,7 +67,9 @@ def test_chat_template_decides_whether_thinking_can_be_switched(tmp_path):
 
     from phosphor import gguf_info
     cases = {"switch": "{% if enable_thinking %}<think>{% endif %}", "always": "<think>\n",
-             "": "{{ messages }}"}
+             "": "{{ messages }}",
+             # gpt-oss: always thinks; reasoning_effort sets how much (0.18.1)
+             "effort": "Reasoning: {{ reasoning_effort | default('medium') }}<|channel|>analysis"}
     for want, tpl in cases.items():
         f = tmp_path / f"t-{want or 'none'}.gguf"
         w = gguf.GGUFWriter(str(f), "llama")
@@ -76,3 +78,13 @@ def test_chat_template_decides_whether_thinking_can_be_switched(tmp_path):
         w.add_tensor("blk.0.attn_q.weight", np.zeros((8, 8), dtype=np.float16))
         w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
         assert gguf_info.read_info(f).think == want
+
+
+def test_gpt_oss_levels_are_offered_on_the_phone():
+    """0.18.1: a gpt-oss fine-tune showed "Thinking: n/a" though it thinks."""
+    from phosphor import link_chats, models
+    prof = models.Profile(name="OpenAI-20B-NEOPlus", source="folder", kind="llamacpp",
+                          reasoning=True, thinks=True, think_style="effort")
+    t = link_chats.thinking_support(prof.think_switch if hasattr(prof, "think_switch")
+                                    else "template", prof)
+    assert t["can_think"] and t["levels"] and not t["can_turn_off"]

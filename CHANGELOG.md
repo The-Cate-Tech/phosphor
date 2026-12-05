@@ -19,6 +19,29 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.1 (2026-12-05): Phosphor Link fixes, pictures from the phone
+
+- **After ⏏ Unload from the phone, nothing could be loaded again.** The model list still
+  marked the unloaded model as loaded, so the app greyed it out. It now shows as
+  unloaded and loads with a tap.
+- **🖼 pictures from the phone.** A 🖼 button beside the message box (or `/image ...`
+  typed, as on the desktop) has the computer's picture engine (CH6) draw it into the
+  chat, with or without a chat model loaded. When the computer can't draw, the button
+  says why at once (no picture model, several and none chosen, engine not installed, a
+  picture already being drawn) instead of waiting. New: `POST /v1/chats/<id>/picture`,
+  and `pictures_note` in `GET /v1/link`. A picture request is never sent to the chat
+  model as part of the conversation.
+- **A busy computer isn't called unreachable.** When the computer took a request but was
+  slow to answer, the app tried the Tailscale name next, sending the request a second
+  time (a load or unload could run twice) and then said "can't reach". It now says the
+  computer is busy and sends nothing again. The connect timeout is 10 s, and when the
+  computer really can't be reached, every address tried is listed with its reason.
+- **gpt-oss thinking levels.** gpt-oss and its fine-tunes (their templates use
+  `reasoning_effort`) showed "Thinking: n/a". They now offer Low, Medium and High; Off is
+  greyed out, because gpt-oss always thinks.
+- **The app keeps a crash report.** If Phosphor Link stops on an error, the next start
+  shows what happened, with a Copy button. It stays on the phone.
+
 ## 0.18.0 (2026-12-05): characters and stories
 
 - **🎭 CHARACTER: character cards for role-play, co-writing and screenwriting.** A card

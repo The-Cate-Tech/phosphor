@@ -354,7 +354,11 @@ def _read_info(path: Path) -> ModelInfo:
                         info.loops = int(v)
                         break
             tpl = str(_scalar(r, "tokenizer.chat_template", "") or "")
+            # "effort": gpt-oss and its fine-tunes always think, and reasoning_effort
+            # (low, medium, high) in their template sets how much
             info.think = ("switch" if "enable_thinking" in tpl
+                          else "effort" if ("reasoning_effort" in tpl
+                                            or "gpt-oss" in (info.arch or "").lower())
                           else "always" if "<think>" in tpl else "")
             ft = _scalar(r, "general.file_type", None)
             if isinstance(ft, int):

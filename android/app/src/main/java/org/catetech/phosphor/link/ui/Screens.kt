@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -87,11 +88,27 @@ fun App(vm: AppViewModel) {
             else -> ChatScreen(vm, s)
         }
         s.notice?.let { msg ->
-            LaunchedEffect(msg) { kotlinx.coroutines.delay(2500); vm.dismissNotice() }
+            LaunchedEffect(msg) { kotlinx.coroutines.delay(if (msg.length > 60) 6000L else 2500L); vm.dismissNotice() }
             Text(msg, color = Modern.text, fontSize = 14.sp, modifier = Modifier
                 .align(Alignment.BottomCenter).padding(bottom = 96.dp)
                 .clip(RoundedCornerShape(12.dp)).background(Modern.select)
                 .padding(horizontal = 16.dp, vertical = 10.dp))
+        }
+        s.lastCrash?.let { report ->
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+            AlertDialog(onDismissRequest = vm::dismissCrash, containerColor = Modern.face,
+                title = { Text("Phosphor Link stopped last time") },
+                text = { Column {
+                    Text("This is what went wrong. It stays on this phone; copy it into a bug " +
+                         "report if you like.", color = Modern.label, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(report.lineSequence().take(14).joinToString("\n"), color = Modern.dim,
+                         fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                } },
+                confirmButton = { TextButton(onClick = {
+                    clip.setText(androidx.compose.ui.text.AnnotatedString(report)); vm.dismissCrash()
+                }) { Text("Copy") } },
+                dismissButton = { TextButton(onClick = vm::dismissCrash) { Text("Close") } })
         }
         s.error?.let { msg ->
             AlertDialog(onDismissRequest = vm::dismissError,
@@ -387,16 +404,31 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom) {
+            // 🖼: the next message is drawn by the computer's picture engine (CH6)
+            val canDraw = s.status?.pictures == true
+            Text("🖼", fontSize = 20.sp, modifier = Modifier.padding(bottom = 6.dp)
+                .clip(CircleShape)
+                .background(if (s.pictureMode) Modern.select else Modern.bg)
+                .border(1.dp, if (s.pictureMode) Modern.accent else Modern.edge, CircleShape)
+                .clickable(enabled = !s.sending, onClick = vm::togglePicture)
+                .padding(10.dp)
+                .then(if (canDraw || s.pictureMode) Modifier else Modifier.alpha(0.45f)))
+            Spacer(Modifier.width(8.dp))
             OutlinedTextField(text, { text = it }, Modifier.weight(1f),
-                placeholder = { Text("Message", color = Modern.dim) }, maxLines = 6,
+                placeholder = { Text(if (s.pictureMode) "Describe the picture" else "Message",
+                                     color = Modern.dim) }, maxLines = 6,
                 colors = fieldColors(), shape = RoundedCornerShape(20.dp))
             Spacer(Modifier.width(8.dp))
             if (s.sending) {
                 Button(onClick = vm::stop, colors = ButtonDefaults.buttonColors(containerColor = Modern.face,
                        contentColor = Modern.red), shape = CircleShape) { Text("■") }
             } else {
+                // a picture needs no chat model; a message needs one
+                val ready = s.pictureMode || text.trimStart().startsWith("/image ", true) ||
+                    s.status?.model?.ready != false
                 Button(onClick = { vm.send(text); text = "" }, shape = CircleShape,
-                       enabled = text.isNotBlank() && s.online && s.status?.loading != true) { Text("↑") }
+                       enabled = text.isNotBlank() && s.online && s.status?.loading != true && ready) {
+                    Text(if (s.pictureMode) "🖼" else "↑") }
             }
         }
     }
@@ -517,7 +549,8 @@ fun ModelSheet(vm: AppViewModel, s: UiState, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f, fill = false)) {
-                items(s.models, key = { it.id }) { m ->
+                // two engines can offer a model of the same name: keys must be unique
+                items(s.models.distinctBy { it.id + "\u0000" + it.engine }, key = { it.id + "\u0000" + it.engine }) { m ->
                     Row(Modifier.fillMaxWidth()
                         .clickable(enabled = m.runs && !m.loaded && s.loadingModel == null) { vm.loadModel(m.id) }
                         .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

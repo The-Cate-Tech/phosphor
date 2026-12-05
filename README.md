@@ -496,6 +496,8 @@ It listens on this computer's **Tailscale** address only (`100.x.y.z`): not on y
 
 **Chats from your phone, answered by your computer (0.17.0).** The phone app is a chat app; your computer is its server. Chats are kept on the computer (`/chats` lists them there too), and a message from the phone is answered exactly as one typed here: the same tools (your SearXNG or DuckDuckGo, Wikipedia, reading a page, pictures through CH6), with the thinking level you pick (off, low, medium, high), streamed live with each tool step. Stop it from the phone; lose signal and the answer is still there when you come back.
 
+**Pictures from the phone (0.18.1).** The app's **🖼** button (or `/image ...` typed in a chat) has CH6 draw it on the computer and send it back into the chat, with or without a chat model loaded. When the computer can't draw right now, 🖼 says why straight away.
+
 The API is the OpenAI one for chat plus Phosphor's own endpoints, chats included: `docs/LINK-API.md` has everything an app needs.
 
 ### Using another Phosphor's models: `/remote`
@@ -632,7 +634,31 @@ The task carries over when you switch models; press it again (or `/task off`) fo
 
 ### Characters and stories (0.18.0)
 
-For role-play, co-writing and screenwriting, **🎭 CHARACTER** (beside STORY, or *Character…* in the Simple view's ⚙ menu, or `/character`) opens a library of **character cards**. A card holds:
+For role-play, co-writing and screenwriting, **🎭 CHARACTER** (beside STORY, or *Character…* in the Simple view's ⚙ menu, or `/character`) opens a library of **character cards**.
+
+![A role-play on the full panel: the task row's last button shows the character in use, lit](docs/screenshot-story-panel.png)
+
+*A role-play in progress (MODERN look). Picking a character turns the task row's last button into **🎭 ANA RUIZ**, lit while she's in use; the card's opening line starts the scene, and the model's thinking shows dimmed above her answer. Tap the button to open the card; tap CHAT, WRITE or any other task to put her away. (Captured in the test setup: the model is a stand-in that answers with fixed lines, hence the speed.)*
+
+![The character editor: the library on the left, the card on the right, the story buttons along the bottom](docs/screenshot-character-editor.png)
+
+*The editor stays open beside the chat while you write. **The library** (left) lists your cards; ◀ marks the one in use. **The card** (right) is one box per part. Along the bottom:*
+
+| button | what it does |
+|---|---|
+| **+ NEW** · **IMPORT…** · **DELETE** | start a blank card, load a card or a saved story from a file, remove a card from the library |
+| **SAVE** | keeps your changes to the card (it shows **SAVE \*** while there are some) |
+| **▶ USE IN THIS CHAT** | the model becomes this character and the conversation so far carries on |
+| **NEW STORY** | forgets the conversation and starts again from the scene and the opening line |
+| **UPDATE THE STORY SO FAR** | the model writes a short note of what has happened, into the card |
+| **SAVE THE STORY…** | the card plus the whole conversation, as one Markdown file |
+| **PUT AWAY** | back to the model's own personality |
+
+![The Simple view with the ⚙ menu open: Character… and Save the story…](docs/screenshot-story-simple.png)
+
+*The same story in the Simple view. Its **⚙** menu has **Character: Ana Ruiz…** (opens the editor) and **Save the story…**; the thinking folds away under ▸ Thinking.*
+
+A card holds:
 
 - **who they are**, **how they talk** (a line or two of sample dialogue works best), **what they want** and **what they never do**;
 - the **world** and the **scene**;
