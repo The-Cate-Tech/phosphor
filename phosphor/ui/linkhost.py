@@ -67,7 +67,10 @@ class WindowHost(link.Host):
                               for t in w.engine.toolbox.tools.values()]
                     if w.engine.tools_enabled else [],
                     "pictures": w._local_picture_queue() is not None}
-        return self.on_gui(read)
+        st = self.on_gui(read)
+        why = self.picture_problem()  # 0.18.1: the phone's 🖼 says why it can't
+        st["pictures"], st["pictures_note"] = not why, why
+        return st
 
     # ------------------------------------------------------------ chats (0.17.0)
     def turn_host(self):
@@ -105,30 +108,67 @@ class WindowHost(link.Host):
                 + engine_mod.tool_prompt(box.tools))
         return self.on_gui(build)
 
+    def picture_problem(self) -> str:
+        """Why the phone can't have a picture right now ("" when it can), said before
+        anything starts, so the phone isn't left waiting on a question asked on CH6."""
+        def check():
+            w = self.win
+            pics = w.pictures
+            if pics.busy or pics._want:
+                return "a picture is being drawn on the computer; try again when it's done"
+            if w._local_picture_queue() is None:
+                found = len(pics.picture_models())
+                return ("there is no picture model on the computer: put one in the Phosphor "
+                        "folder (CH6 says which work)" if found == 0 else
+                        f"the computer has {found} picture models and none is chosen: pick "
+                        "one on CH6 once, and the phone uses it from then on")
+            from .. import pictures
+            if pictures.server_binary(w.cfg) is None:
+                return ("the picture engine isn't installed on the computer yet: draw one "
+                        "picture on CH6 there first (it offers the download)")
+            return ""
+        return self.on_gui(check)
+
     def draw_picture(self, prompt: str, timeout: float = 1200):
         """(server thread) Draw with CH6 for a phone chat; the picture shows on the
-        computer too, and the chat model is loaded again afterwards. Returns its path."""
-        got: dict = {}
+        computer too, and the chat model is loaded again afterwards if it had to make room.
+        Returns its path."""
+        got: dict = {"notes": []}
         done = threading.Event()
 
         def listener(kind, *args):
-            if kind == "media":
+            if kind == "note" and args:
+                got["notes"].append(str(args[0]))
+            elif kind == "media":
                 got["path"] = Path(args[0])
                 done.set()
             elif kind == "failed":
-                got["error"] = str(args[0]) if args else "the picture engine failed"
+                got["error"] = (str(args[0]) if args and args[0] else "") \
+                    or (got["notes"][-1] if got["notes"] else "the picture engine failed")
                 done.set()
+        had_chat = self.on_gui(self.win.server_online)
         self.on_gui(lambda: self.win.draw_in_chat(prompt, also=listener))
-        if not done.wait(timeout):
-            raise RuntimeError("the picture is taking too long; it will still appear on "
-                               "the computer")
+        end = time.monotonic() + timeout
+        while not done.wait(2.0):
+            if time.monotonic() > end:
+                raise RuntimeError("the picture is taking too long; it will still appear on "
+                                   "the computer")
+            # CH6 dropped it without a word to us (it asked a question on the computer,
+            # or a part needs a sign-in): say what it last said instead of waiting
+            pics = self.win.pictures
+            idle = self.on_gui(lambda: not pics.busy and not pics._want)
+            if idle and not done.is_set():
+                raise RuntimeError((got["notes"][-1] if got["notes"] else
+                                    "CH6 stopped without drawing it") +
+                                   " (CH6 on the computer shows why)")
         if "error" in got:
             raise RuntimeError(got["error"])
-        # the chat model comes back after the picture: wait for it, so the next message
-        # from the phone has a model to answer it
-        end = time.monotonic() + 600
-        while time.monotonic() < end and not self.on_gui(self.win.server_online):
-            time.sleep(1.0)
+        if had_chat:
+            # the chat model comes back after the picture: wait for it, so the next
+            # message from the phone has a model to answer it
+            stop = time.monotonic() + 600
+            while time.monotonic() < stop and not self.on_gui(self.win.server_online):
+                time.sleep(1.0)
         return got["path"]
 
     def _profiles(self) -> list:
@@ -143,6 +183,8 @@ class WindowHost(link.Host):
         w = self.win
         exe = llamacpp.server_binary(w.cfg)
         cur = w.engine.profile
+        if w._unloaded is not None or not w.server_online():
+            cur = None  # UNLOAD keeps the profile for RELOAD, but nothing is in memory
         out = []
         for p in self._profiles():
             v = compat.check_profile(p, exe) if p.is_folder else None

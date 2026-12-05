@@ -28,6 +28,7 @@ class LinkApiTest {
     private val token = "t".repeat(43)
     private val seen = mutableListOf<String>()
     private val cid = "0123456789abcdef"
+    @Volatile private var slow = false
 
     /** One request: method, path, headers, body. Enough HTTP/1.1 for this client. */
     private class Req(val method: String, val path: String, val headers: Map<String, String>, val body: String)
@@ -49,7 +50,17 @@ class LinkApiTest {
         if (r.headers["authorization"] != "Bearer $token") {
             reply(o, 401, """{"error":{"message":"missing or wrong token","code":401}}"""); return
         }
+        if (slow && r.path == "/v1/link") { Thread.sleep(1500); return }
         when ("${r.method} ${r.path}") {
+            "POST /v1/chats/$cid/picture" -> {
+                o.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
+                listOf("""{"type":"start","chat":"$cid","model":"","thinking":"off"}""",
+                       """{"type":"tool","name":"generate_image","args":{"prompt":"a harbour"},"cue":"Drawing."}""",
+                       """{"type":"picture","name":"pic.png","url":"/v1/media/$cid/pic.png","caption":"a harbour"}""",
+                       """{"type":"tool_done","name":"generate_image","ok":true,"preview":""}""",
+                       """{"type":"done","message":{"role":"assistant","content":"","pictures":[{"name":"pic.png","url":"/v1/media/$cid/pic.png"}]}}""")
+                    .forEach { o.write("data: $it\n\n".toByteArray()); o.flush() }
+            }
             "GET /v1/link" -> reply(o, 200, """{"app":"phosphor","version":"0.17.0","name":"Workstation","api":2,
                 "loading":false,"answering":null,"model":{"id":"Qwen","ready":true,"engine":"llamacpp"},
                 "thinking":{"can_think":true,"can_turn_off":true,"levels":false,"note":"n"},
@@ -118,6 +129,26 @@ class LinkApiTest {
 
     private fun api(tok: String = token, port: Int = server.localPort) =
         LinkApi(Pairing("127.0.0.1", port, tok, "Workstation", null), allowed = { true })
+
+    @Test fun aPictureStreamsBackWithoutTheChatModel() {
+        val got = mutableListOf<ChatEvent>()
+        api().picture(cid, "a harbour") { got += it }
+        assertEquals(listOf("start", "tool", "picture", "tool_done", "done"), got.map { it.type })
+        assertEquals("/v1/media/$cid/pic.png", got[2].url)
+        assertTrue(seen.any { it.startsWith("POST /v1/chats/$cid/picture") && it.contains("a harbour") })
+    }
+
+    @Test fun aComputerThatIsSlowToAnswerIsNotAskedAgainElsewhere() {
+        // reached, but busy: that is not "unreachable", and the request isn't repeated
+        // on the Tailscale name (a load or unload would run twice)
+        slow = true
+        val a = LinkApi(Pairing("127.0.0.1", server.localPort, token, "Workstation", "localhost"),
+                        readTimeoutDefaultMs = 400, allowed = { true })
+        try { a.status(); fail() } catch (e: LinkException) {
+            assertTrue(e.message!!, e.message!!.contains("didn't answer"))
+        }
+        assertEquals(1, seen.count { it.startsWith("GET /v1/link") })
+    }
 
     @Test fun statusWithFieldsFromANewerPhosphorIgnored() {
         val st = api().status()

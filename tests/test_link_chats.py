@@ -32,6 +32,13 @@ class ChatHost(FakeHost):
         self.draw = draw
         self.cfg_tools = cfg_tools
         self.online = True
+        self.cant_draw = ""
+
+    def picture_problem(self):
+        return self.cant_draw if self.draw else "no picture engine here"
+
+    def draw_picture(self, prompt):
+        return self.draw(prompt)
 
     def turn_host(self):
         if not self.online:
@@ -293,6 +300,53 @@ def test_a_picture_from_ch6_comes_back_to_the_phone(chats, tmp_path):
     assert call(ls, "GET", f"/v1/media/{cid}/other.png")[0] == 404
 
 
+def _picture_stream(ls, cid, prompt):
+    req = urllib.request.Request(ls.url + f"/v1/chats/{cid}/picture", method="POST",
+                                 data=json.dumps({"prompt": prompt}).encode(),
+                                 headers={"Authorization": f"Bearer {TOKEN}"})
+    with _open(req, timeout=30) as r:
+        return [json.loads(x.decode()[6:]) for x in r if x.startswith(b"data: ")]
+
+
+def test_the_phone_asks_for_a_picture_directly_without_a_chat_model(chats, tmp_path):
+    """0.18.1: 🖼 in the app (or /image typed), drawn by CH6 even with the model unloaded."""
+    png = tmp_path / "harbour.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    drawn = []
+    ls, host = chats("tool", draw=lambda prompt: drawn.append(prompt) or png)
+    host.online = False  # the chat model is unloaded: pictures still work
+    cid = j(ls, "POST", "/v1/chats", {})[1]["id"]
+    events = _picture_stream(ls, cid, "a harbour at dawn")
+    assert drawn == ["a harbour at dawn"] and host.sent == []
+    assert [e["type"] for e in events] == ["start", "tool", "picture", "tool_done", "done"]
+    chat = j(ls, "GET", f"/v1/chats/{cid}")[1]
+    assert chat["title"] == "a harbour at dawn"
+    assert chat["messages"][-2]["content"] == "/image a harbour at dawn"
+    assert chat["messages"][-1]["pictures"][0]["url"] == f"/v1/media/{cid}/harbour.png"
+    # typed in the message box, as on the desktop
+    stream(ls, cid, "/image a lighthouse")
+    assert drawn[-1] == "a lighthouse" and host.sent == []
+    # the picture request isn't sent to the model later as if it were a question...
+    host.online = True
+    stream(ls, cid, "hello")
+    sent = [m["content"] for m in host.sent[-1]["messages"]]
+    assert "hello" in sent and not any("/image" in c for c in sent)
+
+
+def test_a_picture_the_computer_cant_draw_says_why_at_once(chats):
+    ls, host = chats("tool", draw=lambda prompt: (_ for _ in ()).throw(RuntimeError("out of memory")))
+    cid = j(ls, "POST", "/v1/chats", {})[1]["id"]
+    host.cant_draw = "there is no picture model on the computer"
+    code, body = j(ls, "POST", f"/v1/chats/{cid}/picture", {"prompt": "a cat"})
+    assert code == 503 and "no picture model" in body["error"]["message"]
+    assert j(ls, "POST", f"/v1/chats/{cid}/picture", {"prompt": ""})[0] in (400, 503)
+    host.cant_draw = ""
+    events = _picture_stream(ls, cid, "a cat")
+    done = events[-1]["message"]
+    assert done["error"] and "out of memory" in done["notes"][0]
+    assert any(e["type"] == "tool_done" and not e["ok"] for e in events)
+
+
 def test_link_says_what_the_app_can_offer(chats):
     ls, _ = chats()
     st = j(ls, "GET", "/v1/link")[1]
@@ -509,3 +563,13 @@ def test_the_qr_is_dark_on_light_with_a_quiet_zone():
     assert all(r.startswith("████") and r.endswith("████") for r in rows)  # and the sides
     finder_row = rows[2]  # rows 4 and 5 of the code: the top of the finder square
     assert finder_row[4:11] == " ▄▄▄▄▄ "  # the finder: dark edge, light inside
+
+
+def test_the_window_says_why_the_phone_cant_draw(app, win):
+    from phosphor.ui.linkhost import WindowHost
+    host = WindowHost(win)
+    why = host.picture_problem()
+    st = host.status()
+    assert st["pictures"] is (why == "") and st["pictures_note"] == why
+    if win.pictures.picture_models() == []:
+        assert "no picture model" in why

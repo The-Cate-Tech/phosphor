@@ -48,6 +48,8 @@ data class UiState(
     val characters: List<CharacterInfo> = emptyList(),
     val remembering: Boolean = false,
     val notice: String? = null,       // a short note that goes away (saved, updated)
+    val pictureMode: Boolean = false, // 🖼: the next message is a picture to draw
+    val lastCrash: String? = null,    // what went wrong the last time the app stopped
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -58,7 +60,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var poller: Job? = null
     private val pictures = HashMap<String, Bitmap>()
 
-    init { if (api != null) start() }
+    init {
+        _state.update { it.copy(lastCrash = CrashLog.take(getApplication())) }
+        if (api != null) start()
+    }
+
+    fun dismissCrash() = _state.update { it.copy(lastCrash = null) }
+
+    /** 🖼: draw the next message as a picture on the computer, or say why it can't. */
+    fun togglePicture() {
+        val st = _state.value.status
+        if (!_state.value.pictureMode && st != null && !st.pictures) {
+            _state.update { it.copy(notice = "No pictures right now: " +
+                st.pictures_note.ifBlank { "the computer has no picture engine set up" }) }
+            return
+        }
+        _state.update { it.copy(pictureMode = !it.pictureMode) }
+    }
 
     fun exportName(): String {
         val t = _state.value.chat?.title ?: "chat"
@@ -217,13 +235,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val q = text.trim()
         if (q.isEmpty() || _state.value.sending) return
         val level = _state.value.thinking
-        val asked = Message(role = "user", content = q)
-        _state.update { it.copy(sending = true, live = Live(running = "thinking"),
+        // 🖼 on, or "/image ..." typed as on the desktop: the computer draws it
+        val typed = Regex("^/(image|draw|picture)\\s+(.+)$", setOf(RegexOption.IGNORE_CASE,
+            RegexOption.DOT_MATCHES_ALL)).find(q)?.groupValues?.get(2)?.trim()
+        val drawing = typed ?: q.takeIf { _state.value.pictureMode }
+        val asked = Message(role = "user", content = if (drawing != null) "/image $drawing" else q)
+        _state.update { it.copy(sending = true, pictureMode = false,
+                                live = Live(running = if (drawing != null) "Drawing the picture on the computer…" else "thinking"),
                                 chat = chat.copy(messages = chat.messages + asked)) }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 try {
-                    api?.send(chat.id, q, level) { ev -> onEvent(ev) }
+                    if (drawing != null) api?.picture(chat.id, drawing) { ev -> onEvent(ev) }
+                    else api?.send(chat.id, q, level) { ev -> onEvent(ev) }
                 } catch (e: Exception) {
                     _state.update { it.copy(error = e.message) }
                 }

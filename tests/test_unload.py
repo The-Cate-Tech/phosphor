@@ -231,3 +231,27 @@ def test_llama_lists_kept_builds(app, win, tmp_path, monkeypatch):
     text = printed(win)
     assert "kept" in text and "b11000 (cuda-13.4)" in text and "/llama use b11000" in text
     assert "never deleted by Phosphor" in text
+
+
+def test_after_a_link_unload_the_phone_can_load_again(app, win):
+    """0.18.1: the phone's sequence. After UNLOAD the list said the model was still
+    loaded, so the app greyed it out and nothing could be loaded again."""
+    from phosphor.ui.linkhost import WindowHost
+    import threading
+    host = WindowHost(win)
+    prof = _load_folder_model(app, win)
+
+    def bg(fn):
+        box = {}
+        t = threading.Thread(target=lambda: box.setdefault("r", fn()))
+        t.start()
+        assert pump(app, lambda: not t.is_alive(), 30)
+        return box.get("r")
+    assert bg(host.unload) == prof.name
+    st = bg(host.status)
+    assert st["model"]["ready"] is False
+    listed = {m["id"]: m for m in bg(host.models)}
+    assert listed[prof.name]["loaded"] is False  # tappable again on the phone
+    assert bg(lambda: host.load(prof.name, timeout=25)) == prof.name
+    assert pump(app, lambda: win.server_online(), 10) and win._unloaded is None
+    assert {m["id"]: m for m in bg(host.models)}[prof.name]["loaded"] is True

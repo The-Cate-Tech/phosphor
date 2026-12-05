@@ -15,7 +15,7 @@ val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputVa
     val api: Int = 1, val loading: Boolean = false, val answering: String? = null,
     val model: LoadedModel = LoadedModel(), val thinking: Thinking = Thinking(),
     val tools: List<ToolInfo> = emptyList(), val pictures: Boolean = false,
-    val machine: String = "")
+    val pictures_note: String = "", val machine: String = "")
 
 @Serializable data class LoadedModel(val id: String = "", val engine: String = "",
                                      val ready: Boolean = false, val context: Int = 0)

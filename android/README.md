@@ -36,6 +36,9 @@ you don't have to pair again. `/link new-token` on the computer unpairs every ph
   computer's memory for a game or Resolve.
 - **Thinking chip**: Off, Low, Medium, High. Levels the loaded model can't use are greyed
   out, with a sentence saying why.
+- **🖼** beside the message box: what you type next is drawn as a picture by the
+  computer's picture engine (CH6), even with no chat model loaded. `/image a lighthouse`
+  does the same. When the computer can't draw right now, tapping 🖼 says why.
 - **■** stops the answer. Lose signal mid-answer and it still finishes on the computer;
   open the chat again and it's there.
 - Long-press a chat to rename or delete it (deleting removes it from the computer).

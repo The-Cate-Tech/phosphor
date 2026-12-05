@@ -21,6 +21,7 @@ class LinkException(val code: Int, message: String) : IOException(message)
  *  Tries the address first, then the computer's Tailscale name, and remembers which one
  *  answered, so a new tailnet address doesn't break the pairing. */
 class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 10_000,
+              private val readTimeoutDefaultMs: Int = 30_000,
               /** tests only: the app itself never changes this */
               private val allowed: (String) -> Boolean = Tailnet::allowed) {
     @Volatile var base: String = pairing.base
@@ -40,19 +41,33 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
             c.readTimeout = readTimeoutMs
             c.setRequestProperty("Authorization", "Bearer ${pairing.token}")
             c.setRequestProperty("Accept", "application/json, text/event-stream")
+            if (body != null) {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+            }
             try {
-                if (body != null) {
-                    c.doOutput = true
-                    c.setRequestProperty("Content-Type", "application/json")
-                    c.outputStream.use { it.write(body.toByteArray()) }
-                }
-                c.responseCode  // connects; a refused or unreachable address throws here
-                base = b
-                return c
+                c.connect()  // a refused or unreachable address throws here: try the next
             } catch (e: IOException) {
                 c.disconnect()
                 tried += "${URL(b).host}: ${why(e)}"
+                continue
             }
+            // connected: the computer is there. Anything from here on is its answer (or
+            // its silence), and the request is never sent again to another address
+            try {
+                if (body != null) c.outputStream.use { it.write(body.toByteArray()) }
+                c.responseCode
+            } catch (e: java.net.SocketTimeoutException) {
+                c.disconnect()
+                throw LinkException(0, "${pairing.name} took the request but didn't answer " +
+                    "in ${readTimeoutMs / 1000} s. Phosphor there may be busy (a model " +
+                    "loading or unloading); it will catch up.")
+            } catch (e: IOException) {
+                c.disconnect()
+                throw LinkException(0, "${pairing.name} dropped the connection (${why(e)}).")
+            }
+            base = b
+            return c
         }
         throw LinkException(0, "Can't reach ${pairing.name}.\n" +
                 tried.joinToString("\n") { "• $it" })
@@ -85,7 +100,7 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
     }
 
     private fun call(path: String, method: String = "GET", body: String? = null,
-                     readTimeoutMs: Int = 30_000): String {
+                     readTimeoutMs: Int = readTimeoutDefaultMs): String {
         val c = open(path, method, body, readTimeoutMs)
         try {
             check(c)
@@ -117,12 +132,18 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
     fun stop(id: String) { call("/v1/chats/${safe(id)}/stop", "POST", "{}") }
 
     /** Ask, and get the answer as it comes: onEvent for every event, on this thread. */
-    fun send(id: String, text: String, thinking: String, onEvent: (ChatEvent) -> Unit) {
-        val body = json.encodeToString(buildJsonObject {
+    fun send(id: String, text: String, thinking: String, onEvent: (ChatEvent) -> Unit) =
+        stream("/v1/chats/${safe(id)}/messages", json.encodeToString(buildJsonObject {
             put("text", JsonPrimitive(text)); put("thinking", JsonPrimitive(thinking))
-        })
+        }), onEvent)
+
+    /** A picture drawn by the computer's picture engine (CH6), no chat model needed. */
+    fun picture(id: String, prompt: String, onEvent: (ChatEvent) -> Unit) =
+        stream("/v1/chats/${safe(id)}/picture", obj("prompt" to prompt), onEvent)
+
+    private fun stream(path: String, body: String, onEvent: (ChatEvent) -> Unit) {
         // no read timeout: a long thought, or a picture from CH6, can be minutes of quiet
-        val c = open("/v1/chats/${safe(id)}/messages", "POST", body, readTimeoutMs = 0)
+        val c = open(path, "POST", body, readTimeoutMs = 0)
         try {
             check(c)
             BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { r ->

@@ -97,7 +97,8 @@ Poll this (every few seconds at most) to show "loading..." while `loading` is tr
 Since 0.17.0 it also says what a chat can use with the loaded model: `thinking` (whether
 it thinks, whether thinking can be switched off, whether the levels mean anything, and a
 sentence to show), `tools` (the ones switched on in Phosphor's TOOLS menu right now),
-`pictures` (CH6 has a picture model), and `answering` (the chat being answered, or null).
+`pictures` (the computer can draw one now; since 0.18.1 `pictures_note` says why not
+when it can't), and `answering` (the chat being answered, or null).
 
 ### `GET /v1/models` — what it can switch to
 
@@ -302,6 +303,16 @@ written so far is kept, marked `stopped`.
 
 `{"title": "..."}` renames. `DELETE` (or `POST .../delete`, for clients without DELETE)
 removes the chat and its pictures; `409` while it is answering.
+
+### `POST /v1/chats/<id>/picture` — a picture, drawn on the computer (since 0.18.1)
+
+`{"prompt": "a lighthouse in a storm"}`. CH6's picture engine draws it; no chat model is
+needed. The answer streams like a message: `start`, `tool` (`generate_image`),
+`picture`, `tool_done`, `done`. The request is kept in the chat as a user message
+`/image <prompt>` with `"picture_request": true`, and is never sent to the chat model.
+A message whose text is `/image <prompt>` (or `/draw`, `/picture`) is treated the same.
+`503` at once, with the reason, when the computer can't draw right now (the same
+reason as `pictures_note`).
 
 ### Characters (since 0.18.0)
 
