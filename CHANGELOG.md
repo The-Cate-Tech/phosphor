@@ -19,6 +19,44 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.3 (2026-12-05): Phosphor U, and a pass over Phosphor Link
+
+- **Phosphor U: models on your phone itself** (`android-u/`, `Phosphor-U-VERSION.apk`). A
+  second Android app, next to Phosphor Link: everything runs on the phone, offline.
+  - **Two engines.** llama.cpp (b13019, built from source with the NDK, ARM's KleidiAI
+    kernels) runs any GGUF on the CPU. Google's LiteRT-LM runs `.litertlm` models
+    (Gemma and the others Google converts) on the GPU, falling back to the CPU. The
+    Tensor TPU isn't usable: Google's Tensor SDK is a sign-up beta that only lets in
+    apps on its allowlist.
+  - **The model's own chat template** (Jinja, through llama.cpp's common library) builds
+    the prompt, with its thinking switch: Qwen3's Off really is off, and gpt-oss's Low,
+    Medium and High reach it as `reasoning_effort`. The thought streams apart from the
+    answer, and the conversation the model already read is kept between turns, so only
+    the new message is read.
+  - **Personalities**: Assistant, Creative, Teacher, Terminal coach, Writer,
+    Storyteller and Plain, the same instructions as on the computer, and your own (name,
+    instructions, temperature, length, thinking, voice). Each chat keeps its own.
+  - **Voice, built in**: Whisper tiny.en listens (hold the mic), Kokoro reads answers out
+    loud a sentence at a time as they stream (11 voices). Both through sherpa-onnx, in
+    the APK, so voice works offline from the first start.
+  - **Models**: import a `.gguf` or `.litertlm` from the phone, or download one of a short
+    list from Hugging Face, only when you tap Download (resumes a cut-off download).
+    Gated ones (Gemma's licence) open their page instead: Phosphor never signs in for you.
+  - Its own icon: the CRT with a **U**.
+  - The engine is tested on a computer against a real model
+    (`android-u/app/src/main/cpp/test/host-test.sh`): thought and answer apart, no
+    template tags in the answer, earlier turns reused, stop works.
+- **Phosphor Link fixes**
+  - The app stopped popping up an error every few seconds while the computer was out of
+    reach: it says "not connected, retrying" quietly, tap for why, and catches up when
+    the computer is back.
+  - It no longer polls the computer while it's in the background.
+  - Loading or unloading a model from the phone while a chat was answering cut the answer
+    off mid-sentence; the computer now says to stop it or wait.
+  - A chat set to Off sent "no thinking" to gpt-oss, which can't stop thinking; it gets
+    the lowest level instead (on the desktop's THINK: NONE too).
+  - A `/image` request is left out of a chat's exported transcript and story handoff.
+
 ## 0.18.2 (2026-12-05): picture models from the phone
 
 - **Picture models in the phone's model list.** The ⌬ list now has a *Picture models*

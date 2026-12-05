@@ -541,6 +541,7 @@ class _Handler(BaseHTTPRequestHandler):
         want = str(self._json().get("model", "")).strip()
         if not want:
             raise LinkError(400, "say which model: {\"model\": \"id from /v1/models\"}")
+        self._not_while_answering("switching models")
         if not self.link.loading.acquire(blocking=False):
             raise LinkError(409, "another model is loading")
         try:
@@ -553,8 +554,15 @@ class _Handler(BaseHTTPRequestHandler):
     def post_unload(self) -> None:
         if self.link.loading.locked():
             raise LinkError(409, "a model is loading; wait for it, then unload")
+        self._not_while_answering("unloading")
         self.link.host.note(f"{self.client_address[0]} asked to unload the model")
         self._send(200, {"ok": True, "unloaded": self.link.host.unload()})
+
+    def _not_while_answering(self, what: str) -> None:
+        """0.18.2: switching or unloading under an answer cut it off mid-sentence."""
+        run = self.link.running
+        if run is not None:
+            raise LinkError(409, f"a chat is being answered; stop it (■) or wait before {what}")
 
     def post_chat(self) -> None:
         if self.link.loading.locked():
@@ -750,7 +758,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise LinkError(404, "no such picture") from exc
         ctype = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                  ".webp": "image/webp", ".gif": "image/gif", ".mp4": "video/mp4",
-                 ".webm": "video/webm"}[path.suffix.lower()]
+                 ".webm": "video/webm"}.get(path.suffix.lower(), "application/octet-stream")
         self._send(200, path.read_bytes(), ctype)
 
     def post_message(self, cid: str) -> None:

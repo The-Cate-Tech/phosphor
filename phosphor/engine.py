@@ -582,6 +582,8 @@ class VoiceEngine:
         spoken = {"thought_chars": 0, "thought_cut": False}
         thinks = self.profile is None or self.profile.reasoning
         effort = (self.reasoning_effort or "high") if thinks else "none"
+        if effort == "none" and getattr(self.profile, "think_style", "") == "effort":
+            effort = "low"  # gpt-oss can't stop thinking: THINK: NONE means as little as it can
 
         def on_answer(piece: str) -> None:
             self.cb.answer(piece)

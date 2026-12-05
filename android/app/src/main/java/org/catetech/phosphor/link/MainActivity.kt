@@ -20,4 +20,7 @@ class MainActivity : ComponentActivity() {
         intent?.dataString?.takeIf { it.startsWith("phosphor+link://") }?.let { vm.pair(it) }
         setContent { PhosphorTheme { App(vm) } }
     }
+
+    override fun onStart() { super.onStart(); vm.setVisible(true) }
+    override fun onStop() { vm.setVisible(false); super.onStop() }
 }

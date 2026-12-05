@@ -599,3 +599,37 @@ def test_a_picture_model_is_chosen_from_the_phone_without_waiting(app, win, monk
     assert host.load("z-anime-base-q8_0", timeout=5) == "z-anime-base-q8_0"
     assert time.monotonic() - t0 < 2 and chosen == [(pic.path, False)]
     assert host.models()[0]["loaded"] is True
+
+
+def test_no_model_switch_under_a_running_answer(chats):
+    """0.18.2: a load or unload from the phone while a chat was answering cut it off."""
+    ls, host = chats("tool")
+    ls.running = link_chats.Running("0123456789abcdef")
+    try:
+        code, body = j(ls, "POST", "/v1/models/load", {"model": "Tiny-B"})
+        assert code == 409 and "being answered" in body["error"]["message"]
+        assert j(ls, "POST", "/v1/models/unload")[0] == 409
+    finally:
+        ls.running = None
+
+
+def test_gpt_oss_off_is_sent_as_low(chats):
+    ls, host = chats("tool", cfg_tools=False)
+    orig = host.turn_host
+
+    def oss():
+        th = orig()
+        th.profile.think_style = "effort"
+        return th
+    host.turn_host = oss
+    cid = j(ls, "POST", "/v1/chats", {})[1]["id"]
+    stream(ls, cid, "hi", thinking="off")
+    assert host.sent[-1]["reasoning_effort"] == "low"
+
+
+def test_picture_requests_stay_out_of_exports():
+    chat = {"title": "t", "messages": [
+        {"role": "user", "content": "/image a cat", "picture_request": True},
+        {"role": "assistant", "content": "", "pictures": [{"name": "c.png"}]},
+        {"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}]}
+    assert link_chats.transcript_of(chat) == [("user", "hello"), ("assistant", "hi")]

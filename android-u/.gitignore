@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+keystore.properties
+# fetched by scripts/fetch-u-parts.sh (pinned, checked against SHA-256)
+app/libs/
+app/src/main/assets/voice/

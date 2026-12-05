@@ -500,6 +500,15 @@ It listens on this computer's **Tailscale** address only (`100.x.y.z`): not on y
 
 The API is the OpenAI one for chat plus Phosphor's own endpoints, chats included: `docs/LINK-API.md` has everything an app needs.
 
+### Phosphor U: models on the phone itself (0.18.3)
+
+Phosphor Link borrows your computer's models. **Phosphor U** (`android-u/`, its own app
+with a **U** on the CRT) runs models on the phone, offline: llama.cpp for any `.gguf`,
+Google's LiteRT-LM for `.litertlm` on the GPU, the model's own thinking switch,
+personalities (the same ones as here, plus your own), and voice built in: Whisper
+listens, Kokoro speaks. Nothing leaves the phone. `android-u/README.md` has the details,
+and why the Tensor TPU isn't usable yet.
+
 ### Using another Phosphor's models: `/remote`
 
 On the workstation: `/link on`, then `/link pair`. On the laptop: `/remote add` and the code the workstation showed (`phosphor+link://...`). The workstation's models appear on MODEL's **REMOTE** tab; pick one and the workstation loads it and answers, while speech to text and the voice stay on the laptop. A laptop with an 8 GB card can talk to a 35B model on a 16 GB desktop this way, from anywhere on your tailnet.
