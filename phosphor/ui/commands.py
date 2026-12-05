@@ -81,6 +81,8 @@ HELP = """## PHOSPHOR COMMANDS
   /copy [what]       the last answer; all, screen, raw, log, stats or bench
   /link [on|pair]    Phosphor Link: your phone or another computer, over Tailscale
   /chats [N]         the phone app's chats (kept on this computer); a number shows one
+  /character [name]  role-play, co-writing, screenplays: the library, or use one (off)
+  /story save|load|remember   save the story as one file, continue one, update its memory
   /remote [add CODE] use another Phosphor's models (a bigger computer's) through its link
   /about             who made Phosphor, and where to find them
   /theme [name]      how Phosphor looks: crt, modern, glass or synthwave (LOOK button)
@@ -131,7 +133,7 @@ Things to try:
 JOURNAL_ARGS = {"/search", "/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
                 "/theme", "/vram", "/bench", "/link", "/get", "/import", "/doctor"}
 
-COMMANDS = ["/help", "/commands", "/chats", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
+COMMANDS = ["/help", "/commands", "/chats", "/character", "/story", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/mtp", "/font", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
@@ -219,6 +221,8 @@ class Commands:
         choices = {
             "/explain": learn.terms(),
             "/persona": list(models.STYLES),
+            "/character": ["off", "list"] + [c.name for c in _story_library()],
+            "/story": ["save", "load", "remember"],
             "/task": list(models.TASKS) + ["off"],
             "/pick": list(models.TASKS),
             "/verify": ["online"],
@@ -1731,6 +1735,83 @@ class Commands:
             next_step()
         next_step()
 
+    def cmd_character(self, arg: str) -> None:
+        """/character: the library (no name), a card by name, or off."""
+        from .. import story
+        word = arg.strip()
+        if not word:
+            self.win.open_characters()
+            return
+        if word.lower() in ("off", "none", "away"):
+            if self.win.character is None:
+                self.out("No character in use.", "note")
+            else:
+                self.win.clear_character()
+            return
+        if word.lower() == "list":
+            cards = story.library()
+            if not cards:
+                self.say("The library is empty. /character opens it: + NEW makes a card.")
+                return
+            self.out("## CHARACTERS: /character NAME\n" + "\n".join(
+                f"  {c.name}  ({story.MODES[c.mode]}"
+                + (f", you play {c.you_name}" if c.you_name else "") + ")" for c in cards))
+            return
+        card = story.find(word)
+        if card is None:
+            self.out(f"No character '{word}' in the library. /character list shows them; "
+                     "/character opens the library.", "error")
+            return
+        self.win.use_character(card)
+
+    def cmd_story(self, arg: str) -> None:
+        """/story save [file] | load FILE | remember"""
+        from pathlib import Path
+        verb, _, rest = arg.strip().partition(" ")
+        verb = verb.lower()
+        if verb in ("", "help"):
+            self.out("/story save [file]   the card, the story so far and the whole "
+                     "conversation, as one Markdown file\n/story load FILE     continue a "
+                     "saved story\n/story remember      the model writes the story so far "
+                     "into the card")
+            return
+        if verb == "save":
+            if self.win.character is None:
+                self.out("No character in use: /character picks one, or /save keeps a "
+                         "plain transcript.", "error")
+                return
+            target = Path(rest.strip()).expanduser() if rest.strip() else None
+            if target is not None and not target.is_absolute():
+                target = self.win.stories_dir() / target
+            path = self.win.save_story(target)
+            self.say(f"Story saved: {path}. Open it in any editor; /story load {path} "
+                     "continues it.")
+            return
+        if verb == "load":
+            if not rest.strip():
+                self.out("/story load FILE: a story saved with /story save (or any card).",
+                         "error")
+                return
+            path = Path(rest.strip()).expanduser()
+            if not path.is_absolute() and not path.exists():
+                path = self.win.stories_dir() / path
+            try:
+                n = self.win.load_story(path)
+            except (OSError, ValueError) as exc:
+                self.out(f"Couldn't load {path}: {exc}", "error")
+                return
+            if not n:
+                self.say("Loaded as a character with no conversation yet: start the story.")
+            return
+        if verb in ("remember", "update"):
+            if self.win.character is None:
+                self.out("No character in use.", "error")
+                return
+            self.say("Asking the model for the story so far…")
+            self.win.remember_story()
+            return
+        self.out(f"/story {verb}: say save, load or remember.", "error")
+
     def cmd_chats(self, arg: str) -> None:
         """/chats: the conversations from Phosphor Link's phone app. They live on this
         computer (Phosphor's data folder), so they can be read here too."""
@@ -1803,10 +1884,25 @@ class Commands:
             self.out("## PAIR A DEVICE   scan this with the Phosphor app"
                      + ("\n" + code if code else "\n  (install segno for a QR code: "
                         "pip install segno)"))
-            self.say("Or type it in. It holds this computer's Tailscale address and the "
+            copied = False
+            try:  # the code is long and the screen wraps it: the clipboard has it whole
+                from PySide6.QtWidgets import QApplication
+                QApplication.clipboard().setText(uri)
+                copied = True
+            except Exception:
+                pass
+            self.say("Or paste it in the app" + (" (it's on the clipboard now)" if copied
+                     else "") + ". It holds this computer's Tailscale address and the "
                      "token, so treat it like a password: anyone on your tailnet with it can "
                      "use your models. /link new-token unpairs every device.")
             self.out(f"  {uri}", "note")
+            dns = link.tailscale_dns_name() or ""
+            short = dns.split(".")[0] if dns else srv.bind
+            code = srv.new_pair_code()
+            self.out(f"## OR TYPE THESE IN THE APP\n  computer   {short}"
+                     + (f"   (or {srv.bind})" if short != srv.bind else "")
+                     + f"\n  code       {code}\n  The code works once, for 10 minutes. "
+                     "/link pair makes a new one.")
             return
         srv = win.link_server
         lines = ["## PHOSPHOR LINK"]
@@ -2572,6 +2668,14 @@ class Commands:
             self.out("Nothing to save yet.", "note")
             return
         self.say(f"Saved to {path}")
+
+
+def _story_library():
+    from .. import story
+    try:
+        return story.library()
+    except OSError:
+        return []
 
 
 def compare_prompt() -> str:

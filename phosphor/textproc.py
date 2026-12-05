@@ -154,10 +154,18 @@ TURN_STOPS = ["\nUser:", "\nUSER:", "\nHuman:", "\n### User", "\n### Instruction
 class TurnGuard:
     """Passes a reply through until the model starts writing the next turn itself."""
 
-    def __init__(self) -> None:
+    def __init__(self, names: tuple[str, ...] = ()) -> None:
         self._buf = ""
         self._started = False
         self.stopped = False
+        # role-play: the character you play is your turn too ("Marcus:", "**Marcus:**",
+        # "MARCUS:"); a model that starts writing it is writing your part
+        self._names = tuple(n for n in names if n.strip())
+        self._name_line = re.compile(
+            r"\n[ \t]*(?:\*\*)?(?:" + "|".join(re.escape(n) for n in self._names)
+            + r")(?:\*\*)?[ \t]*(?:\*\*)?:", re.I) if self._names else None
+        self._name_prefixes = tuple(p for n in self._names
+                                    for p in (f"\n{n}:", f"\n**{n}", f"\n{n.upper()}:"))
 
     def feed(self, text: str) -> str:
         if self.stopped:
@@ -171,6 +179,8 @@ class TurnGuard:
             self._buf = _LEAD_LABEL.sub("", self._buf, count=1)
             self._started = True
         cut = [m.start() for m in [_ROLE_LINE.search(self._buf)] if m]
+        if self._name_line is not None:
+            cut += [m.start() for m in [self._name_line.search(self._buf)] if m]
         cut += [i for i in (self._buf.find(t) for t in END_TOKENS) if i >= 0]
         if cut:
             out = self._buf[: min(cut)]
@@ -178,7 +188,7 @@ class TurnGuard:
             self.stopped = True
             return out.rstrip()
         hold = 0  # keep back anything that could be the start of a marker
-        for marker in END_TOKENS + _ROLE_PREFIXES:
+        for marker in END_TOKENS + _ROLE_PREFIXES + self._name_prefixes:
             for n in range(min(len(marker) - 1, len(self._buf)), 0, -1):
                 if self._buf.endswith(marker[:n]):
                     hold = max(hold, n)

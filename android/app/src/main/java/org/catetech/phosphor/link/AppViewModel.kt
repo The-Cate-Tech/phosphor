@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.catetech.phosphor.link.data.CharacterInfo
 import org.catetech.phosphor.link.data.Chat
 import org.catetech.phosphor.link.data.ChatSummary
 import org.catetech.phosphor.link.data.LinkApi
@@ -44,6 +45,9 @@ data class UiState(
     val models: List<ModelEntry> = emptyList(),
     val loadingModel: String? = null,
     val error: String? = null,
+    val characters: List<CharacterInfo> = emptyList(),
+    val remembering: Boolean = false,
+    val notice: String? = null,       // a short note that goes away (saved, updated)
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -56,6 +60,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init { if (api != null) start() }
 
+    fun exportName(): String {
+        val t = _state.value.chat?.title ?: "chat"
+        return t.replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-').take(60).ifBlank { "chat" } + ".md"
+    }
+
     // ------------------------------------------------------------ pairing
     fun pair(code: String): String? {
         val p = try { Pairing.parse(code) } catch (e: IllegalArgumentException) {
@@ -66,6 +75,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { UiState(pairing = p) }
         start()
         return null
+    }
+
+    /** Pairing with the computer's name and the short code; the answer (null when it
+     *  worked, else what went wrong) comes back on the main thread. */
+    fun pairWithCode(computer: String, code: String, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try { Result.success(org.catetech.phosphor.link.data.ShortCode.pair(computer, code)) }
+                catch (e: Exception) { Result.failure(e) }
+            }
+            result.onSuccess { p ->
+                store.save(p)
+                api = LinkApi(p)
+                _state.update { UiState(pairing = p) }
+                start()
+                done(null)
+            }.onFailure { done(it.message ?: "That didn't work.") }
+        }
     }
 
     fun unpair() {
@@ -102,10 +129,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         io { api?.chats() }?.let { list -> _state.update { it.copy(chats = list) } }
     }
 
-    fun newChat() = viewModelScope.launch {
-        io { api?.newChat() }?.let { c ->
-            _state.update { it.copy(chat = c, live = null) }
+    fun newChat(character: String? = null) = viewModelScope.launch {
+        io { api?.newChat(character) }?.let { c ->
+            _state.update { it.copy(chat = c, live = null, thinking = c.thinking.ifBlank { it.thinking }) }
             refreshChats()
+        }
+    }
+
+    fun refreshCharacters() = viewModelScope.launch {
+        io { api?.characters() }?.let { list -> _state.update { it.copy(characters = list) } }
+    }
+
+    fun dismissNotice() = _state.update { it.copy(notice = null) }
+
+    /** The model writes this chat's story so far; the chat is read back with it. */
+    fun remember() {
+        val id = _state.value.chat?.id ?: return
+        if (_state.value.remembering || _state.value.sending) return
+        _state.update { it.copy(remembering = true) }
+        viewModelScope.launch {
+            val note = io { api?.remember(id) }
+            val fresh = io { api?.chat(id) }
+            _state.update { s -> s.copy(remembering = false,
+                chat = if (fresh != null && s.chat?.id == id) fresh else s.chat,
+                notice = if (note != null) "The story so far is updated." else s.notice) }
+        }
+    }
+
+    /** The chat as a Markdown file, written where the person chose (Android's picker). */
+    fun export(write: (String) -> Unit) {
+        val id = _state.value.chat?.id ?: return
+        viewModelScope.launch {
+            val text = io { api?.export(id) } ?: return@launch
+            val ok = withContext(Dispatchers.IO) {
+                try { write(text); true } catch (e: Exception) {
+                    _state.update { it.copy(error = "Couldn't save it: ${e.message}") }; false
+                }
+            }
+            if (ok) _state.update { it.copy(notice = "Saved.") }
         }
     }
 

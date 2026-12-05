@@ -117,3 +117,8 @@ computer answers with its own tools and keeps the chats. The desktop's answer lo
 lifted out of the voice engine so both are answered by the same code. Testing it against
 a real model and the real Wikipedia found that 0.16.4's "plain" User-Agent had quietly
 broken Wikipedia lookups.
+
+**0.18.0** added characters: cards for role-play, co-writing and screenwriting, a story
+so far the model keeps up to date, and the whole story as one Markdown file that can be
+edited and loaded back, on the computer and from the phone. The instructions were tuned
+on what a small real model actually did with them.

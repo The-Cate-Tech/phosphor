@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import story
 from . import turn as turns
 from .config import DATA_DIR
 from .reader import approx_tokens
@@ -107,7 +108,8 @@ class ChatStore:
                 out.append({"id": c.get("id"), "title": c.get("title") or "New chat",
                             "created": c.get("created"), "updated": c.get("updated"),
                             "model": c.get("model") or "", "messages": len(msgs),
-                            "preview": " ".join(last.split())[:120]})
+                            "preview": " ".join(last.split())[:120],
+                            "character": (c.get("character") or {}).get("name", "")})
         out.sort(key=lambda c: c.get("updated") or 0, reverse=True)
         return out
 
@@ -116,13 +118,33 @@ class ChatStore:
         with self._lock:
             _write_private(self._path(chat["id"]), json.dumps(chat, indent=1))
 
-    def create(self, title: str = "") -> dict:
+    def create(self, title: str = "", card: "story.Card | None" = None) -> dict:
         now = time.time()
         chat = {"id": secrets.token_hex(8), "title": title.strip()[:120] or "New chat",
                 "created": now, "updated": now, "model": "", "thinking": "medium",
                 "messages": []}
+        if card is not None:
+            # a copy: this chat's story so far is its own, the library's card stays as is
+            chat["character"] = card_dict(card)
+            chat["thinking"] = "off"
+            if not title.strip():
+                chat["title"] = card.name
+                chat["titled"] = True
+            if card.opening.strip():
+                chat["messages"].append({"role": "assistant", "content": card.opening.strip(),
+                                         "time": now, "opening": True})
         self.save(chat)
         return chat
+
+    def set_memory(self, chat_id: str, memory: str) -> dict:
+        with self._lock:
+            chat = self.get(chat_id)
+            if not chat.get("character"):
+                raise KeyError("no character")
+            chat["character"]["memory"] = memory
+            chat["updated"] = time.time()
+            self.save(chat)
+            return chat
 
     def rename(self, chat_id: str, title: str) -> dict:
         with self._lock:
@@ -168,6 +190,39 @@ class ChatStore:
         return path
 
 
+# ------------------------------------------------------------------ characters
+
+def card_dict(card: "story.Card") -> dict:
+    from dataclasses import asdict
+    return asdict(card)
+
+
+def card_of(chat: dict) -> "story.Card | None":
+    raw = chat.get("character")
+    if not isinstance(raw, dict):
+        return None
+    known = set(story.Card.__dataclass_fields__)
+    return story.Card(**{k: str(v) for k, v in raw.items() if k in known})
+
+
+def transcript_of(chat: dict) -> list[tuple[str, str]]:
+    return [(m["role"], m.get("content", "")) for m in chat.get("messages", [])
+            if m.get("role") in ("user", "assistant") and (m.get("content") or "").strip()]
+
+
+def export_markdown(chat: dict) -> str:
+    """A chat as one Markdown document: the handoff for a story (card, story so far,
+    conversation: story.py, loads back on the computer), a plain transcript otherwise."""
+    card = card_of(chat)
+    if card is not None:
+        return story.handoff(card, transcript_of(chat))
+    out = [f"# {chat.get('title') or 'Chat'}", "",
+           f"- Model: {chat.get('model') or 'unknown'}", ""]
+    for role, text in transcript_of(chat):
+        out += [f"**{'You' if role == 'user' else 'AI'}:** {text.strip()}", ""]
+    return "\n".join(out).rstrip() + "\n"
+
+
 # ------------------------------------------------------------------ answering
 
 @dataclass
@@ -187,9 +242,12 @@ class TurnHost:
     _stops_supported: bool = True
     _implicit_think: bool = False
     _guard_noted: bool = False
+    guard_names: tuple = ()  # role-play: the name the user plays (story.py)
     # draw(prompt) -> Path of the finished picture, or raises; None: no picture engine
     draw: Callable | None = None
     system_prompt: Callable[[bool], str] = lambda with_tools: ""
+    # the tools' instructions (with today's date) alone, for a character's chat
+    tools_prompt: Callable[[], str] = lambda: ""
 
 
 def thinking_support(think_switch: str, profile) -> dict:
@@ -249,6 +307,21 @@ def answer(store: ChatStore, chat_id: str, text: str, level: str, host: TurnHost
     level). The question is saved at once; the answer when it is done."""
     effort = _effort(level)
     chat = store.get(chat_id)
+    card = card_of(chat)
+    if card is not None:
+        # the card's instructions instead of the personality, the STORY task's sampling,
+        # and the guard against writing the user's character
+        from .models import TASKS
+        t = TASKS["story"]
+        host.settings.update(temperature=t["temperature"], top_p=t["top_p"],
+                             max_tokens=t["max_tokens"])
+        host.guard_names = story.guard_names(card)
+        base_prompt = story.system_prompt(card)
+
+        def character_prompt(with_tools: bool) -> str:
+            extra = host.tools_prompt() if with_tools else ""
+            return base_prompt + ("\n\n" + extra if extra else "")
+        host.system_prompt = character_prompt
     now = time.time()
     user_msg = {"role": "user", "content": text, "time": now}
     chat["messages"].append(user_msg)
@@ -310,6 +383,8 @@ def answer(store: ChatStore, chat_id: str, text: str, level: str, host: TurnHost
                         leaked=on_leaked, current=lambda: not cancel.is_set())
     use_tools = host.tools_enabled and host._tools_supported and bool(host.toolbox.tools)
     keep = int(host.settings.get("history_turns", 8))
+    if card is not None:
+        keep = max(keep, 16)  # a story needs more of itself; the story so far keeps the rest
     messages = history_messages(chat, host.system_prompt(use_tools), keep)  # ends with it
     # as on the desktop: a model without a thinking switch is sent none, and turn.run
     # still gives one that always thinks the room to do it

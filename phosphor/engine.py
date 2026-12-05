@@ -145,6 +145,8 @@ class VoiceEngine:
         self.stt = None
         self.tts = None
         self.history: list[dict] = []
+        self.guard_names: tuple[str, ...] = ()  # role-play: the name you play (story.py)
+        self.story_active = False  # a character card is in use: no "today's date" line
         self._attachments: list = []  # files from /read, sent with the next question
         self._implicit_think = False  # the model's template opens <think> for it
         self._stops_supported = True
@@ -448,7 +450,7 @@ class VoiceEngine:
                           and bool(self.toolbox.tools))
         base = (self.settings.get("system_prompt") or "").strip()
         parts = [base] if base else []
-        if base or with_tools:
+        if (base or with_tools) and not (self.story_active and not with_tools):
             parts.append(date_prompt())
         if with_tools:
             parts.append(tool_prompt(self.toolbox.tools))

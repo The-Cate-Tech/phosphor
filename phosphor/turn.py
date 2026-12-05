@@ -106,7 +106,8 @@ def run(host, messages: list[dict], *, effort: str, thinks: bool, use_tools: boo
         round_text.clear()
         calls: list[dict] = []
         stats = {}
-        guard = TurnGuard() if guarded else None
+        names = tuple(getattr(host, "guard_names", ()) or ())
+        guard = TurnGuard(names) if guarded else None
         stream = None
         rt: dict = {}
         if trace_rounds is not None:
@@ -121,7 +122,8 @@ def run(host, messages: list[dict], *, effort: str, thinks: bool, use_tools: boo
                 temperature=float(s["temperature"]),
                 tools=host.toolbox.specs() if offer else None,
                 reasoning_effort=effort,
-                stop=TURN_STOPS if guarded and host._stops_supported else None,
+                stop=(TURN_STOPS + [f"\n{n}:" for n in names])
+                if guarded and host._stops_supported else None,
                 implicit_think=host._implicit_think, trace=rt)
             for kind, payload in stream:
                 if not hooks.current():

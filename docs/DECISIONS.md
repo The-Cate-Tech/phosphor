@@ -1095,3 +1095,30 @@ search pages all forbid programs in their robots.txt; Brave's and Mojeek's APIs 
 account and a key, and Phosphor never signs in anywhere. Wikipedia's search API is meant
 for programs and is already one of Phosphor's sources. It isn't the whole web, and the
 model is told exactly that. The real fix for refusals stays a SearXNG of your own.
+
+## 0.18.0: characters and stories
+
+**A card is a Markdown file.** Dennis asked for the conversation's backup to be "whatever
+is most universal": readable, editable, a handoff when the context runs short or a story
+goes off the rails. Markdown opens in any editor on any device and reads as plain text,
+so the cards use it too, and the handoff is the card plus the conversation under
+`## Transcript`. One format, read back by the same code: edit the file, load it, the
+story continues from what it says.
+
+**Three modes, not one STORY prompt.** Role-play, co-writing and screenwriting ask
+different things: in role-play the model must never write the user's part; when the user
+is the writer directing, every character is the model's. Screenplay mode asks for the
+standard format by name.
+
+**The guard learns the user's character.** The turn guard already cut a reply when a
+model started writing "User:". In role-play the user's turn is their character's name,
+so that name is cut (in the three ways models write it) and sent as a stop string.
+
+**Tuned on what a real model did.** Qwen3 1.7B on the development workspace, through Link:
+it repeated the card's sample line word for word (the voice is now "a guide, not lines to
+repeat"), copied an example action from the instructions into every reply (no examples
+in the instructions), and invented injuries in the story so far (it is told to add
+nothing that didn't happen). The story so far is always shown for the person to correct.
+
+**A phone chat gets a copy of the card.** The same character can be in several chats,
+each with its own story so far; the library's card stays as written.

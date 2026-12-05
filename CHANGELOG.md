@@ -19,6 +19,57 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.0 (2026-12-05): characters and stories
+
+- **🎭 CHARACTER: character cards for role-play, co-writing and screenwriting.** A card
+  says who the model plays, how they talk, what they want and would never do, the world,
+  the scene, who you are in it, an opening line, and the story so far. Cards live in a
+  library (Markdown files, editable anywhere). Three modes: **role-play** (it plays the
+  character, in the third person, and never writes your part), **co-write** (prose, you
+  direct) and **screenplay** (standard screenplay format, you direct). `[Brackets]`
+  direct it in every mode. Next to STORY on the panel, in the Simple view's ⚙ menu, and
+  `/character`.
+- **It never plays you.** The turn guard learns the name you play: if the model starts
+  writing "Marcus:" (or **Marcus:** or MARCUS:), the reply is cut there, and llama.cpp is
+  asked to stop at it too.
+- **The story so far.** A note on the card that keeps long stories straight after the
+  model's context has let the early parts go. *Update the story so far* (`/story
+  remember`) has the model write it from the conversation, told to add nothing that
+  didn't happen; you read it and fix it.
+- **A story is one file.** *Save the story* (`/story save`) writes the card, the story so
+  far and the whole conversation as one Markdown document: readable in any editor, on
+  any device. Edit it when a story went off the rails or outgrew the context, and load it
+  back (`/story load`, or IMPORT) to continue from there.
+- **On the phone (Phosphor Link):** *New chat* offers the computer's characters; the chat
+  keeps its own copy of the card (its own story so far). Its menu updates the story so
+  far, shows it, and saves the chat as a Markdown file through Android's own file picker
+  (no storage permission). Plain chats export as a Markdown transcript the same way.
+  Link API: `GET /v1/characters`, `POST /v1/chats {"character": ...}`,
+  `POST /v1/chats/<id>/remember`, `GET /v1/chats/<id>/export`.
+- **Pairing the phone works.** Three faults, found by Dennis on his own phone:
+  - **Phosphor drew the QR code inverted** (light on dark: a terminal draws characters
+    light, and the dark squares were the characters). ZXing, the scanner in the app, and
+    many others don't read an inverted code. It is now drawn dark on light with a proper
+    four-square margin. Proven with ZXing itself in the app's tests: the old code isn't
+    read, the new one is.
+  - **The app now also reads inverted codes**, so a code from an older Phosphor scans too.
+  - **A pasted code was refused** ("That isn't a Phosphor Link code"): the screen wraps the
+    long code, and the copy carried the line break. The app now drops spaces and line
+    breaks, and finds the code inside other text. `/link pair` also puts the code on the
+    computer's clipboard, whole.
+- **Pair by typing a short code.** `/link pair` also shows the computer's name and a code
+  like `K7QM-4XRP`. Type both in the app; the code works once, for ten minutes, and five
+  wrong tries cancel it (wrong tries also count toward Link's lockout). The app only
+  sends it to an address Tailscale gave the name. Link API: `POST /v1/pair`.
+- A story leaves out "today's date" from the instructions (a 1987 Miami role-play doesn't
+  need it), unless the web tools are on.
+- `/character cadfael` finds "Brother Cadfael": names match anywhere, not only at the start.
+- Tested with a real model (docs/TESTING.md): the instructions were tuned on what it did.
+  Sample dialogue on a card is now called a guide to the voice (it had been repeating the
+  sample line word for word), actions are asked for in the third person with no example
+  to copy (it copied the example), and the story-so-far request says to add nothing new
+  (it had invented injuries).
+
 ## 0.17.0 (2026-12-05): Phosphor Link chats, answered by your computer
 
 Your phone becomes a chat app with your computer as its server: **Phosphor Link for

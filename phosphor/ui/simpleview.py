@@ -454,6 +454,10 @@ class SimpleView(QWidget):
         tools.setTitle("Web tools")
         menu.addMenu(tools)
         menu.addSeparator()
+        ch = win.character
+        menu.addAction(f"Character: {ch.name}…" if ch else "Character…", win.open_characters)
+        if ch is not None:
+            menu.addAction("Save the story…", lambda: win.commands.cmd_story("save"))
         menu.addAction("New conversation", win._forget)
         menu.addAction("Engine (llama.cpp)…", win.open_engine_settings)
         menu.addAction("Bug report", lambda: win.commands.cmd_bug(""))

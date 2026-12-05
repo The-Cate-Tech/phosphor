@@ -16,8 +16,12 @@ GPL-3.0-or-later, like Phosphor. Copyright Dennis Godowsky.
 ## Pairing
 
 1. On the computer, in Phosphor: `/link on`, then `/link pair`. A QR code appears.
-2. On the phone: Tailscale on, open Phosphor Link, **Scan the code**. Or paste the
-   `phosphor+link://...` text.
+2. On the phone: Tailscale on, open Phosphor Link, and either
+   - **Scan the code**, or
+   - type the **computer** and the **code** that `/link pair` shows underneath (like
+     `desktop` and `K7QM-4XRP`; the code works once, for ten minutes), or
+   - paste the whole `phosphor+link://...` code (it's on the computer's clipboard after
+     `/link pair`).
 
 The code holds the computer's Tailscale address and, since Phosphor 0.17.0, its Tailscale
 name. When the address changes (a new tailnet, a re-login), the app tries the name, so
@@ -35,6 +39,12 @@ you don't have to pair again. `/link new-token` on the computer unpairs every ph
 - **■** stops the answer. Lose signal mid-answer and it still finishes on the computer;
   open the chat again and it's there.
 - Long-press a chat to rename or delete it (deleting removes it from the computer).
+- **Characters** (with Phosphor 0.18.0 on the computer): *New chat* offers the
+  characters from the computer's library, for role-play, co-writing or screenplays. The
+  chat keeps its own copy of the card. Its ⋮ menu: *Update the story so far* (the model
+  writes what has happened), *The story so far*, and *Save as a file*: one Markdown
+  document with the card, the story so far and the whole conversation, saved wherever
+  you choose. Phosphor on the computer loads it back with `/story load`.
 
 Voice (talking to it) isn't in this version yet; the computer's Link already has the
 endpoints for it.

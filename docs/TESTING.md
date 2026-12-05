@@ -314,6 +314,25 @@ On a phone (needs the app):
    answer is there. `/chats` on the computer shows the same chat.
 5. Load another model from the app; unload it.
 
+## Characters and stories (0.18.0)
+
+Before release, with Qwen3 1.7B on llama-server (CPU) in the development workspace: the
+Ana Ruiz card from tests/test_story.py (role-play, the user plays Marcus Hale), three turns
+on the desktop's answer loop, then the same through Phosphor Link as the phone would:
+
+| | first run | after tuning |
+|---|---|---|
+| stays in character, never writes Marcus's lines | yes | yes |
+| `[Make her lose patience.]` followed as a direction | yes | yes |
+| new lines in the character's voice | repeated the card's sample line twice | new lines each time |
+| actions in the third person | once "I say" | always |
+| story so far | invented an injury and a missed meal | only what happened |
+| export, loaded back as a card | 5 messages and the memory | same |
+
+By hand on the computer: make a card (CHARACTER, + NEW), USE IN THIS CHAT, a few turns,
+UPDATE THE STORY SO FAR, SAVE THE STORY…, edit the file, IMPORT… it, and check the story
+continues from the edit.
+
 ## Offline (0.15.0)
 
 - [ ] Unplug the network (or `nmcli networking off`). Unpack the release and every

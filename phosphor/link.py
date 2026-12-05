@@ -37,6 +37,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -59,6 +60,13 @@ DEFAULT_PORT = 8765
 TAILNET4 = ipaddress.ip_network("100.64.0.0/10")
 TAILNET6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 MAX_JSON = 8 << 20
+# Pairing by a short code (0.18.0): typed on the phone with the computer's name, instead
+# of scanning the QR or pasting the long code. Eight letters and digits without the ones
+# that look alike (40 bits), good for one pairing, for ten minutes; five wrong tries
+# cancel it, and wrong tries also count toward the lockout. Tailscale-only, like the rest.
+PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+PAIR_SECONDS = 600
+PAIR_TRIES = 5
 MAX_MESSAGE = 64 << 10  # one chat message: 64 KB of text
 API = 2  # 1: 0.11-0.16; 2: adds /v1/chats and /v1/media (0.17.0)
 MAX_AUDIO = 32 << 20
@@ -186,13 +194,18 @@ def parse_pairing(text: str) -> tuple[str, str, str]:
 
 
 def qr_text(data: str) -> str:
-    """The pairing code as a QR made of half blocks, for CH2. Needs segno."""
+    """The pairing code as a QR made of half blocks, for CH2. Needs segno.
+
+    The blocks are the code's LIGHT parts: a terminal draws characters light on dark, so
+    drawing the dark modules as blocks made an inverted code (light on dark), which most
+    scanners, ZXing among them, don't read (0.18.0). Four modules of quiet zone, as the
+    QR standard asks, so the code stands clear of the dark screen around it."""
     import segno
     qr = segno.make(data, error="m", micro=False)
-    rows = [[bool(c) for c in row] for row in qr.matrix_iter(scale=1, border=2)]
+    rows = [[not bool(c) for c in row] for row in qr.matrix_iter(scale=1, border=4)]
     out = []
     for y in range(0, len(rows), 2):
-        top, bottom = rows[y], rows[y + 1] if y + 1 < len(rows) else [False] * len(rows[y])
+        top, bottom = rows[y], rows[y + 1] if y + 1 < len(rows) else [True] * len(rows[y])
         out.append("".join(" " if not t and not b else "▀" if t and not b else "▄" if b and not t
                            else "█" for t, b in zip(top, bottom)))
     return "\n".join(out)
@@ -285,6 +298,7 @@ class LinkServer:
         self._lock = threading.Lock()
         self.loading = threading.Lock()
         self.chats = link_chats.ChatStore()
+        self._pair: dict | None = None  # {"code", "until", "tries"}: the short pairing code
         self.running: link_chats.Running | None = None  # the phone answer in progress
         self._turn_lock = threading.Lock()
         server = self
@@ -332,6 +346,29 @@ class LinkServer:
     def failed(self, ip: str) -> None:
         with self._lock:
             self._fails.setdefault(ip, []).append(time.monotonic())
+
+    def new_pair_code(self) -> str:
+        """A fresh short code ("K7QM-4XRP"), replacing any earlier one."""
+        code = "".join(secrets.choice(PAIR_ALPHABET) for _ in range(8))
+        with self._lock:
+            self._pair = {"code": code, "until": time.monotonic() + PAIR_SECONDS, "tries": 0}
+        return f"{code[:4]}-{code[4:]}"
+
+    def redeem_pair_code(self, typed: str) -> bool:
+        """True once, for the right code in time; a wrong one counts toward cancelling it."""
+        want = "".join(ch for ch in typed.upper() if ch.isalnum())
+        with self._lock:
+            p = self._pair
+            if p is None or time.monotonic() > p["until"]:
+                self._pair = None
+                return False
+            if hmac.compare_digest(want.encode(), p["code"].encode()):
+                self._pair = None  # once
+                return True
+            p["tries"] += 1
+            if p["tries"] >= PAIR_TRIES:
+                self._pair = None
+            return False
 
     def token_ok(self, header: str) -> bool:
         if not header.startswith("Bearer "):
@@ -382,6 +419,31 @@ class _Handler(BaseHTTPRequestHandler):
             raise LinkError(400, "the body must be a JSON object")
         return j
 
+    def _pair_with_code(self) -> None:
+        """POST /v1/pair {"code": "K7QM-4XRP"}: the short code from /link pair for the
+        link's token. Tailscale peers only; wrong codes count toward the lockout."""
+        ip = self.client_address[0]
+        if not self.link.allowed_peer(ip):
+            self._error(403, "Phosphor Link answers Tailscale addresses only")
+            return
+        if self.link.locked_out(ip):
+            self._error(429, "too many wrong tries; wait a few minutes")
+            return
+        try:
+            typed = str(self._json().get("code", ""))
+        except LinkError as exc:
+            self._error(exc.code, str(exc))
+            return
+        if not self.link.redeem_pair_code(typed):
+            self.link.failed(ip)
+            self.link.host.note(f"refused {ip}: wrong or expired pairing code")
+            self._error(401, "wrong or expired code: show a new one with /link pair")
+            return
+        self.link.host.note(f"paired {ip} with the short code")
+        self._send(200, {"token": self.link.token, "name": self.link.host.name,
+                         "port": self.link.port, "dns": tailscale_dns_name() or "",
+                         "api": API})
+
     def _gate(self) -> bool:
         ip = self.client_address[0]
         if not self.link.allowed_peer(ip):
@@ -398,9 +460,12 @@ class _Handler(BaseHTTPRequestHandler):
         return True
 
     def _route(self, method: str) -> None:
+        path = urllib.parse.urlsplit(self.path).path.rstrip("/") or "/"
+        if (method, path) == ("POST", "/v1/pair"):
+            self._pair_with_code()  # the one request without a token: it gets the token
+            return
         if not self._gate():
             return
-        path = urllib.parse.urlsplit(self.path).path.rstrip("/") or "/"
         routes = {
             ("GET", "/v1/link"): self.get_link,
             ("GET", "/v1/models"): self.get_models,
@@ -414,6 +479,7 @@ class _Handler(BaseHTTPRequestHandler):
             ("GET", "/v1/bench/card.png"): self.get_card,
             ("GET", "/v1/chats"): self.get_chats,
             ("POST", "/v1/chats"): self.post_chats,
+            ("GET", "/v1/characters"): self.get_characters,
         }
         fn = routes.get((method, path))
         args: tuple = ()
@@ -447,7 +513,8 @@ class _Handler(BaseHTTPRequestHandler):
             cid, rest = parts[2], "/".join(parts[3:])
             table = {("GET", ""): self.get_chat, ("DELETE", ""): self.delete_chat,
                      ("POST", "delete"): self.delete_chat, ("POST", "rename"): self.rename_chat,
-                     ("POST", "messages"): self.post_message, ("POST", "stop"): self.stop_chat}
+                     ("POST", "messages"): self.post_message, ("POST", "stop"): self.stop_chat,
+                     ("POST", "remember"): self.remember_chat, ("GET", "export"): self.export_chat}
             fn = table.get((method, rest))
             return (fn, (cid,)) if fn else (None, ())
         if len(parts) == 4 and parts[:2] == ["v1", "media"] and method == "GET":
@@ -579,8 +646,58 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(200, {"object": "list", "data": self.link.chats.list()})
 
     def post_chats(self) -> None:
-        title = str(self._json().get("title", ""))
-        self._send(201, link_chats.public_chat(self.link.chats.create(title)))
+        from . import story
+        body = self._json()
+        title = str(body.get("title", ""))
+        card = None
+        if body.get("character"):
+            card = story.find(str(body["character"]))
+            if card is None:
+                raise LinkError(404, "no such character (GET /v1/characters lists them)")
+        self._send(201, link_chats.public_chat(self.link.chats.create(title, card)))
+
+    def get_characters(self) -> None:
+        """The computer's character library (0.18.0): pick one when starting a chat."""
+        from . import story
+        self._send(200, {"object": "list", "data": [
+            {"id": c.slug, "name": c.name, "mode": c.mode, "mode_label": story.MODES[c.mode],
+             "you_play": c.you_name, "about": " ".join(c.who.split())[:200]}
+            for c in story.library()]})
+
+    def remember_chat(self, cid: str) -> None:
+        """The model writes the story so far into this chat's copy of its card."""
+        from . import story
+        chat = self._chat(cid)
+        card = link_chats.card_of(chat)
+        if card is None:
+            raise LinkError(400, "this chat has no character")
+        if not self.link._turn_lock.acquire(blocking=False):
+            raise LinkError(409, "already answering a message; wait, or stop it")
+        try:
+            host = self.link.host.turn_host()
+            if host is None:
+                raise LinkError(503, "no model is loaded on the computer")
+            history = [{"role": r, "content": t} for r, t in link_chats.transcript_of(chat)]
+            note = story.remember(host.client, card, history, host.settings)
+            if not note:
+                raise LinkError(502, "the model wrote nothing; try again")
+            self.link.chats.set_memory(cid, note)
+        finally:
+            self.link._turn_lock.release()
+        self._send(200, {"ok": True, "memory": note})
+
+    def export_chat(self, cid: str) -> None:
+        """The chat as one Markdown file: a story's handoff, or a plain transcript."""
+        chat = self._chat(cid)
+        text = link_chats.export_markdown(chat).encode()
+        name = re.sub(r"[^A-Za-z0-9._-]+", "-", chat.get("title") or "chat").strip("-")[:60] or "chat"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/markdown; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="{name}.md"')
+        self.send_header("Content-Length", str(len(text)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(text)
 
     def _chat(self, cid: str) -> dict:
         try:

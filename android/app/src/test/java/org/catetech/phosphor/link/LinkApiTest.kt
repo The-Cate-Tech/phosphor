@@ -40,6 +40,12 @@ class LinkApiTest {
 
     private fun handle(r: Req, o: OutputStream) {
         seen += "${r.method} ${r.path} ${r.body}"
+        if ("${r.method} ${r.path}" == "POST /v1/pair") {
+            if (r.body.contains("K7QM4XRP") || r.body.contains("K7QM-4XRP"))
+                reply(o, 200, """{"token":"$token","name":"Workstation","port":${server.localPort},"dns":"desktop.tail1234.ts.net","api":2}""")
+            else reply(o, 401, """{"error":{"message":"wrong or expired code: show a new one with /link pair","code":401}}""")
+            return
+        }
         if (r.headers["authorization"] != "Bearer $token") {
             reply(o, 401, """{"error":{"message":"missing or wrong token","code":401}}"""); return
         }
@@ -50,7 +56,15 @@ class LinkApiTest {
                 "tools":[{"name":"wikipedia","label":"Wikipedia"}],"pictures":true,"future":{"x":1}}""")
             "GET /v1/chats" -> reply(o, 200, """{"object":"list","data":[{"id":"$cid","title":"Cyrix","updated":1.5,
                 "model":"Qwen","messages":2,"preview":"1995"}]}""")
-            "POST /v1/chats" -> reply(o, 201, """{"id":"$cid","title":"New chat","messages":[]}""")
+            "POST /v1/chats" -> if (r.body.contains("ana-ruiz"))
+                reply(o, 201, """{"id":"$cid","title":"Ana Ruiz","thinking":"off","messages":[{"role":"assistant",
+                    "content":"Sit.","opening":true}],"character":{"name":"Ana Ruiz","mode":"roleplay",
+                    "you_name":"Marcus Hale","memory":"","who":"a detective"}}""")
+                else reply(o, 201, """{"id":"$cid","title":"New chat","messages":[]}""")
+            "GET /v1/characters" -> reply(o, 200, """{"object":"list","data":[{"id":"ana-ruiz","name":"Ana Ruiz",
+                "mode":"roleplay","mode_label":"role-play","you_play":"Marcus Hale","about":"A detective."}]}""")
+            "POST /v1/chats/$cid/remember" -> reply(o, 200, """{"ok":true,"memory":"Marcus gave up the Buick."}""")
+            "GET /v1/chats/$cid/export" -> reply(o, 200, "# Ana Ruiz\n\n**Marcus Hale:** hi\n", "text/markdown")
             "POST /v1/chats/$cid/messages" -> {
                 o.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
                 listOf("""{"type":"start","chat":"$cid","model":"Qwen","thinking":"off"}""",
@@ -125,6 +139,38 @@ class LinkApiTest {
         assertEquals("a test error", got[4].text)
         assertEquals("In 1995.", got.last().message!!.content)
         assertTrue(seen.any { it.contains(""""thinking":"off"""") && it.contains("6x86 released") })
+    }
+
+    @Test fun charactersChatsWithOneTheStorySoFarAndExport() {
+        val c = api().characters().single()
+        assertEquals("ana-ruiz", c.id); assertEquals("Marcus Hale", c.you_play)
+        val chat = api().newChat("ana-ruiz")
+        assertEquals("Ana Ruiz", chat.character!!.name); assertEquals("off", chat.thinking)
+        assertEquals("Sit.", chat.messages.single().content)
+        assertTrue(seen.any { it.startsWith("POST /v1/chats ") && it.contains(""""character":"ana-ruiz"""") })
+        assertEquals("Marcus gave up the Buick.", api().remember(cid))
+        assertTrue(api().export(cid).startsWith("# Ana Ruiz"))
+        assertEquals(null, api().newChat().character)  // a plain chat has none
+    }
+
+    @Test fun pairingWithTheComputersNameAndTheShortCode() {
+        val port = server.localPort
+        val resolve = { n: String -> if (n == "desktop") listOf("127.0.0.1") else emptyList() }
+        val p = org.catetech.phosphor.link.data.ShortCode.pair("desktop:$port", "k7qm-4xrp",
+            resolve = resolve, allowed = { it == "127.0.0.1" || it.endsWith(".ts.net") })
+        assertEquals("127.0.0.1", p.host); assertEquals(token, p.token)
+        assertEquals("Workstation", p.name); assertEquals("desktop.tail1234.ts.net", p.dns)
+        assertTrue(seen.any { it.startsWith("POST /v1/pair") })
+        // a wrong code: the computer's own words
+        try {
+            org.catetech.phosphor.link.data.ShortCode.pair("desktop:$port", "AAAA-AAAA",
+                resolve = resolve, allowed = { it == "127.0.0.1" }); fail()
+        } catch (e: IllegalArgumentException) { assertTrue(e.message!!.startsWith("wrong or expired code")) }
+        // a name that isn't a Tailscale address is never contacted
+        try {
+            org.catetech.phosphor.link.data.ShortCode.pair("somewhere", "K7QM-4XRP",
+                resolve = { listOf("192.168.1.20") }); fail()
+        } catch (e: IllegalArgumentException) { assertTrue(e.message!!.startsWith("Can't find \"somewhere\" on Tailscale")) }
     }
 
     @Test fun picturesAndStop() {
