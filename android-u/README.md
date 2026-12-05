@@ -3,7 +3,25 @@
 **Phosphor on your phone itself.** Phosphor Link talks to the models on your computer;
 Phosphor U runs them on the phone, with no computer and no connection. U, as in you.
 
-GPL-3.0-or-later, like Phosphor. Copyright Dennis Godowsky.
+GPL-3.0-or-later, like Phosphor. Copyright Dennis Godowsky. The licences of everything inside the app
+travel with it, on its Licences screen (Settings → Licences and source); [docs/LICENSING.md](../docs/LICENSING.md#the-phone-apps-0183) explains them.
+
+**Download:** [Phosphor-U.apk](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-U.apk) (always the newest; about 340 MB, the
+voice is inside). Open the link on the phone, tap the file, allow your browser to install
+apps when Android asks. Then ⌬ Models → download Qwen3 1.7B → tap it → New chat.
+
+**Where things are:**
+
+| Path | What it does |
+|---|---|
+| `app/src/main/cpp/u_engine.cpp` | the llama.cpp engine: the model's own chat template, thought apart from the answer, earlier turns reused |
+| `app/src/main/cpp/jni.cpp` | the bridge from Kotlin to the engine |
+| `app/src/main/cpp/test/` | the engine run on a computer against a real model |
+| `app/src/main/java/org/catetech/phosphor/u/engine/` | the two engines behind one interface: `LlamaEngine.kt`, `LiteRtEngine.kt` |
+| `.../u/voice/Voice.kt` | Whisper (listening) and Kokoro (speaking) through sherpa-onnx |
+| `.../u/data/` | chats, personalities, settings (JSON in the app's private storage), the download list |
+| `.../u/UViewModel.kt`, `.../u/ui/Screens.kt` | the app's state and screens |
+| `../scripts/fetch-u-parts.sh` | fetches the voice and sherpa-onnx, pinned by SHA-256 |
 
 ## What it does
 

@@ -529,9 +529,13 @@ fun SettingsScreen(vm: UViewModel, s: UState) {
                 Text("Loaded: ${s.described}", color = Modern.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp))
                 TextButton(onClick = { s.loaded.let { vm.load(it) } }) { Text("Reload with these settings") }
             }
-            Text("Phosphor U by Cate-Tech · GPL-3.0-or-later · llama.cpp (MIT), LiteRT-LM (Apache-2.0), " +
-                 "sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0). Nothing you say or type leaves " +
-                 "this phone.", color = Modern.disabled, fontSize = 11.sp, modifier = Modifier.padding(top = 24.dp))
+            var licences by remember { mutableStateOf(false) }
+            Text("Phosphor U ${org.catetech.phosphor.u.BuildConfig.VERSION_NAME} by Cate-Tech · free software, " +
+                 "GPL-3.0-or-later. Built on llama.cpp (MIT), LiteRT-LM (Apache-2.0), sherpa-onnx (Apache-2.0), " +
+                 "Whisper (MIT) and Kokoro (Apache-2.0). Nothing you say or type leaves this phone.",
+                 color = Modern.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 24.dp))
+            TextButton(onClick = { licences = true }) { Text("Licences and source") }
+            if (licences) LicencesScreen { licences = false }
         }
     }
 }

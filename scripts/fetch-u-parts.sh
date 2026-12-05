@@ -7,6 +7,7 @@
 #   sherpa-onnx 1.13.8 for Android (Apache-2.0): runs Whisper and Kokoro on the phone
 #   Whisper tiny.en, int8 (MIT, OpenAI; converted by k2-fsa): listens
 #   Kokoro 82M v0.19, int8 (Apache-2.0, hexgrad; converted by k2-fsa): speaks
+#   LiteRT-LM 0.16.1's licence and notices, for the APK's licences screen
 # Run once before building android-u (CI runs it too). Re-running skips what's there.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,6 +50,14 @@ if [ ! -f "$voice/kokoro/model.int8.onnx" ]; then
     mv "$tmp/kokoro-int8-en-v0_19" "$voice/kokoro"
     rm -f "$voice/kokoro/README.md"
     rm -rf "$tmp"
+fi
+# LiteRT-LM's licence and third-party notices travel inside the APK (Apache-2.0 asks it);
+# they come from the same pinned library Gradle builds with
+lic="$app/src/main/assets/licenses/litert-lm"
+if [ ! -f "$lic/THIRD_PARTY_NOTICE.txt" ]; then
+    l=$(fetch https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/litertlm-android/0.16.1/litertlm-android-0.16.1.aar e407719c1a29f2685fcb6aa3feea0b9f7155fe316c66dae053c1b5b2f54cda73)
+    mkdir -p "$lic"
+    unzip -o -q -j "$l" LICENSE THIRD_PARTY_NOTICE.txt -d "$lic"
 fi
 echo "Phosphor U's parts are in place:"
 du -sh "$app/libs" "$voice/whisper" "$voice/kokoro"

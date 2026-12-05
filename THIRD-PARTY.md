@@ -57,6 +57,8 @@ Built into the APK; every one is under a licence that allows it inside a GPL-3.0
 
 ## In Phosphor U (android-u/, since 0.18.3)
 
+Each phone app also carries these notices and licence texts inside its APK (`assets/licenses/`, on its Licences screen): docs/LICENSING.md says which and why.
+
 Built into the APK; every one is under a licence that allows it inside a GPL-3.0 app.
 
 | Part | Licence | Used for |
