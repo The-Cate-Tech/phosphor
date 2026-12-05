@@ -255,3 +255,15 @@ def test_after_a_link_unload_the_phone_can_load_again(app, win):
     assert bg(lambda: host.load(prof.name, timeout=25)) == prof.name
     assert pump(app, lambda: win.server_online(), 10) and win._unloaded is None
     assert {m["id"]: m for m in bg(host.models)}[prof.name]["loaded"] is True
+
+
+def test_engine_window_closed_mid_update_is_left_alone(app, win):
+    """crashes.log, 0.18.0: the llama.cpp update kept writing to the ENGINE window after
+    it was closed and deleted."""
+    from shiboken6 import delete
+    from phosphor.ui.enginedlg import EngineDialog
+    d = EngineDialog(win)
+    line = d._line
+    delete(d)
+    line("still downloading")  # no RuntimeError
+    line(None)

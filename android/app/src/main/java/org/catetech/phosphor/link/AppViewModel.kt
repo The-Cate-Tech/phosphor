@@ -295,10 +295,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         io { api?.models() }?.let { m -> _state.update { it.copy(models = m) } }
     }
 
-    fun loadModel(id: String) = viewModelScope.launch {
+    fun loadModel(id: String, picture: Boolean = false) = viewModelScope.launch {
         _state.update { it.copy(loadingModel = id) }
-        io { api?.load(id) }
-        _state.update { it.copy(loadingModel = null) }
+        val ok = io { api?.load(id); true } == true
+        _state.update { it.copy(loadingModel = null,
+            notice = if (ok && picture) "🖼 now draws with $id" else it.notice) }
         io { api?.status() }?.let { st -> _state.update { it.copy(status = st) } }
         refreshModels()
     }

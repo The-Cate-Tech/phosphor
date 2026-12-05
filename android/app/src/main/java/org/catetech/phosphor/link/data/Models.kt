@@ -29,7 +29,7 @@ val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputVa
 @Serializable data class ModelEntry(
     val id: String, val engine: String = "", val loaded: Boolean = false,
     val size_gb: Double? = null, val params: String? = null, val quant: String? = null,
-    val runs: Boolean = true, val note: String = "")
+    val runs: Boolean = true, val note: String = "", val kind: String = "chat")
 
 @Serializable data class ModelList(val data: List<ModelEntry> = emptyList())
 

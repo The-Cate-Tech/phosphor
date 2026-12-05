@@ -441,6 +441,25 @@ fun ChatScreen(vm: AppViewModel, s: UiState) {
 }
 
 @Composable
+private fun ModelRow(vm: AppViewModel, s: UiState, m: org.catetech.phosphor.link.data.ModelEntry) {
+    Row(Modifier.fillMaxWidth()
+        .clickable(enabled = m.runs && !m.loaded && s.loadingModel == null) { vm.loadModel(m.id, m.kind == "picture") }
+        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(m.id, color = if (m.runs) Modern.text else Modern.disabled, fontSize = 15.sp,
+                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(m.params, m.quant, m.size_gb?.let { "%.1f GB".format(it) },
+                               m.engine.ifBlank { null }.takeIf { m.kind != "picture" },
+                               m.note.ifBlank { null })
+                .joinToString(" · "), color = Modern.dim, fontSize = 12.sp, maxLines = 1,
+                 overflow = TextOverflow.Ellipsis)
+        }
+        if (m.loaded) Text(if (m.kind == "picture") "chosen" else "loaded", color = Modern.green, fontSize = 12.sp)
+    }
+    HorizontalDivider(color = Modern.edge.copy(alpha = 0.5f))
+}
+
+@Composable
 private fun Chip(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Text(label, color = if (enabled) Modern.label else Modern.disabled, fontSize = 13.sp, maxLines = 1,
          overflow = TextOverflow.Ellipsis,
@@ -550,21 +569,19 @@ fun ModelSheet(vm: AppViewModel, s: UiState, onClose: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 // two engines can offer a model of the same name: keys must be unique
-                items(s.models.distinctBy { it.id + "\u0000" + it.engine }, key = { it.id + "\u0000" + it.engine }) { m ->
-                    Row(Modifier.fillMaxWidth()
-                        .clickable(enabled = m.runs && !m.loaded && s.loadingModel == null) { vm.loadModel(m.id) }
-                        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(m.id, color = if (m.runs) Modern.text else Modern.disabled, fontSize = 15.sp,
-                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(m.params, m.quant, m.size_gb?.let { "%.1f GB".format(it) },
-                                               m.engine.ifBlank { null }, m.note.ifBlank { null })
-                                .joinToString(" · "), color = Modern.dim, fontSize = 12.sp, maxLines = 1,
-                                 overflow = TextOverflow.Ellipsis)
+                val all = s.models.distinctBy { it.id + "\u0000" + it.engine }
+                val (pics, chat) = all.partition { it.kind == "picture" }
+                items(chat, key = { "c\u0000" + it.id + "\u0000" + it.engine }) { m -> ModelRow(vm, s, m) }
+                if (pics.isNotEmpty()) {
+                    item(key = "pictures-heading") {
+                        Column(Modifier.padding(top = 18.dp, bottom = 4.dp)) {
+                            Text("Picture models", color = Modern.text, fontSize = 15.sp,
+                                 fontWeight = FontWeight.SemiBold)
+                            Text("🖼 draws with the one you pick. The chat model stays loaded " +
+                                 "until a picture needs the room.", color = Modern.dim, fontSize = 12.sp)
                         }
-                        if (m.loaded) Text("loaded", color = Modern.green, fontSize = 12.sp)
                     }
-                    HorizontalDivider(color = Modern.edge.copy(alpha = 0.5f))
+                    items(pics, key = { "p\u0000" + it.id }) { m -> ModelRow(vm, s, m) }
                 }
             }
             Spacer(Modifier.height(12.dp))

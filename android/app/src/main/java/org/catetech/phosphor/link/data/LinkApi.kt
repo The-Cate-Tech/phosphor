@@ -138,8 +138,13 @@ class LinkApi(private val pairing: Pairing, private val connectTimeoutMs: Int = 
         }), onEvent)
 
     /** A picture drawn by the computer's picture engine (CH6), no chat model needed. */
-    fun picture(id: String, prompt: String, onEvent: (ChatEvent) -> Unit) =
+    fun picture(id: String, prompt: String, onEvent: (ChatEvent) -> Unit) = try {
         stream("/v1/chats/${safe(id)}/picture", obj("prompt" to prompt), onEvent)
+    } catch (e: LinkException) {
+        if (e.code != 404) throw e
+        throw LinkException(404, "Phosphor on ${pairing.name} is older than 0.18.1, which " +
+            "draws pictures for the phone. Update it there (git pull, then ./install.sh).")
+    }
 
     private fun stream(path: String, body: String, onEvent: (ChatEvent) -> Unit) {
         // no read timeout: a long thought, or a picture from CH6, can be minutes of quiet

@@ -19,6 +19,19 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.2 (2026-12-05): picture models from the phone
+
+- **Picture models in the phone's model list.** The ⌬ list now has a *Picture models*
+  section. Tapping one makes it CH6's model for 🖼, straight away. Before, the phone
+  treated it as a chat model and waited up to 15 minutes for a chat model that never came.
+- **One picture per request.** A model that called `generate_image` twice for one
+  request (gpt-oss did) drew it twice; repeats are dropped, and one answer draws at most
+  three.
+- **A phone newer than the computer says so.** 🖼 against Phosphor 0.18.0 showed
+  "no POST …/picture"; it now says to update Phosphor on the computer.
+- **Closing ENGINE during a llama.cpp update** wrote the update's lines to the closed
+  window, an error in `crashes.log`. They now go to CH2 only.
+
 ## 0.18.1 (2026-12-05): Phosphor Link fixes, pictures from the phone
 
 - **After ⏏ Unload from the phone, nothing could be loaded again.** The model list still
