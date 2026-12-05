@@ -187,6 +187,7 @@ fun ChatListScreen(vm: AppViewModel, s: UiState) {
     var deleting by remember { mutableStateOf<String?>(null) }
     var models by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    var licences by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshChats(); vm.refreshCharacters() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -206,9 +207,11 @@ fun ChatListScreen(vm: AppViewModel, s: UiState) {
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Models") }, { menu = false; models = true; vm.refreshModels() })
                     DropdownMenuItem({ Text("Unpair this phone") }, { menu = false; vm.unpair() })
+                    DropdownMenuItem({ Text("About & licences") }, { menu = false; licences = true })
                 }
             }
         }
+        if (licences) LicencesScreen { licences = false }
         HorizontalDivider(color = Modern.edge)
         if (s.chats.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

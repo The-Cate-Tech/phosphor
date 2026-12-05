@@ -46,6 +46,18 @@ Nothing yet.
   - The engine is tested on a computer against a real model
     (`android-u/app/src/main/cpp/test/host-test.sh`): thought and answer apart, no
     template tags in the answer, earlier turns reused, stop works.
+- **The phone apps carry their licences.** Each APK now holds the GPL text, where its
+  source is, and every licence and notice its parts ask for (Apache-2.0 with ZXing's
+  and LiteRT-LM's notices; the MIT lines of llama.cpp, nlohmann/json, cpp-httplib,
+  Whisper and ONNX Runtime with its third-party notices; Kokoro's licence; espeak-ng's
+  data under the GPL), shown on a Licences screen (Link: ⋮ → About & licences; U:
+  Settings). `tests/test_apk_licences.py` keeps the lists in step with the builds.
+- **Easy downloads.** Every release also carries `Phosphor-x86_64.AppImage`,
+  `Phosphor-Link.apk` and `Phosphor-U.apk` without the version in the name, so
+  `…/releases/latest/download/Phosphor-U.apk` always gives the newest; the README's new
+  **Get it** table links all three. Release notes now end with a downloads table (what
+  each file is, what it runs on) and how to install each, desktop and phone. The README
+  and both apps' READMEs gained a map of where everything is in the repository.
 - **Phosphor Link fixes**
   - The app stopped popping up an error every few seconds while the computer was out of
     reach: it says "not connected, retrying" quietly, tap for why, and catches up when

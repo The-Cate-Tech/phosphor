@@ -24,6 +24,44 @@ The welcome screen asks which you want ("Just chat" is picked to start with). La
 
 *All of these were captured in the test setup, which has no GPU: the readings are stand-ins shaped like a Ryzen 9 5900X with an RTX 4070 Ti Super and an RTX 4060 running a 30B mixture of experts. Your own numbers will differ.*
 
+## Get it
+
+Three apps from one repository. Each link always gives the newest release.
+
+| | What it does | Runs on | Download |
+|---|---|---|---|
+| **Phosphor** | the desktop app: local models, voice, the CRT instrument panel | 64-bit Linux | [Phosphor-x86_64.AppImage](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-x86_64.AppImage) · or [install from source](#install) |
+| **Phosphor Link** | your phone chats with your computer's models, over Tailscale | Android 10+, GrapheneOS | [Phosphor-Link.apk](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-Link.apk) · [how it works](android/README.md) |
+| **Phosphor U** | models on the phone itself, offline, with voice | Android 12+, 64-bit ARM | [Phosphor-U.apk](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-U.apk) · [how it works](android-u/README.md) |
+
+**Which phone app?** Link when your computer has the big models and you want them from
+anywhere; U when there's no computer, no signal, or you want it all on the phone. They
+install side by side.
+
+**On the phone:** open the link in the phone's browser, tap the downloaded APK, and allow
+the browser to install apps when Android asks (once). Updates install over the old version.
+Every file is built by GitHub from the tagged source, in public
+([the build](.github/workflows/appimage.yml)), and listed in the release's `SHA256SUMS`.
+
+**Desktop in one command** (downloads the newest AppImage, checks it, starts it):
+
+```bash
+mkdir -p ~/Applications && cd ~/Applications && curl -fLO https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-x86_64.AppImage && curl -fsSL https://github.com/The-Cate-Tech/phosphor/releases/latest/download/SHA256SUMS | grep " Phosphor-x86_64.AppImage$" | sha256sum -c - && chmod +x Phosphor-x86_64.AppImage && ./Phosphor-x86_64.AppImage
+```
+
+### What's where in this repository
+
+| Folder | What's in it |
+|---|---|
+| [`phosphor/`](phosphor) | the desktop app (Python, Qt): the engine loop, tools, Link server, characters; `phosphor/ui/` is the window |
+| [`android/`](android) | Phosphor Link, the phone client (Kotlin, Jetpack Compose) |
+| [`android-u/`](android-u) | Phosphor U, models on the phone (Kotlin, plus a C++ llama.cpp engine in `app/src/main/cpp/`) |
+| [`scripts/`](scripts) | install, release, AppImage and offline-pack builders; `fetch-u-parts.sh` for Phosphor U's voice |
+| [`tests/`](tests) | about 700 tests: `QT_QPA_PLATFORM=offscreen python -m pytest` |
+| [`docs/`](docs) | [why each choice was made](docs/DECISIONS.md), [the Link API](docs/LINK-API.md), [how to test by hand](docs/TESTING.md), [history](docs/HISTORY.md), [roadmap](docs/ROADMAP.md) |
+| [`data/`](data) | the icons: `phosphor.svg` (the P), `phosphor-u.svg` (Phosphor U's U) |
+| [`CHANGELOG.md`](CHANGELOG.md) | what changed in every version, and why |
+
 ## Install
 
 Three ways, the same Phosphor:
@@ -785,7 +823,7 @@ Phosphor is free software: you can redistribute it and/or modify it under the te
 
 Copyright (C) 2026 Dennis Godowsky. "Phosphor by Cate-Tech" and the logo are not covered by the GPL: a fork you distribute needs its own name ([TRADEMARKS.md](TRADEMARKS.md)). Why GPL-3.0, what every part is licensed under, and how the tests keep that true: [docs/LICENSING.md](docs/LICENSING.md). `/licence` says the short version. Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-The AppImage's release page carries `Phosphor-<version>-sources.tar`, the source of the GPL and LGPL parts inside it, and [THIRD-PARTY.md](THIRD-PARTY.md) has the written offer. Releases before 0.12 were private development builds and aren't offered ([why](docs/LICENSING.md#development-before-012)). The source history is all public, and every version is in [CHANGELOG.md](CHANGELOG.md).
+Phosphor Link and Phosphor U are GPL-3.0-or-later too; each APK carries its own licence texts and notices, shown on its Licences screen ([how](docs/LICENSING.md#the-phone-apps-0183)). The AppImage's release page carries `Phosphor-<version>-sources.tar`, the source of the GPL and LGPL parts inside it, and [THIRD-PARTY.md](THIRD-PARTY.md) has the written offer. Releases before 0.12 were private development builds and aren't offered ([why](docs/LICENSING.md#development-before-012)). The source history is all public, and every version is in [CHANGELOG.md](CHANGELOG.md).
 
 Phosphor is written by Dennis Godowsky with Claude (Anthropic) as a programming assistant. Commits say so.
 

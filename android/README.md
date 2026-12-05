@@ -11,7 +11,20 @@ analytics, no crash reporting. It talks to one thing: your computer, over Tailsc
 refuses any address that isn't Tailscale's (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`,
 `*.ts.net`).
 
-GPL-3.0-or-later, like Phosphor. Copyright Dennis Godowsky.
+GPL-3.0-or-later, like Phosphor. Copyright Dennis Godowsky. The licences of everything inside the app
+travel with it, on its Licences screen (⋮ → About & licences); [docs/LICENSING.md](../docs/LICENSING.md#the-phone-apps-0183) explains them.
+
+**Download:** [Phosphor-Link.apk](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-Link.apk) (always the newest; every version
+is on the [releases page](https://github.com/The-Cate-Tech/phosphor/releases)). Open the
+link on the phone, tap the file, allow your browser to install apps when Android asks.
+You need Phosphor on a computer, with Tailscale on both. For models on the phone itself,
+with no computer, see [Phosphor U](../android-u/README.md).
+
+**Where things are:** `app/src/main/java/org/catetech/phosphor/link/`: `data/LinkApi.kt`
+talks to the computer ([the API](../docs/LINK-API.md)), `data/Pairing.kt` reads the pairing
+code and refuses anything that isn't Tailscale, `data/TokenStore.kt` seals the key in the
+Keystore, `AppViewModel.kt` is the app's state, `ui/Screens.kt` the screens. The computer's
+side is `phosphor/link.py` and `phosphor/link_chats.py`.
 
 ## Pairing
 
@@ -96,7 +109,7 @@ release is published without an APK, and the build log says so.
 
 ## Installing on GrapheneOS
 
-Download `Phosphor-Link-VERSION.apk` from the release and open it. GrapheneOS asks you to
+Download [Phosphor-Link.apk](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-Link.apk) (or `Phosphor-Link-VERSION.apk` from a release) and open it. GrapheneOS asks you to
 allow installs from that app (your browser or file manager) the first time. Check it
 first if you like: `sha256sum -c SHA256SUMS --ignore-missing` on a computer.
 
