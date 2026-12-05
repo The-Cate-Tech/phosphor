@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dennis Godowsky
 """Phosphor: a retro voice front-end for the Strata local LLM engine."""
 
-__version__ = "0.18.4"
+__version__ = "0.18.5"
 
 # Every request Phosphor makes says only this: which program, which release (major.minor,
 # as Wikimedia's User-Agent policy asks: name/version (contact)), and where it comes
