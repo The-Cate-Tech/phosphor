@@ -1170,3 +1170,29 @@ printing to them.
 **Tidy the format, never the writing.** A small model formats a script loosely: names
 in ordinary case, action in parentheses, a heading in brackets. The rules are
 mechanical, so code fixes them on export; the words stay the model's and yours.
+
+## 0.18.6: the phone apps move out
+
+**Each app in its own repository, with its history.** `android/` and `android-u/` moved
+to [phosphor-link](https://github.com/The-Cate-Tech/phosphor-link) and [phosphor-u](https://github.com/The-Cate-Tech/phosphor-u) with `git subtree split`, so every commit
+that touched them came along with its message. Reasons:
+
+- **Releases at their own pace.** An app fix no longer needs a Phosphor release, and a
+  Phosphor release no longer builds a 340 MB APK.
+- **Builds that fit.** Phosphor is Python; Phosphor U needs the NDK, pinned binary parts
+  and Kotlin 2.2. Each repository's CI now builds only what it holds.
+- **Pages people can find.** Each app has a README with screenshots, its own decisions,
+  changelog and licensing, and its own issues.
+
+**Versions continue, they don't restart.** Android refuses an update whose `versionCode`
+is lower than the installed one; installed apps are 1805. Both apps go on from 0.18.6,
+and from here each moves at its own pace. The Link API's version (`api` in
+`GET /v1/link`) is what ties Link to Phosphor, not the app's version number.
+
+**Same package names, same key.** Installed copies update in place and keep their
+pairing, chats and models.
+
+**Phosphor keeps the computer's side.** `phosphor/link.py`, `linkhost.py`,
+`link_chats.py`, `docs/LINK-API.md` and `scripts/link-e2e.py` stay here: they are
+Phosphor, and the API document is the contract both sides read.
+

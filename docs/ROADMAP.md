@@ -5,26 +5,21 @@ reasons behind each choice go in DECISIONS.md once it is built.
 
 ## Next
 
-1. **Phosphor Link for Android** (`android/`, in this repository): the chat app for
-   0.17.0's chats. Pairing by QR (glare-proof) or by hand, the computer remembered by its
-   Tailscale name as well as its address, the token in the Android Keystore; a chat list;
-   a chat with bubbles, streaming, a model chip and a thinking chip; tool steps as small
-   collapsible lines; pictures inline; loading and unloading models. The look of the
-   Simple view in MODERN's colours, the new icon. Built by GitHub with each release.
-2. **Network view:** which programs Phosphor started hold network connections, read from
+1. **Network view:** which programs Phosphor started hold network connections, read from
    /proc, so you can see whether a model (or its engine) reaches out on its own. Dennis
    planned to measure this for Qwen-family models.
-3. **Pictures, from 0.14's list:** PICK FOR ME for picture models (Z-Image Turbo,
+2. **Pictures, from 0.14's list:** PICK FOR ME for picture models (Z-Image Turbo,
    Apache-2.0, as a one-press starter set), CH6's memory as its own row on CH5, and seconds
    per picture in `/bench`.
-4. **Tested only against stand-ins so far:** MTP with a real `-MTP` model, Strata with a
+3. **Tested only against stand-ins so far:** MTP with a real `-MTP` model, Strata with a
    card switched off, CH4's drive measurement with LM Studio and Strata. Each needs one
    run on real hardware.
-5. **Where people install from:** Flathub, or a repository of Cate-Tech's own.
+4. **Where people install from:** Flathub, or a repository of Cate-Tech's own.
 
 Built, for the record: 0.16.0 (the Simple view and SearXNG, from Grok's handoff; see
 CHANGELOG and DECISIONS), 0.16.x (pictures from the chat, the drive in CH4, the audit,
-the icon), 0.17.0 (Link chats on the computer).
+the icon), 0.17.0 (Link chats on the computer), 0.17.0 to 0.18.5 (Phosphor Link and Phosphor U,
+now in their own repositories: [Link](https://github.com/The-Cate-Tech/phosphor-link), [U](https://github.com/The-Cate-Tech/phosphor-u)).
 
 ## Ideas, not yet decided
 

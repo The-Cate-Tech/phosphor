@@ -7,14 +7,11 @@
 #   Phosphor-VERSION-sources.tar             the source of everything inside it (the GPL
 #                                            asks for it beside the binary)
 #   Phosphor-VERSION-x86_64.AppImage.sha256  checksums of both
-#   Phosphor-U-VERSION.apk                    models on the phone itself (0.18.3+), when the
-#                                             release key is in the secrets
-#   Phosphor-Link-VERSION.apk                 the Android app (0.17.0+), when the
-#                                            release key is in the repository's secrets
-#   Phosphor-x86_64.AppImage, Phosphor-Link.apk, Phosphor-U.apk
-#                                            the same files without the version, so
-#                                            /releases/latest/download/NAME is always
-#                                            the newest (the README links these)
+#   Phosphor-x86_64.AppImage                 the same file without the version, so
+#                                            /releases/latest/download/Phosphor-x86_64.AppImage
+#                                            is always the newest (the README links it)
+# The phone apps are released from their own repositories since 0.18.6:
+# The-Cate-Tech/phosphor-link and The-Cate-Tech/phosphor-u. The notes link them.
 # The release notes are that version's CHANGELOG.md entry (scripts/release_notes.py),
 # then a downloads table and how to install each file.
 #
@@ -63,14 +60,10 @@ jobs:
             echo "| File | What it is | Runs on |"
             echo "|---|---|---|"
             echo "| [\`Phosphor-$V-x86_64.AppImage\`]($R/Phosphor-$V-x86_64.AppImage) | **Phosphor**, the desktop app: one file, nothing to install | 64-bit Intel/AMD Linux (Rocky, Fedora, Ubuntu, Mint, Debian, Arch…) |"
-            echo "| [\`Phosphor-Link-$V.apk\`]($R/Phosphor-Link-$V.apk) | **Phosphor Link**: chat with your computer's models from your phone, over Tailscale | Android 10+ (GrapheneOS too) |"
-            echo "| [\`Phosphor-U-$V.apk\`]($R/Phosphor-U-$V.apk) | **Phosphor U**: models on the phone itself, offline, with voice | Android 12+, 64-bit ARM |"
             echo "| \`Phosphor-$V-sources.tar\` | the source of everything inside the AppImage, as the GPL asks | |"
             echo "| \`SHA256SUMS\` | checksums of all of the above | |"
             echo
-            echo "The APKs are here when the release key is set up (android/README.md); a release without them says so in its build log."
-            echo "Every file also has a name without the version, so these links always give the newest:"
-            echo "\`https://github.com/${{ github.repository }}/releases/latest/download/Phosphor-x86_64.AppImage\`, \`.../Phosphor-Link.apk\`, \`.../Phosphor-U.apk\`."
+            echo "\`https://github.com/${{ github.repository }}/releases/latest/download/Phosphor-x86_64.AppImage\` is always the newest AppImage."
             echo
             echo "### Desktop: download, check, run"
             echo
@@ -80,12 +73,12 @@ jobs:
             echo
             echo "On its first start it asks before fetching anything (llama.cpp, the voice, Whisper's model). The full install from source (\`./install.sh\`, with CUDA for Whisper) is in the README."
             echo
-            echo "### Phone: install an APK"
+            echo "### On the phone"
             echo
-            echo "Open the release page on the phone, tap the APK, and allow your browser to install apps when Android asks (once). Updates install over the top: both apps are signed with the same key every release. To check a download first, on a computer: \`sha256sum -c SHA256SUMS --ignore-missing\`."
+            echo "The phone apps have their own repositories and releases:"
             echo
-            echo "- **Phosphor Link**: on the computer, \`/link on\` then \`/link pair\`; scan the code, or type the computer's name and the short code."
-            echo "- **Phosphor U**: open ⌬ Models, download Qwen3 1.7B (or import a .gguf), tap it, chat. Nothing leaves the phone."
+            echo "- [**Phosphor Link**](https://github.com/The-Cate-Tech/phosphor-link): chat with your computer's models from your phone, over Tailscale. [Phosphor-Link.apk](https://github.com/The-Cate-Tech/phosphor-link/releases/latest/download/Phosphor-Link.apk) (Android 10+, GrapheneOS too)"
+            echo "- [**Phosphor U**](https://github.com/The-Cate-Tech/phosphor-u): models on the phone itself, offline, with voice. [Phosphor-U.apk](https://github.com/The-Cate-Tech/phosphor-u/releases/latest/download/Phosphor-U.apk) (Android 12+, 64-bit ARM)"
           } >> notes.md
           cat notes.md
 
@@ -105,68 +98,11 @@ jobs:
           chmod +x dist/*.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --version
 
-      - name: Java for the Android app
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Phosphor Link for Android
-        # Tested, then built and signed with the release key from the repository's secrets
-        # (android/README.md says how to make one). Without the key there is no APK in
-        # this release: an APK signed with a throwaway key couldn't be updated later.
-        env:
-          KEYSTORE_B64: ${{ secrets.PHOSPHOR_KEYSTORE_B64 }}
-          PHOSPHOR_KEYSTORE_PASSWORD: ${{ secrets.PHOSPHOR_KEYSTORE_PASSWORD }}
-          PHOSPHOR_KEY_ALIAS: ${{ secrets.PHOSPHOR_KEY_ALIAS }}
-          PHOSPHOR_KEY_PASSWORD: ${{ secrets.PHOSPHOR_KEY_PASSWORD }}
-        run: |
-          cd android
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew --no-daemon testDebugUnitTest
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::warning::No release key in the secrets: this release has no APK (android/README.md)"
-            exit 0
-          fi
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          PHOSPHOR_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew --no-daemon assembleRelease
-          rm -f "$RUNNER_TEMP/release.jks"
-          cp app/build/outputs/apk/release/app-release.apk "../dist/Phosphor-Link-${TAG#v}.apk"
-          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          "$signer" verify --print-certs "../dist/Phosphor-Link-${TAG#v}.apk" | head -3
-
-      - name: Phosphor U for Android
-        # The models on the phone itself: llama.cpp (built here with the NDK, at the commit
-        # in android-u/app/src/main/cpp/CMakeLists.txt), LiteRT-LM, and Whisper and Kokoro
-        # (scripts/fetch-u-parts.sh, pinned by SHA-256). Same release key as Phosphor Link.
-        env:
-          KEYSTORE_B64: ${{ secrets.PHOSPHOR_KEYSTORE_B64 }}
-          PHOSPHOR_KEYSTORE_PASSWORD: ${{ secrets.PHOSPHOR_KEYSTORE_PASSWORD }}
-          PHOSPHOR_KEY_ALIAS: ${{ secrets.PHOSPHOR_KEY_ALIAS }}
-          PHOSPHOR_KEY_PASSWORD: ${{ secrets.PHOSPHOR_KEY_PASSWORD }}
-        run: |
-          scripts/fetch-u-parts.sh
-          cd android-u
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew --no-daemon testDebugUnitTest
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::warning::No release key in the secrets: this release has no Phosphor U APK"
-            exit 0
-          fi
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          PHOSPHOR_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew --no-daemon assembleRelease
-          rm -f "$RUNNER_TEMP/release.jks"
-          cp app/build/outputs/apk/release/app-release.apk "../dist/Phosphor-U-${TAG#v}.apk"
-          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          "$signer" verify --print-certs "../dist/Phosphor-U-${TAG#v}.apk" | head -3
-
       - name: Names without the version
-        # /releases/latest/download/Phosphor-U.apk (and the others) always give the newest:
-        # the README links these. Same bytes as the versioned files, in SHA256SUMS too.
+        # /releases/latest/download/Phosphor-x86_64.AppImage always gives the newest: the
+        # README links it. Same bytes as the versioned file, in SHA256SUMS too.
         run: |
           cp "dist/Phosphor-${TAG#v}-x86_64.AppImage" dist/Phosphor-x86_64.AppImage
-          [ -f "dist/Phosphor-Link-${TAG#v}.apk" ] && cp "dist/Phosphor-Link-${TAG#v}.apk" dist/Phosphor-Link.apk || true
-          [ -f "dist/Phosphor-U-${TAG#v}.apk" ] && cp "dist/Phosphor-U-${TAG#v}.apk" dist/Phosphor-U.apk || true
           ls -la dist
 
       - name: SHA256SUMS
@@ -176,7 +112,7 @@ jobs:
         run: |
           curl -fsSL -o "dist/phosphor-$TAG.tar.gz" \
             "https://github.com/${{ github.repository }}/archive/refs/tags/$TAG.tar.gz"
-          ( cd dist && sha256sum *.AppImage *-sources.tar $(ls *.apk 2>/dev/null) "phosphor-$TAG.tar.gz" > SHA256SUMS )
+          ( cd dist && sha256sum *.AppImage *-sources.tar "phosphor-$TAG.tar.gz" > SHA256SUMS )
           rm "dist/phosphor-$TAG.tar.gz"  # GitHub already offers it on the release page
           cat dist/SHA256SUMS
 

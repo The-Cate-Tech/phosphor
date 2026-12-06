@@ -44,38 +44,12 @@ picks up keep the same licences unless their projects change them, and
 The AppImage also carries CPython 3.12 from python-build-standalone (PSF-2.0, with the
 licences of the libraries it bundles inside it) and the AppImage runtime (MIT).
 
-## In the Android app, Phosphor Link (android/, since 0.17.0)
+## In the phone apps
 
-Built into the APK; every one is under a licence that allows it inside a GPL-3.0 app.
-
-| Library | Licence | Used for |
-|---|---|---|
-| AndroidX (Activity, Lifecycle) and Jetpack Compose with Material 3 | Apache-2.0 | the screens |
-| Kotlin standard library, kotlinx.coroutines | Apache-2.0 | the language, background work |
-| kotlinx.serialization | Apache-2.0 | reading the computer's answers |
-| ZXing core and zxing-android-embedded | Apache-2.0 | scanning the pairing code, without Google Play services |
-
-## In Phosphor U (android-u/, since 0.18.3)
-
-Each phone app also carries these notices and licence texts inside its APK (`assets/licenses/`, on its Licences screen): docs/LICENSING.md says which and why.
-
-Built into the APK; every one is under a licence that allows it inside a GPL-3.0 app.
-
-| Part | Licence | Used for |
-|---|---|---|
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13019 (with ggml, its common library, minja/Jinja, nlohmann/json) | MIT | running GGUF models on the phone's CPU |
-| ARM KleidiAI (through ggml) | Apache-2.0 | fast quantized maths on ARM |
-| [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) 0.16.1 for Android, with LiteRT | Apache-2.0 | running `.litertlm` models on the GPU or CPU |
-| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.8 for Android | Apache-2.0 | running Whisper and Kokoro |
-| ONNX Runtime (inside sherpa-onnx) | MIT | the neural-network runtime under sherpa-onnx |
-| Whisper tiny.en (OpenAI; ONNX int8 conversion by k2-fsa) | MIT | listening |
-| Kokoro 82M v0.19 (hexgrad; ONNX int8 conversion by k2-fsa) | Apache-2.0 | speaking |
-| espeak-ng data (inside the Kokoro package) | GPL-3.0-or-later | turning words into sounds for Kokoro; source: https://github.com/espeak-ng/espeak-ng |
-| gson | Apache-2.0 | used by LiteRT-LM |
-| AndroidX, Jetpack Compose with Material 3, Kotlin, kotlinx.coroutines, kotlinx.serialization | Apache-2.0 | the app itself |
-
-The large parts are fetched at build time by `scripts/fetch-u-parts.sh`, pinned by
-SHA-256; llama.cpp by CMake at a pinned commit.
+Phosphor Link and Phosphor U have their own repositories since 0.18.6; each lists the
+parts inside its APK, with their licences, in its `docs/LICENSING.md`:
+[Phosphor Link's](https://github.com/The-Cate-Tech/phosphor-link/blob/main/docs/LICENSING.md),
+[Phosphor U's](https://github.com/The-Cate-Tech/phosphor-u/blob/main/docs/LICENSING.md).
 
 ## Fonts shipped with Phosphor (/font)
 

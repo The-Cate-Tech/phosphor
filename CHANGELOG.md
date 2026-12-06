@@ -19,6 +19,21 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.6 (2026-12-06): the phone apps get their own repositories
+
+- **Phosphor Link and Phosphor U moved to their own repositories**, each with its whole
+  history: [phosphor-link](https://github.com/The-Cate-Tech/phosphor-link) and [phosphor-u](https://github.com/The-Cate-Tech/phosphor-u). Each has its own README with
+  screenshots, its own reasons for every decision (`docs/DECISIONS.md`), changelog,
+  licensing page and releases. Download links:
+  [Phosphor-Link.apk](https://github.com/The-Cate-Tech/phosphor-link/releases/latest/download/Phosphor-Link.apk),
+  [Phosphor-U.apk](https://github.com/The-Cate-Tech/phosphor-u/releases/latest/download/Phosphor-U.apk). Same package names and
+  release key, so phones with 0.18.5 update in place.
+- Phosphor's releases carry the AppImage, its sources and `SHA256SUMS`; the release notes
+  and the README's **Get it** table link the apps' own releases. `android/`,
+  `android-u/`, `scripts/fetch-u-parts.sh`, `data/phosphor-u.svg` and
+  `tests/test_apk_licences.py` went with the apps.
+- Nothing changed for the computer's side: `/link` and the Link API are the same.
+
 ## 0.18.5 (2026-12-05): Phosphor U's Models crash fixed; video models on a real card
 
 - **Phosphor U closed when you opened Models**, every time, once a model was

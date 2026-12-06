@@ -26,13 +26,13 @@ The welcome screen asks which you want ("Just chat" is picked to start with). La
 
 ## Get it
 
-Three apps from one repository. Each link always gives the newest release.
+Three apps, each in its own repository. Each download link always gives the newest release.
 
 | | What it does | Runs on | Download |
 |---|---|---|---|
-| **Phosphor** | the desktop app: local models, voice, the CRT instrument panel | 64-bit Linux | [Phosphor-x86_64.AppImage](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-x86_64.AppImage) · or [install from source](#install) |
-| **Phosphor Link** | your phone chats with your computer's models, over Tailscale | Android 10+, GrapheneOS | [Phosphor-Link.apk](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-Link.apk) · [how it works](android/README.md) |
-| **Phosphor U** | models on the phone itself, offline, with voice | Android 12+, 64-bit ARM | [Phosphor-U.apk](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-U.apk) · [how it works](android-u/README.md) |
+| **Phosphor** (this repository) | the desktop app: local models, voice, the CRT instrument panel | 64-bit Linux | [Phosphor-x86_64.AppImage](https://github.com/The-Cate-Tech/phosphor/releases/latest/download/Phosphor-x86_64.AppImage) · or [install from source](#install) |
+| **Phosphor Link** | your phone chats with your computer's models, over Tailscale | Android 10+, GrapheneOS | [Phosphor-Link.apk](https://github.com/The-Cate-Tech/phosphor-link/releases/latest/download/Phosphor-Link.apk) · [its repository](https://github.com/The-Cate-Tech/phosphor-link) |
+| **Phosphor U** | models on the phone itself, offline, with voice | Android 12+, 64-bit ARM | [Phosphor-U.apk](https://github.com/The-Cate-Tech/phosphor-u/releases/latest/download/Phosphor-U.apk) · [its repository](https://github.com/The-Cate-Tech/phosphor-u) |
 
 **Which phone app?** Link when your computer has the big models and you want them from
 anywhere; U when there's no computer, no signal, or you want it all on the phone. They
@@ -40,8 +40,11 @@ install side by side.
 
 **On the phone:** open the link in the phone's browser, tap the downloaded APK, and allow
 the browser to install apps when Android asks (once). Updates install over the old version.
-Every file is built by GitHub from the tagged source, in public
-([the build](.github/workflows/appimage.yml)), and listed in the release's `SHA256SUMS`.
+Every file is built by GitHub from the tagged source, in public (the AppImage by
+[this build](.github/workflows/appimage.yml), each APK by its own repository's), and
+listed in its release's `SHA256SUMS`. Until 0.18.5 the phone apps lived here, as
+`android/` and `android-u/`; they moved to their own repositories with their whole
+history ([why](docs/DECISIONS.md#0186-the-phone-apps-move-out)).
 
 **Desktop in one command** (downloads the newest AppImage, checks it, starts it):
 
@@ -54,12 +57,10 @@ mkdir -p ~/Applications && cd ~/Applications && curl -fLO https://github.com/The
 | Folder | What's in it |
 |---|---|
 | [`phosphor/`](phosphor) | the desktop app (Python, Qt): the engine loop, tools, Link server, characters; `phosphor/ui/` is the window |
-| [`android/`](android) | Phosphor Link, the phone client (Kotlin, Jetpack Compose) |
-| [`android-u/`](android-u) | Phosphor U, models on the phone (Kotlin, plus a C++ llama.cpp engine in `app/src/main/cpp/`) |
-| [`scripts/`](scripts) | install, release, AppImage and offline-pack builders; `fetch-u-parts.sh` for Phosphor U's voice |
+| [`scripts/`](scripts) | install, release, AppImage and offline-pack builders |
 | [`tests/`](tests) | about 700 tests: `QT_QPA_PLATFORM=offscreen python -m pytest` |
 | [`docs/`](docs) | [why each choice was made](docs/DECISIONS.md), [the Link API](docs/LINK-API.md), [how to test by hand](docs/TESTING.md), [history](docs/HISTORY.md), [roadmap](docs/ROADMAP.md) |
-| [`data/`](data) | the icons: `phosphor.svg` (the P), `phosphor-u.svg` (Phosphor U's U) |
+| [`data/`](data) | the icon: `phosphor.svg` (the P) |
 | [`CHANGELOG.md`](CHANGELOG.md) | what changed in every version, and why |
 
 ## Install
@@ -528,7 +529,7 @@ stable-diffusion.cpp adds no content filter and no watermark, and Phosphor adds 
 
 ## Phosphor Link: your phone, your other computers, over Tailscale
 
-`/link on` lets your phone (the Phosphor app for Android and GrapheneOS) or another computer use this Phosphor: chat with its models, switch between them, talk through its Whisper and hear its voice, run a benchmark and get the stats image. `/link pair` shows a QR code to scan.
+`/link on` lets your phone ([Phosphor Link](https://github.com/The-Cate-Tech/phosphor-link), for Android and GrapheneOS) or another computer use this Phosphor: chat with its models, switch between them, talk through its Whisper and hear its voice, run a benchmark and get the stats image. `/link pair` shows a QR code to scan.
 
 It listens on this computer's **Tailscale** address only (`100.x.y.z`): not on your home network, not on localhost, not on the internet. Requests from anywhere but a Tailscale address are refused, every request needs the link's token, and ten wrong tokens lock an address out for five minutes. Traffic goes over your tailnet, encrypted by WireGuard. The token lives in `~/.local/share/phosphor/link.json`, readable by you only; `/link new-token` unpairs every device. `/link off` stops it; it's off until you switch it on, and remembered.
 
@@ -540,12 +541,12 @@ The API is the OpenAI one for chat plus Phosphor's own endpoints, chats included
 
 ### Phosphor U: models on the phone itself (0.18.3)
 
-Phosphor Link borrows your computer's models. **Phosphor U** (`android-u/`, its own app
+Phosphor Link borrows your computer's models. **[Phosphor U](https://github.com/The-Cate-Tech/phosphor-u)** (its own app,
 with a **U** on the CRT) runs models on the phone, offline: llama.cpp for any `.gguf`,
 Google's LiteRT-LM for `.litertlm` on the GPU, the model's own thinking switch,
 personalities (the same ones as here, plus your own), and voice built in: Whisper
-listens, Kokoro speaks. Nothing leaves the phone. `android-u/README.md` has the details,
-and why the Tensor TPU isn't usable yet.
+listens, Kokoro speaks. Nothing leaves the phone. [Its README](https://github.com/The-Cate-Tech/phosphor-u#readme) has the
+details, and why the Tensor TPU isn't usable yet.
 
 ### Using another Phosphor's models: `/remote`
 
@@ -825,7 +826,7 @@ Phosphor is free software: you can redistribute it and/or modify it under the te
 
 Copyright (C) 2026 Dennis Godowsky. "Phosphor by Cate-Tech" and the logo are not covered by the GPL: a fork you distribute needs its own name ([TRADEMARKS.md](TRADEMARKS.md)). Why GPL-3.0, what every part is licensed under, and how the tests keep that true: [docs/LICENSING.md](docs/LICENSING.md). `/licence` says the short version. Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Phosphor Link and Phosphor U are GPL-3.0-or-later too; each APK carries its own licence texts and notices, shown on its Licences screen ([how](docs/LICENSING.md#the-phone-apps-0183)). The AppImage's release page carries `Phosphor-<version>-sources.tar`, the source of the GPL and LGPL parts inside it, and [THIRD-PARTY.md](THIRD-PARTY.md) has the written offer. Releases before 0.12 were private development builds and aren't offered ([why](docs/LICENSING.md#development-before-012)). The source history is all public, and every version is in [CHANGELOG.md](CHANGELOG.md).
+Phosphor Link and Phosphor U are GPL-3.0-or-later too; each APK carries its own licence texts and notices, shown on its Licences screen (how: [Link's](https://github.com/The-Cate-Tech/phosphor-link/blob/main/docs/LICENSING.md), [U's](https://github.com/The-Cate-Tech/phosphor-u/blob/main/docs/LICENSING.md)). The AppImage's release page carries `Phosphor-<version>-sources.tar`, the source of the GPL and LGPL parts inside it, and [THIRD-PARTY.md](THIRD-PARTY.md) has the written offer. Releases before 0.12 were private development builds and aren't offered ([why](docs/LICENSING.md#development-before-012)). The source history is all public, and every version is in [CHANGELOG.md](CHANGELOG.md).
 
 Phosphor is written by Dennis Godowsky with Claude (Anthropic) as a programming assistant. Commits say so.
 
