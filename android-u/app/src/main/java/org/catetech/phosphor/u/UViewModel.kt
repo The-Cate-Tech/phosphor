@@ -53,6 +53,7 @@ data class UState(
     val transcribing: Boolean = false,
     val notice: String? = null,
     val error: String? = null,
+    val lastCrash: String? = null,         // what went wrong the last time the app stopped
 )
 
 class UViewModel(app: Application) : AndroidViewModel(app) {
@@ -69,6 +70,7 @@ class UViewModel(app: Application) : AndroidViewModel(app) {
     private val cancelDownloads = HashMap<String, AtomicBoolean>()
 
     init {
+        _s.update { it.copy(lastCrash = CrashLog.take(app)) }
         refresh()
         val s = store.settings()
         _s.update { it.copy(settings = s) }
@@ -81,6 +83,7 @@ class UViewModel(app: Application) : AndroidViewModel(app) {
 
     fun go(screen: String) = _s.update { it.copy(screen = screen) }
     fun dismissError() = _s.update { it.copy(error = null) }
+    fun dismissCrash() = _s.update { it.copy(lastCrash = null) }
     fun dismissNotice() = _s.update { it.copy(notice = null) }
     private fun fail(msg: String) = _s.update { it.copy(error = msg) }
 
@@ -159,7 +162,7 @@ class UViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 Downloader.fetch(e.url, File(store.modelsDir, e.file), { done, total ->
                     _s.update { it.copy(downloads = it.downloads + (e.file to if (total > 0) done.toFloat() / total else -1f)) }
-                }, { flag.get() })
+                }, { flag.get() }, e.sha256)
                 _s.update { it.copy(notice = "${e.name} is downloaded. Tap it to load.") }
             } catch (t: Throwable) {
                 if (!flag.get()) fail("${e.name} didn't download: ${t.message}")
@@ -167,6 +170,12 @@ class UViewModel(app: Application) : AndroidViewModel(app) {
             _s.update { it.copy(downloads = it.downloads - e.file) }
             cancelDownloads.remove(e.file)
             refresh()
+            // nothing loaded yet (the first start): load it, so the next tap is a chat
+            if (_s.value.loaded == null && _s.value.loading == null) {
+                _s.value.models.firstOrNull { it.id == e.file }?.let {
+                    withContext(Dispatchers.Main) { load(it) }
+                }
+            }
         }
     }
 

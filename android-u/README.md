@@ -42,6 +42,10 @@ apps when Android asks. Then ⌬ Models → download Qwen3 1.7B → tap it → N
 - **Voice, on the phone.** Hold 🎙 and talk; let go and Whisper writes it down and sends
   it. 🔊 reads answers out loud with Kokoro, a sentence at a time as they arrive. Both
   are inside the APK, so they work offline from the first start.
+- **A model to start with.** The first start offers Gemma 4 E2B Heretic (3.4 GB, Apache-2.0):
+  Google's phone-sized Gemma 4 with its refusals removed by Heretic. It answers what
+  plainer models decline; that doesn't make it more accurate. One tap, checked by SHA-256,
+  and it loads itself.
 - **Models.** Import a `.gguf` or `.litertlm` you already have, or download one from the
   short list (Qwen3 1.7B and 4B, Gemma 3 4B, Qwen2.5 1.5B for LiteRT). Downloads resume
   if they're cut off.

@@ -65,3 +65,25 @@ class LogicTest {
         assertTrue(UViewModel.titleFrom("a ".repeat(40)).endsWith("…"))
     }
 }
+
+class CatalogTest {
+    @Test fun theStarterIsPinnedAndFirst() {
+        val s = org.catetech.phosphor.u.data.Catalog.starter
+        assertEquals(s, org.catetech.phosphor.u.data.Catalog.entries.first())
+        assertEquals(64, s.sha256!!.length)
+        assertTrue(s.url.startsWith("https://huggingface.co/") && !s.gated)
+    }
+
+    @Test fun catalogFilesAreUnique() {
+        val files = org.catetech.phosphor.u.data.Catalog.entries.map { it.file }
+        assertEquals(files.size, files.toSet().size)
+    }
+
+    @Test fun sha256OfAFile() {
+        val f = java.io.File.createTempFile("phosphor-u", ".bin")
+        f.writeText("abc")
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                     org.catetech.phosphor.u.data.Downloader.sha256Of(f))
+        f.delete()
+    }
+}
