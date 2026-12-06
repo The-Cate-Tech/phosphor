@@ -10,13 +10,25 @@ import java.net.URL
 /** A model worth having on a phone. `gated`: Hugging Face wants an account and a licence
  *  click first, and Phosphor never signs in for you, so the app opens the page instead. */
 data class CatalogEntry(val name: String, val about: String, val repo: String, val file: String,
-                        val approxGb: Double, val gated: Boolean = false) {
+                        val approxGb: Double, val gated: Boolean = false,
+                        val sha256: String? = null,  // checked after the download when known
+                        val starter: Boolean = false) {
     val url get() = "https://huggingface.co/$repo/resolve/main/$file"
     val page get() = "https://huggingface.co/$repo"
 }
 
 object Catalog {
+    /** Offered on the first start, before any model is on the phone. */
+    val starter get() = entries.first { it.starter }
+
     val entries = listOf(
+        CatalogEntry("Gemma 4 E2B Heretic", "llama.cpp · Google's phone-sized Gemma 4 with its " +
+                     "refusals removed (Heretic): it answers what plainer models decline, and is no " +
+                     "more accurate for it · Apache-2.0",
+                     "llmfan46/gemma-4-E2B-it-ultra-uncensored-heretic-GGUF",
+                     "gemma-4-E2B-it-ultra-uncensored-heretic-Q4_K_M.gguf", 3.4,
+                     sha256 = "b458a896b652de933a587a660c21a4b2516f936934db328ae44bbad7a4518ac5",
+                     starter = true),
         CatalogEntry("Qwen3 1.7B", "llama.cpp · thinks, with an off switch · quick on any phone",
                      "Qwen/Qwen3-1.7B-GGUF", "Qwen3-1.7B-Q8_0.gguf", 1.8),
         CatalogEntry("Qwen3 4B", "llama.cpp · thinks, with an off switch · smarter, needs 8 GB RAM",
@@ -35,7 +47,7 @@ object Catalog {
  *  network call Phosphor U makes, and only when you tap Download. */
 object Downloader {
     fun fetch(url: String, dest: File, progress: (done: Long, total: Long) -> Unit,
-              cancelled: () -> Boolean) {
+              cancelled: () -> Boolean, sha256: String? = null) {
         val part = File(dest.parentFile, dest.name + ".part")
         var done = if (part.exists()) part.length() else 0L
         var hops = 0
@@ -77,6 +89,27 @@ object Downloader {
             }
             break
         }
+        if (sha256 != null) {  // a broken or swapped download never becomes a model
+            val got = sha256Of(part, cancelled)
+            if (!got.equals(sha256, ignoreCase = true)) {
+                part.delete()
+                throw IOException("the download doesn't match its checksum (it's been deleted); try again")
+            }
+        }
         if (!part.renameTo(dest)) throw IOException("couldn't finish writing ${dest.name}")
+    }
+
+    fun sha256Of(f: File, cancelled: () -> Boolean = { false }): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { input ->
+            val buf = ByteArray(1 shl 20)
+            while (true) {
+                if (cancelled()) throw IOException("cancelled")
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 }

@@ -19,8 +19,18 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
-## 0.18.5 (2026-12-05): video models on a real card
+## 0.18.5 (2026-12-05): Phosphor U's Models crash fixed; video models on a real card
 
+- **Phosphor U closed when you opened Models**, every time, once a model was
+  downloaded: the downloaded file and its entry in the download list used the same
+  key in one list, and Compose stops the app on a repeated key. They're kept apart now.
+  Phosphor U also keeps a crash report and shows it at the next start, like Link.
+- **A model to start with.** Phosphor U's first start offers Gemma 4 E2B Heretic (Google's
+  phone-sized Gemma 4 with its refusals removed, Apache-2.0, 3.4 GB) as one tap; it loads
+  itself when the download is done. Too big to ship inside the APK (GitHub takes files up
+  to 2 GB), and no Heretic model exists for LiteRT, so it's a GGUF on llama.cpp.
+- **Downloads are checked.** A model with a known SHA-256 is checked before it becomes a
+  model; a broken or swapped download is deleted and said so.
 - **LTX-2.5's encoder under any name.** A community GGUF of LTX-2.5's Gemma 4 encoder
   (`gemma4_12b_ltx25_uncensored-Q8_0.gguf`) showed in MODEL as "a video model CH6 can't
   run", and LTX-2.5 kept asking for the 26 GB encoder it already had. Any file that says

@@ -94,6 +94,22 @@ fun App(vm: UViewModel) {
                 .padding(bottom = 96.dp, start = 16.dp, end = 16.dp).clip(RoundedCornerShape(12.dp))
                 .background(Modern.select).padding(horizontal = 16.dp, vertical = 10.dp))
         }
+        s.lastCrash?.let { report ->
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+            AlertDialog(onDismissRequest = vm::dismissCrash, containerColor = Modern.face,
+                title = { Text("Phosphor U stopped last time") },
+                text = { Column {
+                    Text("This is what went wrong. It stays on this phone; copy it into a bug " +
+                         "report if you like.", color = Modern.label, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(report.lineSequence().take(14).joinToString("\n"), color = Modern.dim,
+                         fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                } },
+                confirmButton = { TextButton(onClick = {
+                    clip.setText(androidx.compose.ui.text.AnnotatedString(report)); vm.dismissCrash()
+                }) { Text("Copy") } },
+                dismissButton = { TextButton(onClick = vm::dismissCrash) { Text("Close") } })
+        }
         s.error?.let { msg ->
             AlertDialog(onDismissRequest = vm::dismissError, containerColor = Modern.face,
                 confirmButton = { TextButton(onClick = vm::dismissError) { Text("OK") } },
@@ -163,12 +179,13 @@ fun ChatsScreen(vm: UViewModel, s: UState) {
         Spacer(Modifier.height(8.dp))
         HorizontalDivider(color = Modern.edge)
         LazyColumn(Modifier.weight(1f)) {
+            if (s.models.isEmpty() && s.loaded == null) item { StarterCard(vm, s) }
             if (s.chats.isEmpty()) item {
                 Text(if (s.models.isEmpty()) "Everything here runs on this phone, offline. Start with ⌬ Models: " +
                     "download one, or import a .gguf you already have."
                 else "No chats yet. Everything stays on this phone.", color = Modern.dim, modifier = Modifier.padding(16.dp))
             }
-            items(s.chats, key = { it.id }) { c ->
+            items(s.chats.distinctBy { it.id }, key = { it.id }) { c ->
                 Column(Modifier.fillMaxWidth().pointerInput(c.id) {
                     detectTapGestures(onTap = { vm.open(c) }, onLongPress = { deleting = c })
                 }.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -187,6 +204,30 @@ fun ChatsScreen(vm: UViewModel, s: UState) {
             title = { Text("Delete \"${c.title}\"?") },
             confirmButton = { TextButton(onClick = { vm.deleteChat(c); deleting = null }) { Text("Delete", color = Modern.red) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+    }
+}
+
+/** The first start: one model to begin with, a tap away (too big to ship inside the APK). */
+@Composable
+private fun StarterCard(vm: UViewModel, s: UState) {
+    val e = Catalog.starter
+    val progress = s.downloads[e.file]
+    Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(Modern.face)
+        .padding(16.dp)) {
+        Text("Start with a model", color = Modern.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text("${e.name}, ${e.approxGb} GB: ${e.about}", color = Modern.dim, fontSize = 13.sp,
+             modifier = Modifier.padding(vertical = 6.dp))
+        Text("Downloaded from Hugging Face once, checked, then everything runs on this phone. " +
+             "Wi-Fi recommended.", color = Modern.dim, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        if (progress != null) {
+            if (progress >= 0) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton(onClick = { vm.cancelDownload(e.file) }) { Text("Cancel") }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.download(e) }) { Text("Download it") }
+            TextButton(onClick = { vm.go("models") }) { Text("Other models") }
+        }
     }
 }
 
@@ -337,7 +378,7 @@ fun ModelsScreen(vm: UViewModel, s: UState) {
                 Text("None yet. Download one below, or import a .gguf or .litertlm you already have.",
                      color = Modern.dim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
             }
-            items(s.models, key = { it.id }) { m ->
+            items(s.models, key = { "have:" + it.id }) { m ->
                 var menu by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().clickable(enabled = s.loading == null && s.loaded?.id != m.id) { vm.load(m) }
                     .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -374,7 +415,7 @@ fun ModelsScreen(vm: UViewModel, s: UState) {
                 Text("From Hugging Face, only when you tap. Phosphor U makes no other connection.",
                      color = Modern.dim, fontSize = 12.sp)
             }
-            items(Catalog.entries, key = { it.file }) { e ->
+            items(Catalog.entries, key = { "get:" + it.file }) { e ->
                 val have = s.models.any { it.id == e.file }
                 val progress = s.downloads[e.file]
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -416,7 +457,7 @@ fun PersonasScreen(vm: UViewModel, s: UState) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Personalities", "who the model is in a chat", back = { vm.go("chats") })
         LazyColumn(Modifier.weight(1f)) {
-            items(s.personas, key = { it.id }) { p ->
+            items(s.personas.distinctBy { it.id }, key = { it.id }) { p ->
                 Column(Modifier.fillMaxWidth().clickable { editing = p }.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(p.name + if (p.builtIn) "" else "  ·  yours", color = Modern.text, fontSize = 16.sp)
                     Text(p.prompt.ifBlank { "No instructions: the model as it is." }, color = Modern.dim, fontSize = 13.sp,
