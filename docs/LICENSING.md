@@ -124,30 +124,14 @@ offers that VAE on its own, only for a Qwen Image 2.1 file already in your folde
 | CC BY credit for LibriTTS-R | THIRD-PARTY.md |
 | No warranty, stated | GPL sections 15 and 16, and `/licence` |
 
-## The phone apps (0.18.3)
+## The phone apps
 
-Phosphor Link and Phosphor U are GPL-3.0-or-later too, and each APK is its own
-distribution, so each carries everything the licences of its parts ask, inside the APK
-(`assets/licenses/`), shown on a **Licences** screen (Link: ⋮ → About & licences; U:
-Settings → Licences and source):
-
-| obligation | how |
-|---|---|
-| The GPL text goes with the app | `COPYING.txt`, the same text as `LICENSE` (the test checks they're identical) |
-| Where the source is | `NOTICES.md` names the repository and the version's tag; GitHub's build log shows the APK made from it. Phosphor U's native code is built from llama.cpp's source at a pinned commit; its fetched parts are pinned by SHA-256 (`scripts/fetch-u-parts.sh`) |
-| Apache-2.0: the licence, and any NOTICE file | `Apache-2.0.txt`; ZXing's `NOTICE` (Link); LiteRT-LM's `LICENSE` and its 2 MB `THIRD_PARTY_NOTICE.txt` (U, taken from the pinned library itself) |
-| MIT: each copyright line with the permission notice | `MIT-and-public-domain.txt` (U): llama.cpp/ggml, nlohmann/json, cpp-httplib, Whisper, and subprocess.h's public-domain dedication, copied from their own files |
-| ONNX Runtime's own third-party notices (protobuf, abseil and more, inside sherpa-onnx) | `onnxruntime/LICENSE` and `onnxruntime/ThirdPartyNotices.txt`, from ONNX Runtime 1.28.0's release (the library inside sherpa-onnx 1.13.8 is 1.28.2, whose notices weren't published apart from it) |
-| GPL data inside the app: espeak-ng's dictionaries (U, with Kokoro) | covered by `COPYING.txt`; `NOTICES.md` names espeak-ng's source |
-| The models | Kokoro's licence is `voice/kokoro/LICENSE` in the APK; Whisper's is in the MIT file. Models you download carry their own licence on their pages |
-
-Every part allows being inside a GPL-3.0 app: Apache-2.0, MIT and public domain flow into
-GPL-3.0; espeak-ng's data is GPL-3.0 itself.
-
-`tests/test_apk_licences.py` fails when a library is added to either app without a line
-in its `NOTICES.md`, when a file `NOTICES.md` names is missing, when `COPYING.txt` differs
-from `LICENSE`, or when the LiteRT-LM or llama.cpp versions in the build and the notices
-disagree.
+Phosphor Link and Phosphor U are GPL-3.0-or-later too. Since 0.18.6 each is in its own
+repository, and each repository's `docs/LICENSING.md` says what its APK holds and carries
+(the GPL text, where the source is, every licence and notice its parts ask for, on its
+Licences screen), and how its build checks that before every release:
+[Phosphor Link's](https://github.com/The-Cate-Tech/phosphor-link/blob/main/docs/LICENSING.md),
+[Phosphor U's](https://github.com/The-Cate-Tech/phosphor-u/blob/main/docs/LICENSING.md).
 
 ## Keeping it true
 

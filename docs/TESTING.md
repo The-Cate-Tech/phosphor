@@ -27,21 +27,11 @@ say so in the `/testlog` note.
       on an empty PHOSPHOR tab with the guide.
 - [ ] Follow `/start` to the end. Every step should tick by itself as you do it.
 
-## New in 0.18.3: Phosphor U
+## The phone apps
 
-On the computer, the engine against a real model (Qwen3 1.7B is ideal):
-`android-u/app/src/main/cpp/test/host-test.sh MODEL.gguf` prints "all passed".
-
-On the phone (Phosphor-U-VERSION.apk):
-
-1. Models → Download Qwen3 1.7B (or Import a .gguf you have). Tap it: "loaded".
-2. New chat: "What is 17 times 23?" with Thinking Medium: a "Thought (N words)" line, then
-   the answer. Thinking Off: no thought line.
-3. ■ during a long answer stops it at once.
-4. Hold 🎙, say something, let go: it's written down and sent. 🔊 on: the answer is read
-   out a sentence at a time.
-5. Personalities → tap Creative → Save: "Creative (mine)" appears; pick it in a chat.
-6. A .litertlm (Qwen2.5 1.5B from the list): loads on the GPU (Settings says which).
+Phosphor Link and Phosphor U are tested in their own repositories since 0.18.6
+([Link](https://github.com/The-Cate-Tech/phosphor-link), [U](https://github.com/The-Cate-Tech/phosphor-u)). On the computer's side, `scripts/link-e2e.py` (under 0.17.0 below) plays the
+phone against a real model.
 
 ## New in 0.13.0
 

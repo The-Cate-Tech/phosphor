@@ -8,7 +8,7 @@ Start any llama-server with a small chat model that can call tools (Qwen3 1.7B i
 then:
     python3 scripts/link-e2e.py [http://127.0.0.1:18080]
 or, to leave the server running for the Android app's own client test
-(android/app/src/test/.../RealServerTest.kt), which prints its pairing code:
+(RealServerTest.kt in github.com/The-Cate-Tech/phosphor-link), which prints its pairing code:
     python3 scripts/link-e2e.py --serve [http://127.0.0.1:18080]
 
 It starts Phosphor's real Link server on 127.0.0.1 (tests only: normally Tailscale), with
