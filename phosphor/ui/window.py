@@ -2638,6 +2638,8 @@ class MainWindow(QMainWindow):
         are (on) unless the answer is to turn them off."""
         if not self.cfg["ui"].get("web_notice", True):
             return
+        if not self.isVisible():  # closed (or never shown) before the timer fired
+            return
         unseen = self.unseen_web_tools()
         if not unseen:
             return
