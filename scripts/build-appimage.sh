@@ -76,6 +76,25 @@ rm -rf "$LIB/site-packages/PySide6/include" "$LIB/site-packages/PySide6/typesyst
        "$LIB/site-packages/PySide6/glue" "$LIB/site-packages/PySide6/scripts" 2>/dev/null || true
 "$PYBIN" -I -m compileall -q -j 0 "$LIB" >/dev/null 2>&1 || true
 
+say "libxcb-cursor for Qt's X11 window"
+# Qt 6.5+ needs libxcb-cursor to open a window on X11, and some Debian, Ubuntu and Mint
+# installs lack it ("could not load the Qt platform plugin xcb"). It's small and MIT:
+# it goes beside Qt's libraries, where the xcb plugin looks first ($ORIGIN).
+QTLIB="$LIB/site-packages/PySide6/Qt/lib"
+cursor="$(ls /usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0 /usr/lib64/libxcb-cursor.so.0 \
+          /usr/lib/libxcb-cursor.so.0 2>/dev/null | head -1)"
+if [ -n "$cursor" ]; then
+    cp -L "$cursor" "$QTLIB/libxcb-cursor.so.0"
+    mkdir -p "$APPDIR/usr/share/doc/phosphor/licenses/libxcb-cursor"
+    for c in /usr/share/doc/libxcb-cursor0/copyright /usr/share/licenses/xcb-util-cursor/COPYING; do
+        [ -f "$c" ] && cp "$c" "$APPDIR/usr/share/doc/phosphor/licenses/libxcb-cursor/" && break
+    done
+    echo "bundled $cursor"
+else
+    echo "libxcb-cursor isn't on this build machine: the AppImage will need the system's"
+    echo "(install libxcb-cursor0 or xcb-util-cursor here and build again)"
+fi
+
 say "Licences, notices and the source package"
 DOC="$APPDIR/usr/share/doc/phosphor"
 mkdir -p "$DOC"

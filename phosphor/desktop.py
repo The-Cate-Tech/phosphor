@@ -195,7 +195,7 @@ def _hooks() -> None:
     apps = str(entry_path().parent)
     icons = str(_data_home() / "icons" / "hicolor")
     for cmd in (["update-desktop-database", apps], ["gtk-update-icon-cache", "-q", "-t", icons],
-                ["kbuildsycoca6"]):
+                ["kbuildsycoca6"], ["kbuildsycoca5"]):  # Plasma 6, Plasma 5 (Debian 12)
         if shutil.which(cmd[0]):
             try:
                 subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

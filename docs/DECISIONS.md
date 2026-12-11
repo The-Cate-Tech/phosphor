@@ -1196,3 +1196,30 @@ pairing, chats and models.
 `link_chats.py`, `docs/LINK-API.md` and `scripts/link-e2e.py` stay here: they are
 Phosphor, and the API document is the contract both sides read.
 
+## 0.18.7: other distributions, tested in containers
+
+**Clean containers, not just the reference workstation.** Debian 12, Ubuntu 24.04,
+Rocky 9, Rocky 10 and Arch each ran `install.sh` from nothing, as a normal user with
+sudo. A workstation that has been used for a year has every library already; a fresh
+system shows what the installer forgot to ask for. Four real failures came out of it,
+none of which Rocky could have shown.
+
+**Phosphor's rule decides, in the installer too.** Phosphor uses `pw-cat` only when it
+has `--raw`; the installer counted any `pw-cat`. When the two disagree, the installer
+says everything is fine and the app has no microphone. The installer now asks the same
+question the app does.
+
+**PulseAudio's tools where PipeWire is old, not a newer PipeWire.** `parecord` and
+`paplay` talk to PipeWire through its PulseAudio server, which every desktop with
+PipeWire runs. Upgrading PipeWire on an LTS release is not the installer's business.
+
+**Name the package, don't guess it.** Each hint comes from one table
+(`hardware.SYSTEM_PACKAGES`) keyed by what is missing, and the package manager is found by
+what is installed (`dnf`, `apt-get`, `pacman`, `zypper`, or `rpm-ostree` on image-based
+systems). A library with no known package is named as a library, not turned into a
+command that would fail.
+
+**Carry libxcb-cursor in the AppImage.** The AppImage is meant to need nothing; Qt's X11
+plugin needs this 20 KB MIT library that some Debian-family desktops lack. It goes
+beside Qt's own libraries, where the plugin looks first.
+

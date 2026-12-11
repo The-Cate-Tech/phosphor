@@ -19,6 +19,46 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.7 (2026-12-11): Debian, Ubuntu, Mint and Arch
+
+The installer run from scratch in clean Debian 12, Ubuntu 24.04, Rocky 9, Rocky 10 and
+Arch containers, and the 0.18.6 AppImage started in each. What that found:
+
+- **Debian, Ubuntu and Mint: the installer stopped at "ensurepip is not available".**
+  Their Python imports `venv` without the `python3-venv` package, then can't make an
+  environment; the check only tried the import. It now checks `ensurepip` and installs
+  `python3-venv` (and `python3.X-venv`) when it's missing.
+- **apt refreshes its package lists** before installing anything (a fresh system has
+  none, an old one points at versions the mirror no longer has).
+- **No mic or speaker on Debian 12, Ubuntu 24.04 and Mint 22.** Their PipeWire (0.3 and
+  1.0) has a `pw-cat` without `--raw`, which Phosphor can't use; the installer saw
+  `pw-cat` and installed nothing. It now counts `pw-cat` only with `--raw`, and installs
+  PulseAudio's `parecord`/`paplay` (which talk to PipeWire too) there.
+- **Arch: `pw-cat` is in `pipewire-audio`**, not `pipewire`. The installer asked for the
+  wrong package and the mic stayed missing.
+- **Qt's X11 window needs `libxcb-cursor`** (Qt 6.5+), which some Debian, Ubuntu and Mint
+  installs lack: Phosphor wouldn't open on Cinnamon or any Xorg session. The installer
+  adds it when it's missing, the AppImage now carries it, and `phosphor --check` says so
+  on X11.
+- **llama.cpp needs OpenMP's `libgomp`**; a minimal system may lack it, and the download
+  ended with only "could not install llama.cpp". The installer adds it first, and
+  `get-llama.sh` names the package to install when a library is missing.
+- **Every install hint names this system's package**: reading PDFs, espeak-ng, the
+  picture engine's libraries and the audio tools said `sudo dnf install` everywhere. Now
+  `sudo apt install poppler-utils`, `sudo pacman -S poppler` and so on, and
+  `rpm-ostree install` on Bazzite.
+- On Debian, `ldconfig` is in `/sbin`, outside a normal user's PATH, so the Vulkan check
+  always said "missing" and asked for sudo to install a loader that was there.
+- The installer runs as root without `sudo` (containers, fresh servers), and says what to
+  install when `sudo` isn't there.
+- An old `build/` folder in the source could put deleted or older files back into the
+  install; it's cleared before pip runs.
+- A system with no Python 3.11+ in its packages (older Ubuntu or Debian) gets a plain
+  message and the AppImage suggestion, instead of apt's error.
+- Plasma 5 (Debian 12's KDE) refreshes its menu after install too.
+- README: what the installer may install on each system, `curl` on Debian, and what to do
+  when the AppImage says FUSE isn't available.
+
 ## 0.18.6 (2026-12-06): the phone apps get their own repositories
 
 - **Phosphor Link and Phosphor U moved to their own repositories**, each with its whole

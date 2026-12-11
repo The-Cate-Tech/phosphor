@@ -75,6 +75,8 @@ Phosphor runs on **Linux, on 64-bit Intel and AMD processors** (x86_64): Rocky, 
 chmod +x Phosphor-*-x86_64.AppImage && ./Phosphor-*-x86_64.AppImage
 ```
 
+**If it says FUSE isn't available:** the AppImage mounts itself with FUSE. Install `fuse3` (`sudo apt install fuse3`, `sudo dnf install fuse3`, `sudo pacman -S fuse3`), or start it with `./Phosphor-*-x86_64.AppImage --appimage-extract-and-run`, which needs nothing.
+
 It carries Whisper small.en, so the mic works from the first start with nothing to download (`/whisper` fetches bigger ones). Every AppImage is built by GitHub from the tagged source, in public ([the build file](.github/workflows/appimage.yml), and each build's log under Actions), and the release's `SHA256SUMS` checks it: `sha256sum -c SHA256SUMS --ignore-missing`.
 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
@@ -94,6 +96,8 @@ At the end it offers, once, to set up a private search engine of your own (SearX
 ```bash
 curl -fsSL https://raw.githubusercontent.com/The-Cate-Tech/phosphor/main/scripts/get-phosphor.sh | bash
 ```
+
+Debian doesn't install `curl` by default: `sudo apt install curl` first if it says `curl: command not found`.
 
 **From a release's source archive** (`phosphor-<version>.tar.gz` under the release's Assets; it unpacks into `phosphor-<version>/`):
 
@@ -141,7 +145,7 @@ The installer works in your home folder, with no root needed. It:
 - adds **Phosphor** to your app menu with its icon. Right-click it for **Start with Strata**.
 - finishes with `phosphor --check`
 
-It asks for sudo only if no mic or speaker tool is found. Then it installs PipeWire's tools with dnf, apt, pacman or zypper. Running it again upgrades in place and keeps your settings.
+It asks for sudo only when something the system should provide is missing, and installs it with dnf, apt, pacman or zypper: a mic and speaker tool (PipeWire's `pw-cat`, or PulseAudio's `parecord`/`paplay` where PipeWire is older than 1.2, as on Debian 12, Ubuntu 24.04 and Mint 22), `python3-venv` on Debian, Ubuntu and Mint, `libxcb-cursor` when Qt needs it for an X11 desktop, OpenMP's `libgomp` and the Vulkan loader for llama.cpp. As root it needs no sudo. Running it again upgrades in place and keeps your settings.
 
 Options:
 
@@ -150,7 +154,7 @@ Options:
 - `./install.sh --starter` also downloads the starter model that suits the machine.
 - `PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh` skips the voice, Whisper and llama.cpp downloads.
 
-On Bazzite (and other image-based Fedoras) everything still installs in your home folder. If a system tool is missing, the installer tells you the `rpm-ostree install` line instead of trying dnf. Rocky is where Phosphor is built; Fedora, Bazzite, CachyOS and Linux Mint are next to test (`docs/HARDWARE.md`).
+On Bazzite (and other image-based Fedoras) everything still installs in your home folder. If a system tool is missing, the installer tells you the `rpm-ostree install` line instead of trying dnf. Rocky is where Phosphor is built and used every day. The installer also passes in clean Rocky 9, Debian 12, Ubuntu 24.04 and Arch containers; Fedora, Bazzite, CachyOS and Mint on real hardware are next (`docs/HARDWARE.md`).
 
 ### Upgrading
 

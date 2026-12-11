@@ -43,6 +43,9 @@ picks up keep the same licences unless their projects change them, and
 
 The AppImage also carries CPython 3.12 from python-build-standalone (PSF-2.0, with the
 licences of the libraries it bundles inside it) and the AppImage runtime (MIT).
+Since 0.18.7 it also carries libxcb-cursor (xcb-util-cursor, MIT; its copyright file is
+in `usr/share/doc/phosphor/licenses/libxcb-cursor/`), which Qt needs to open a window on
+X11 and which some Debian, Ubuntu and Mint installs lack.
 
 ## In the phone apps
 

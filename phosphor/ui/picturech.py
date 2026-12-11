@@ -537,10 +537,9 @@ class PictureChannel(QObject):
     def _engine_installed(self, exe) -> None:
         missing = pictures.missing_libraries(Path(exe))
         if missing:
-            pkgs = sorted({pictures.PACKAGES.get(m, m) for m in missing})
             self._want = ""
             self.say(f"stable-diffusion.cpp is installed but needs {', '.join(missing)}: "
-                     f"sudo dnf install {' '.join(pkgs)}")
+                     f"{pictures.install_missing_hint(missing)}")
             return
         self.say("stable-diffusion.cpp is installed.")
         self._go()

@@ -125,7 +125,9 @@ generation.
 | Fedora (current release) | | dnf | newer Python and Mesa than Rocky |
 | Bazzite | Fedora Atomic (image-based) | everything in your home folder; a missing system tool needs `rpm-ostree install` and a reboot, or a Distrobox, and the installer says so | NVIDIA images ship the driver; check that Vulkan sees the card |
 | CachyOS | Arch | pacman | the newest Python: PySide6, ctranslate2 (Whisper) and Piper need wheels for it. If one is missing, install python3.12 and run the installer again; it prefers 3.13 and 3.12 |
-| Linux Mint 22 | Ubuntu 24.04 | apt (installs python3-venv when missing) | `pw-cat` lives in `pipewire-bin`; Vulkan loader is `libvulkan1` |
+| Linux Mint 22 | Ubuntu 24.04 | apt (installs python3-venv when missing) | PipeWire 1.0's `pw-cat` has no `--raw`, so voice uses `parecord`/`paplay` (`pulseaudio-utils`); Qt on X11 (Cinnamon) needs `libxcb-cursor0`, which the installer adds; Vulkan loader is `libvulkan1` |
+| Debian 12, Ubuntu 24.04 | | apt, as Mint | the same as Mint; Debian 12's KDE is Plasma 5. `install.sh` passes in a clean container (0.18.7) |
+| Arch | | pacman | `pw-cat` is in `pipewire-audio`; Python is 3.14 and every wheel Phosphor needs exists for it. `install.sh` passes in a clean container (0.18.7) |
 
 ### The matrix
 
