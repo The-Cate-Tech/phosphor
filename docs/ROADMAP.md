@@ -5,9 +5,8 @@ reasons behind each choice go in DECISIONS.md once it is built.
 
 ## Next
 
-1. **Network view:** which programs Phosphor started hold network connections, read from
-   /proc, so you can see whether a model (or its engine) reaches out on its own. Dennis
-   planned to measure this for Qwen-family models.
+0. **Strata as an engine, not a model** (friends' feedback, 0.18.11): every model row shows its engine (PHOSPHOR, STRATA, LM STUDIO); a "Runs on Strata" section lists the models Strata has and your own files it can run (read from their GGUF headers); a model both can run gets "Run with: Phosphor | Strata", with measured speeds when benchmarked; Phosphor's own engine stays the default; Strata's model list comes from Strata itself, not a hard-coded Qwen3.6; big downloads are shown (`--plan`) and asked first. Built against the real `strata` command's output, once it is installed on the reference workstation.
+1. **Network view:** built in 0.18.10 (`/net`, `/net watch`).
 2. **Pictures, from 0.14's list:** PICK FOR ME for picture models (Z-Image Turbo,
    Apache-2.0, as a one-press starter set), CH6's memory as its own row on CH5, and seconds
    per picture in `/bench`.

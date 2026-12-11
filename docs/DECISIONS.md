@@ -1296,3 +1296,16 @@ waits as the cause of the slow GitHub run (it was test windows never deleted). B
 found by measuring: timing every test on the old and new versions, then bisecting. A
 fix that rests on a guess goes in only after the measurement agrees.
 
+## 0.18.11: Strata only for those who have it
+
+**The confusion was ours, not Strata's.** Phosphor started as a voice front end for
+Strata, so "no model picked yet" meant Strata, and the status line, the model list, the
+self-check and the menu entry all spoke of it, to people who had never installed it.
+Strata is optional: Phosphor's own engine needs nothing else. So where Strata isn't
+installed, Phosphor now doesn't mention it at all.
+
+**Fix the plain bug first, redesign second.** Hiding Strata from people without it is a
+bug fix, testable here. Making Strata an engine you choose per model is a redesign that
+has to read what the real `strata` command prints. That waits for a real Strata, not
+guessed output.
+

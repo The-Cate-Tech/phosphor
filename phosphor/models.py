@@ -361,6 +361,18 @@ def persona_prompt(profile: "Profile | None", cfg: dict) -> str:
     return STYLES[key]["system_prompt"]
 
 
+def strata_installed() -> bool:
+    """Is the `strata` command on this computer? (Strata is optional: Phosphor's own
+    engine needs nothing else.)"""
+    import shutil
+    return bool(shutil.which("strata") or (Path.home() / ".local" / "bin" / "strata").exists())
+
+
+def strata_present(cfg: dict) -> bool:
+    """Should Strata be offered at all: installed, or started by a command of your own."""
+    return strata_installed() or (cfg.get("strata", {}).get("command") or "auto") != "auto"
+
+
 def builtin_profile(cfg: dict) -> Profile:
     s = cfg["strata"]
     return Profile(
@@ -1362,7 +1374,8 @@ def all_profiles(cfg: dict, discovered: list[Profile] | None = None,
     want = set(want) | {"phosphor"}
     found = list(discovered or [])
     groups = ([p for p in found if p.is_folder], saved_profiles(state),
-              [p for p in found if not p.is_folder], [builtin_profile(cfg)],
+              [p for p in found if not p.is_folder],
+              [builtin_profile(cfg)] if strata_present(cfg) else [],  # never one you lack
               config_profiles(cfg))
     merged: list[Profile] = []
     seen: set[str] = set()

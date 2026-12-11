@@ -74,14 +74,19 @@ def check(cfg: dict) -> int:
     strata = shutil.which("strata") or (os.path.expanduser("~/.local/bin/strata")
                                         if os.path.exists(os.path.expanduser("~/.local/bin/strata"))
                                         else None)
-    line(True if strata else None, "strata command", strata or
-         "not found on PATH (optional: your models folder and LM Studio work without it)")
-
     from .llm import StrataClient
     model = StrataClient(cfg["strata"]["url"]).ping()
-    line(True if model is not None else None, "strata server",
-         f"online: {model}" if model is not None else f"offline at {cfg['strata']['url']} "
-         "(fine: launch it from the app)")
+    custom = (cfg["strata"].get("command") or "auto") != "auto"
+    if strata or custom or model is not None:
+        line(True if strata or custom else None, "strata command", strata or
+             ("your own [strata] command" if custom else "not found"))
+        line(True if model is not None else None, "strata server",
+             f"online: {model}" if model is not None else f"offline at {cfg['strata']['url']} "
+             "(fine: pick Strata under MODEL to start it)")
+    else:
+        # Strata is optional: someone who never installed it shouldn't be told about it
+        line(True, "engine", "Phosphor's own (llama.cpp). Strata isn't installed, and "
+             "isn't needed")
 
     from . import models
     lm = cfg["lmstudio"]
@@ -172,7 +177,8 @@ def check(cfg: dict) -> int:
         f"CPU, {hardware.cpu_threads(hw, cfg['stt']['cpu_threads'])} threads"
     line(True, "whisper runs on", where + ("" if cuda or not hw.gpus or len(hw.gpus) < 2
                                            else "  (install.sh --gpu-whisper to use a spare GPU)"))
-    print(f"\nPicking Strata under MODEL will run:\n  {config.strata_command(cfg, hw)}")
+    if strata or (cfg["strata"].get("command") or "auto") != "auto":
+        print(f"\nPicking Strata under MODEL will run:\n  {config.strata_command(cfg, hw)}")
     tools_on = [k for k in ("web_search", "wikipedia", "vatican", "read_page")
                 if cfg["tools"]["enabled"] and cfg["tools"].get(k, True)]
     print(f"Web tools: {', '.join(tools_on) if tools_on else 'off'}")

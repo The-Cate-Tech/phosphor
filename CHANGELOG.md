@@ -19,6 +19,26 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.11 (2026-12-11): no Strata, no word of it
+
+Friends trying Phosphor called Strata confusing. Most of them don't have Strata, and
+Phosphor, which began as a front end for it, still talked about it as if they did.
+
+- **With nothing picked and no Strata installed, the status line says `NO MODEL YET
+  (press MODEL, or type /start)`.** It used to say `STRATA: STOPPED (pick it under MODEL to
+  start it)`, with no Strata under MODEL to pick.
+- **Strata is in the model list (`/model`, MODEL's ALL tab) only when it is installed**,
+  or started by a `[strata] command` of your own.
+- **`phosphor --check` leaves Strata out when it isn't installed** ("Phosphor's own
+  engine; Strata isn't installed, and isn't needed"), instead of saying it was offline and
+  printing the command it would run.
+- **The menu entry's right-click "Start with Strata", and the installer's closing
+  mention of `phosphor --launch`, only where Strata is installed.**
+- Whether Strata is installed is decided in one place (`models.strata_installed`).
+
+Next: Strata as an engine rather than a model, with your own Strata-capable models
+listed and switchable (docs/ROADMAP.md).
+
 ## 0.18.10 (2026-12-11): what Phosphor is connected to, and what the web tools send
 
 - **`/net`**: what Phosphor, every program it started (llama-server, the picture engine,

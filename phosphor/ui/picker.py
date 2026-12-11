@@ -40,7 +40,7 @@ TABS = ("phosphor", "lmstudio", "strata", "remote", "other", "all")
 
 
 def strata_installed() -> bool:
-    return bool(shutil.which("strata") or (Path.home() / ".local" / "bin" / "strata").exists())
+    return models.strata_installed()
 
 
 def home_short(path) -> str:

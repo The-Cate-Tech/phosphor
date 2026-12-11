@@ -387,6 +387,16 @@ cp "$SRC/data/phosphor-256.png" "$ICONS/256x256/apps/phosphor.png"
 cp "$SRC/data/phosphor-48.png" "$ICONS/48x48/apps/phosphor.png"
 cp "$SRC/data/phosphor.svg" "$DATA/phosphor.svg"
 [ -f "$ICONS/index.theme" ] || cp /usr/share/icons/hicolor/index.theme "$ICONS/" 2>/dev/null || true
+# right-click "Start with Strata" only where Strata is installed (0.18.11)
+STRATA_ACTION=""
+if command -v strata >/dev/null || [ -x "$HOME/.local/bin/strata" ]; then
+    STRATA_ACTION="Actions=launch;
+
+[Desktop Action launch]
+Name=Start with Strata
+Exec=$BIN/phosphor --launch
+"
+fi
 cat > "$APPS/phosphor.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -400,18 +410,14 @@ Categories=Utility;Development;
 Keywords=AI;LLM;Strata;llama.cpp;GGUF;voice;whisper;chat;benchmark;
 StartupNotify=true
 StartupWMClass=phosphor
-Actions=launch;
-
-[Desktop Action launch]
-Name=Start with Strata
-Exec=$BIN/phosphor --launch
-
+$STRATA_ACTION
 EOF
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$ICONS" 2>/dev/null || true
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 command -v kbuildsycoca5 >/dev/null && kbuildsycoca5 >/dev/null 2>&1 || true  # Plasma 5 (Debian 12)
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
-echo "Phosphor is in your app menu (search for Phosphor). Right-click it for 'Start with Strata'."
+echo "Phosphor is in your app menu (search for Phosphor)."
+[ -n "$STRATA_ACTION" ] && echo "Right-click it for 'Start with Strata'."
 
 say "Self-check"
 "$BIN/phosphor" --check || true
@@ -435,4 +441,8 @@ if command -v podman >/dev/null && ! podman container exists searxng 2>/dev/null
     esac
 fi
 
-say "Done. Start it from the menu or run: phosphor   (or: phosphor --launch)"
+if [ -n "${STRATA_ACTION:-}" ]; then
+    say "Done. Start it from the menu or run: phosphor   (or: phosphor --launch for Strata)"
+else
+    say "Done. Start it from the menu or run: phosphor"
+fi

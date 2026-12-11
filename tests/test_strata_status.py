@@ -5,6 +5,8 @@ thing it printed), READY, NOT ANSWERING, STOPPED."""
 
 import time
 
+import pytest
+
 from test_pages import HW, app, pump, win  # noqa: F401  (fixtures)
 from test_unload import printed
 
@@ -63,3 +65,58 @@ def test_a_folder_model_shows_the_plain_server_line(app, win):
     win._on_server("whatever")
     assert win.server_label.text().startswith("SERVER: ONLINE")
     llamacpp.stop_current()
+
+
+# ------------------------------------------------------------------ 0.18.11: no Strata, no word of it
+
+@pytest.mark.no_strata
+@pytest.mark.fresh
+def test_a_fresh_install_without_strata_never_mentions_it(app, win):
+    """Friends without Strata were told "STRATA: STOPPED (pick it under MODEL to start
+    it)", with no Strata to pick."""
+    win.engine.profile = None  # nothing picked yet
+    win._on_server(None)
+    text = win.server_label.text()
+    assert text.startswith("NO MODEL YET") and "STRATA" not in text.upper()
+
+
+@pytest.mark.no_strata
+def test_without_strata_it_is_not_in_the_model_list(app, win):
+    from phosphor import models
+    names = [p.name for p in models.all_profiles(win.cfg, win.known_profiles())]
+    assert "Strata" not in names
+
+
+def test_with_strata_installed_it_is_listed(app, win):
+    from phosphor import models
+    names = [p.name for p in models.all_profiles(win.cfg, win.known_profiles())]
+    assert "Strata" in names
+
+
+def test_the_menu_entry_offers_strata_only_where_it_is_installed(tmp_path):
+    from phosphor import desktop
+    app_path = tmp_path / "Phosphor.AppImage"
+    without = desktop.entry_text(app_path, "0.18.11", strata=False)
+    with_it = desktop.entry_text(app_path, "0.18.11", strata=True)
+    assert "Start with Strata" not in without and "Actions=" not in without
+    assert "Start with Strata" in with_it and "Actions=launch;" in with_it
+    assert "[Desktop Entry]" in without and "Exec=" in without
+
+
+def test_the_self_check_skips_strata_when_it_is_absent(monkeypatch, capsys, tmp_path):
+    import shutil as sh
+    from phosphor import __main__ as main_mod, config
+    from phosphor.llm import StrataClient
+    real_which = sh.which
+    monkeypatch.setattr(main_mod.shutil, "which",
+                        lambda name, *a, **k: None if name == "strata" else real_which(name, *a, **k))
+    monkeypatch.setenv("HOME", str(tmp_path))  # no ~/.local/bin/strata either
+    monkeypatch.setattr(StrataClient, "ping", lambda self, *a, **k: None)
+    cfg = config.load(tmp_path / "none.toml")
+    try:
+        main_mod.check(cfg)
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    assert "Strata isn't installed, and isn't needed" in out
+    assert "Picking Strata under MODEL" not in out and "strata server" not in out
