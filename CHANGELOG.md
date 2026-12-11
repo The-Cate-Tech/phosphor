@@ -19,6 +19,21 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.9 (2026-12-11): every push is checked
+
+- **A check on every push and pull request** (`.github/workflows/check.yml`): the whole
+  test suite, shellcheck on every script, and the AppImage built exactly as a release
+  builds it and started once, published nowhere. Before, the AppImage was built only when
+  a version was tagged, which is how 0.18.7 came out with no download.
+- **A test that failed for no reason under load is fixed.** Strata's status-line test
+  backdated its start by 75 seconds and then waited up to five more for a shell's output;
+  on a busy machine that wait pushed the count past 1:19 and the check for "1:1…" failed.
+  It now backdates right before the check.
+- **Every test that waits for something waits up to 20 seconds** (83 waits had 1 to 15).
+  A wait ends as soon as its condition holds, so this costs nothing when the code works,
+  and stops a slow machine (GitHub's two-core runners, the full suite) from failing a test
+  early. The one test that waits for something not to happen keeps its short wait.
+
 ## 0.18.8 (2026-12-11): opens on the conversation
 
 - **Phosphor opens on CH2**, the conversation, instead of CH1. The boot screen still

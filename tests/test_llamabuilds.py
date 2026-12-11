@@ -91,11 +91,11 @@ def test_llama_update_lifts_the_newer_architecture_mark_and_use_goes_back(app, w
     w.write_tensors_to_file()
     w.close()
     win.scan_models()
-    assert pump(app, lambda: any(p.arch == "qwen4next" for p in win.known_profiles()), 15)
+    assert pump(app, lambda: any(p.arch == "qwen4next" for p in win.known_profiles()), 20)
     newer = next(p for p in win.known_profiles() if p.arch == "qwen4next")
     assert compat.check_profile(newer, llamacpp.server_binary(win.cfg)).kind == "newer"
     win._send_text("/llama")
-    assert pump(app, lambda: "## LLAMA.CPP" in printed(win), 5)
+    assert pump(app, lambda: "## LLAMA.CPP" in printed(win), 20)
     text = printed(win)
     assert "## LLAMA.CPP" in text and "in use     b12017 (cuda-13.4)" in text
     assert "pinned     b12017" in text and "1 needs a newer llama.cpp" in text
@@ -230,7 +230,7 @@ def test_archive_check_and_the_engine_window(app, win, tmp_path, monkeypatch):
     setup_builds(tmp_path, monkeypatch, win.cfg["llamacpp"]["command"])
     win.cfg["llamacpp"]["command"] = "auto"
     win._send_text("/llama")
-    assert pump(app, lambda: "archive    empty" in printed(win), 5)
+    assert pump(app, lambda: "archive    empty" in printed(win), 20)
     text = printed(win)
     assert "archive    empty" in text and "isn't in your archive yet" in text
     assert "checking   off" in text
@@ -239,7 +239,7 @@ def test_archive_check_and_the_engine_window(app, win, tmp_path, monkeypatch):
     kept = llamabuilds.archived()
     assert [(k.tag, k.backends, k.source) for k in kept] == [("b12017", ["cuda-13.4"], True)]
     win._send_text("/llama")
-    assert pump(app, lambda: "b12017    cuda-13.4" in printed(win), 5)
+    assert pump(app, lambda: "b12017    cuda-13.4" in printed(win), 20)
     assert "source ✓" in printed(win)
     # the daily check is off until switched on, and only ever tells
     assert not llamabuilds.check_due()
@@ -247,7 +247,7 @@ def test_archive_check_and_the_engine_window(app, win, tmp_path, monkeypatch):
     assert llamabuilds.check_state()["enabled"] and llamabuilds.check_due()
     monkeypatch.setattr(llamabuilds, "newest_release", lambda timeout=15.0: "b12611")
     win.check_llama_release(manual=True)
-    assert pump(app, lambda: "llama.cpp b12611 is out (you run b12017)" in win.log.toPlainText(), 5)
+    assert pump(app, lambda: "llama.cpp b12611 is out (you run b12017)" in win.log.toPlainText(), 20)
     assert not llamabuilds.check_due()  # checked just now
     assert [b.tag for b in llamabuilds.installed() if b.current] == ["b12017"]  # nothing installed
     win._send_text("/llama check off")
@@ -255,7 +255,7 @@ def test_archive_check_and_the_engine_window(app, win, tmp_path, monkeypatch):
     # the window lists installed and archived releases and switches between them
     win.open_engine_settings()
     dlg = win._engine_dlg
-    assert pump(app, lambda: dlg.list.count() > 0, 5)  # read off the window's thread
+    assert pump(app, lambda: dlg.list.count() > 0, 20)  # read off the window's thread
     rows = [dlg.list.item(i).text() for i in range(dlg.list.count())]
     assert any(r.startswith("b12017") and "● IN USE: " in r and "source ✓" in r for r in rows)
     assert dlg.list.wordWrap()

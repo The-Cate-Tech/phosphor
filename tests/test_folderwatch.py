@@ -34,19 +34,19 @@ def test_a_file_is_announced_only_once_it_has_finished_arriving(app, tmp_path, f
             fh.flush()
             pump(app, lambda: False, 0.12)
             assert not added
-    assert pump(app, lambda: added == [str(big)], 5)
+    assert pump(app, lambda: added == [str(big)], 20)
     # a new sub-folder (publisher/repo) is watched too
     sub = root / "pub" / "Repo-GGUF"
     sub.mkdir(parents=True)
-    assert pump(app, lambda: str(sub) in fw.watched(), 5)
+    assert pump(app, lambda: str(sub) in fw.watched(), 20)
     (sub / "Small-Q8_0.gguf").write_bytes(b"\0" * 100)
-    assert pump(app, lambda: str(sub / "Small-Q8_0.gguf") in added, 5)
+    assert pump(app, lambda: str(sub / "Small-Q8_0.gguf") in added, 20)
     # partial files with a leading dot are ignored until they are renamed into place
     (root / ".Next-Q4_K_M.gguf.part").write_bytes(b"\0" * 10)
     pump(app, lambda: False, 0.6)
     assert not any("Next" in a for a in added)
     big.unlink()
-    assert pump(app, lambda: removed == [str(big)], 5)
+    assert pump(app, lambda: removed == [str(big)], 20)
 
 
 def gguf_image(path):
@@ -69,9 +69,9 @@ def test_dropping_models_on_the_window_puts_them_in_the_folder_and_announces_the
     gguf_image(image)
     win.add_models_to_folder([str(chat), str(image)])
     placed = win.folder / chat.name
-    assert pump(app, lambda: placed.exists() and (win.folder / image.name).exists(), 10)
+    assert pump(app, lambda: placed.exists() and (win.folder / image.name).exists(), 20)
     assert os.stat(placed).st_ino == os.stat(chat).st_ino  # same drive: a hard link
-    assert pump(app, lambda: "## NEW IN YOUR MODELS FOLDER" in printed(win), 15)
+    assert pump(app, lambda: "## NEW IN YOUR MODELS FOLDER" in printed(win), 20)
     text = printed(win)
     assert "✓ Fresh-Chat-Q4_K_M" in text and "ready: /model" in text
     assert "✗ Qwen-Image-Q2_K" in text and "not a chat model" in text
@@ -82,11 +82,11 @@ def test_dropping_models_on_the_window_puts_them_in_the_folder_and_announces_the
 
 
 def test_a_model_copied_in_by_hand_registers_without_a_rescan(app, win, fast):
-    pump(app, lambda: win.models_scanned(), 10)
+    pump(app, lambda: win.models_scanned(), 20)
     target = win.folder / "ollama" / "handmade" / "handmade.gguf"
     target.parent.mkdir(parents=True)
     write_tiny(target)
-    assert pump(app, lambda: any(p.path == str(target) for p in win.known_profiles()), 15)
+    assert pump(app, lambda: any(p.path == str(target) for p in win.known_profiles()), 20)
     assert "## NEW IN YOUR MODELS FOLDER" in printed(win)
 
 

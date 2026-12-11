@@ -29,7 +29,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "get-llama.sh"
 def _load_folder_model(app, win):
     if not any(p.is_folder for p in win.known_profiles()):
         win.scan_models()
-        assert pump(app, lambda: any(p.is_folder for p in win.known_profiles()), 15)
+        assert pump(app, lambda: any(p.is_folder for p in win.known_profiles()), 20)
     prof = next(p for p in win.known_profiles() if p.is_folder)
     win.switch_model(prof)
     assert pump(app, lambda: win.engine.profile is prof and win.server_online(), 20)
@@ -43,7 +43,7 @@ def test_unload_frees_the_model_and_reload_brings_it_back(app, win):
     prof = _load_folder_model(app, win)
     srv = llamacpp.current
     win.unload_btn.click()
-    assert pump(app, lambda: "Unloaded " + prof.name in printed(win), 15)
+    assert pump(app, lambda: "Unloaded " + prof.name in printed(win), 20)
     assert llamacpp.current is None and not srv.running
     assert win.unload_btn.text() == "↻ RELOAD" and prof.name in win.unload_btn.toolTip()
     win._send_text("hello")  # not sent to a model that isn't there
@@ -62,7 +62,7 @@ def test_unload_and_reload_commands_and_what_cannot_be_unloaded(app, win):
     assert "Nothing was unloaded" in printed(win)
     prof = _load_folder_model(app, win)
     win._send_text("/unload")
-    assert pump(app, lambda: llamacpp.current is None and win._unloaded is prof, 15)
+    assert pump(app, lambda: llamacpp.current is None and win._unloaded is prof, 20)
     win._send_text("/unload")
     assert "already unloaded" in printed(win)
     win._send_text("/reload")
@@ -122,7 +122,7 @@ def test_keeping_a_copy_leaves_the_model_running(app, win, monkeypatch):
 def test_a_user_unload_stays_unloaded_through_an_update(app, win, monkeypatch):
     _load_folder_model(app, win)
     win._send_text("/unload")
-    assert pump(app, lambda: llamacpp.current is None, 15)
+    assert pump(app, lambda: llamacpp.current is None, 20)
     monkeypatch.setattr(llamabuilds, "run", lambda *a, **k: 0)
     win._send_text("/llama update")
     assert pump(app, lambda: win._llama_job is None and "llama.cpp" in printed(win), 20)
@@ -140,12 +140,12 @@ def test_link_unload(app, win):
     got = {}
     t = threading.Thread(target=lambda: got.setdefault("name", host.unload()))
     t.start()
-    assert pump(app, lambda: not t.is_alive(), 15)
+    assert pump(app, lambda: not t.is_alive(), 20)
     assert got["name"] == prof.name and llamacpp.current is None
     from phosphor import link
     t2 = threading.Thread(target=lambda: got.setdefault("err", _catch(host.unload)))
     t2.start()
-    assert pump(app, lambda: not t2.is_alive(), 15)
+    assert pump(app, lambda: not t2.is_alive(), 20)
     assert isinstance(got["err"], link.LinkError) and got["err"].code == 409
 
 
@@ -227,7 +227,7 @@ def test_llama_lists_kept_builds(app, win, tmp_path, monkeypatch):
     kept.mkdir(parents=True)
     (kept / "llama-server").write_text("#!/bin/sh\n")
     win._send_text("/llama")
-    assert pump(app, lambda: "never deleted by Phosphor" in printed(win), 5)
+    assert pump(app, lambda: "never deleted by Phosphor" in printed(win), 20)
     text = printed(win)
     assert "kept" in text and "b11000 (cuda-13.4)" in text and "/llama use b11000" in text
     assert "never deleted by Phosphor" in text
@@ -253,7 +253,7 @@ def test_after_a_link_unload_the_phone_can_load_again(app, win):
     listed = {m["id"]: m for m in bg(host.models)}
     assert listed[prof.name]["loaded"] is False  # tappable again on the phone
     assert bg(lambda: host.load(prof.name, timeout=25)) == prof.name
-    assert pump(app, lambda: win.server_online(), 10) and win._unloaded is None
+    assert pump(app, lambda: win.server_online(), 20) and win._unloaded is None
     assert {m["id"]: m for m in bg(host.models)}[prof.name]["loaded"] is True
 
 

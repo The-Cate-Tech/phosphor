@@ -288,7 +288,7 @@ def test_setup_fetches_what_is_missing(app, win, monkeypatch, tmp_path):
         return []
     monkeypatch.setattr(voices, "fetch", fake_fetch)
     win._send_text("/setup")
-    assert pump(app, lambda: "Set up. Now a model" in printed(win), 10)
+    assert pump(app, lambda: "Set up. Now a model" in printed(win), 20)
     assert jobs == ["pinned"] and win.commands.setup_needs() == []
     assert fetched == ["onnx/model.onnx", "voices/af_heart.bin"]
     win._send_text("/setup")

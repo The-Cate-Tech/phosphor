@@ -128,6 +128,6 @@ def test_hush_stops_bench_all_after_the_current_model(app, win, tmp_path, monkey
     monkeypatch.setattr(win, "_apply_profile", lambda p, mid: None)
     monkeypatch.setattr(win.engine, "run_bench", lambda mode="quick": None)
     win._send_text("/bench all")
-    assert pump(app, lambda: win.bench_all is None, 5)
+    assert pump(app, lambda: win.bench_all is None, 20)
     assert loads[:1] == ["Tiny-A-Q4_K_M"] and "Tiny-B-Q8_0" not in loads
     assert "stopped early" in printed(win)

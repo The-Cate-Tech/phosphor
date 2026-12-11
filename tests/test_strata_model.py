@@ -75,30 +75,30 @@ def test_picking_strata_starts_it_unload_stops_it_reload_starts_it_again(app, st
     win = strata
     _load_folder_model(app, win)  # away from Strata, as on a computer that runs both
     win.switch_model(models.builtin_profile(win.cfg))
-    assert pump(app, lambda: "Starting Strata (CH1 shows it)" in printed(win), 10)
+    assert pump(app, lambda: "Starting Strata (CH1 shows it)" in printed(win), 20)
     assert pump(app, lambda: "Now talking to Strata" in printed(win), 30)
     assert win.term.running and win._ch1_strata
-    assert pump(app, lambda: win.server_online(), 10)
+    assert pump(app, lambda: win.server_online(), 20)
     assert llamacpp.current is None  # the folder model's engine was stopped for it
     assert win.unload_btn.text() == "⏏ UNLOAD"
     win.unload_btn.click()
     assert pump(app, lambda: "Unloaded Strata" in printed(win), 20)
-    assert pump(app, lambda: not win.server_online(), 10)
+    assert pump(app, lambda: not win.server_online(), 20)
     assert win.unload_btn.text() == "↻ RELOAD"
-    assert pump(app, lambda: not win.term.running, 15)  # its monitor on CH1 closed
+    assert pump(app, lambda: not win.term.running, 20)  # its monitor on CH1 closed
     win.unload_btn.click()
     assert pump(app, lambda: printed(win).count("Now talking to Strata") == 2, 30)
-    assert pump(app, lambda: win.server_online(), 10)
+    assert pump(app, lambda: win.server_online(), 20)
 
 
 def test_strata_cannot_start_while_your_shell_has_ch1(app, strata):
     win = strata
     _load_folder_model(app, win)
     win.shell_btn.click()
-    assert pump(app, lambda: win.term.running, 10)
+    assert pump(app, lambda: win.term.running, 20)
     win.switch_model(models.builtin_profile(win.cfg))
-    assert pump(app, lambda: "CH1 is busy with your shell" in printed(win), 10)
-    assert pump(app, lambda: "Strata is not available; staying on" in printed(win), 10)
+    assert pump(app, lambda: "CH1 is busy with your shell" in printed(win), 20)
+    assert pump(app, lambda: "Strata is not available; staying on" in printed(win), 20)
     assert win.engine.profile.is_folder
     win.shell_btn.click()
 
@@ -110,7 +110,7 @@ def test_strata_that_is_not_installed_says_so(app, strata, monkeypatch):
     win.cfg["strata"]["command"] = "auto"
     _load_folder_model(app, win)
     win.switch_model(models.builtin_profile(win.cfg))
-    assert pump(app, lambda: "Strata isn't installed on this computer" in printed(win), 10)
+    assert pump(app, lambda: "Strata isn't installed on this computer" in printed(win), 20)
     assert win.engine.profile.is_folder and not win.term.running
 
 

@@ -1237,3 +1237,24 @@ what Phosphor does for someone: talk to a model on their own computer, pictures,
 stories, their files, their hardware, their phone. The CRT stays Phosphor's signature
 inside the full panel, and every look still works in both views.
 
+## 0.18.9: check every push, not just every release
+
+**Build the AppImage on every push.** The release build was the only place the AppImage
+was built, so a broken build step surfaced as a tag with no download (0.18.7, my own
+`ls | head` under `pipefail`). The same build now runs on every push to main, on the same
+Ubuntu 22.04 machine a release uses, and publishes nothing. A break shows on the commit
+that caused it.
+
+**Run the tests on GitHub too.** The suite ran only on the machine it was written on.
+Now it also runs on a clean runner with only what `pyproject.toml` and the workflow
+install, which catches a test that depends on something left lying around locally.
+
+**A flaky test is a bug, in the test or the code.** A test that fails now and then teaches
+everyone to rerun until it passes, and then a real failure gets rerun too. Strata's
+status test raced its own clock; it was fixed, not marked to retry.
+
+**Generous waits, not long sleeps.** A test's wait ends the moment its condition holds,
+so its limit only matters when something is wrong. 20 seconds everywhere trades nothing
+for reliability on slow machines. A sleep, by contrast, always costs its full length:
+there are none.
+
