@@ -779,6 +779,78 @@ BUILTIN = [
          read_page, "Reading the page.", label="Read web pages", group="web"),
 ]
 
+# ------------------------------------------------------------------ what the web tools send
+
+# Shown once before the web tools are used (and again when one is switched on that hasn't
+# been shown): what each one sends, and to whom. Kept to what the code above really does.
+WEB_NOTICE_TITLE = "What Phosphor's web tools send"
+WEB_NOTICE_INTRO = (
+    "These tools let the model look things up on the internet while it answers. "
+    "Everything else in Phosphor stays on this computer; these are the exception. "
+    "Here is what each one sends, and to whom:")
+WEB_NOTICE = {
+    "web_search": (
+        "Web search: the search words the model writes go to DuckDuckGo, with your "
+        "internet address. The model writes them from your question, so they can carry "
+        "parts of what you said. If DuckDuckGo refuses, the same words go to Wikipedia's "
+        "search instead. With your own SearXNG (/search searxng), they go to it first, "
+        "and it asks the search engines it uses, from your address."),
+    "wikipedia": (
+        "Wikipedia: the topic the model looks up goes to en.wikipedia.org (the Wikimedia "
+        "Foundation), with your internet address."),
+    "vatican_documents": (
+        "Vatican documents: Phosphor keeps vatican.va's lists of documents on this "
+        "computer (refreshed weekly) and matches your words against them here, so "
+        "vatican.va sees only which document is opened, not your question. When nothing "
+        "on the lists matches, the words go to the web search as above."),
+    "read_page": (
+        "Read web pages: the model opens a page it picks, usually one from the search "
+        "results. That site sees your internet address and a request that names "
+        "Phosphor; if the site refuses that, Phosphor asks again presenting itself as a "
+        "browser. A page can also hold text written to steer the model, so check an "
+        "answer that rests on one."),
+}
+WEB_NOTICE_OUTRO = (
+    "Every lookup is shown in the conversation as it happens. TOOLS OFF (or /web off) "
+    "means nothing leaves this computer. Your own SearXNG keeps your searches away from "
+    "DuckDuckGo; a VPN or Tor hides your address. /net shows what Phosphor is connected "
+    "to right now.")
+
+
+def web_notice_text(names: list[str]) -> str:
+    parts = [WEB_NOTICE_INTRO, ""]
+    for n in names:
+        if n in WEB_NOTICE:
+            parts += ["• " + WEB_NOTICE[n], ""]
+    parts.append(WEB_NOTICE_OUTRO)
+    return "\n".join(parts)
+
+
+def _notice_path() -> Path:
+    from .config import DATA_DIR
+    return DATA_DIR / "privacy.json"
+
+
+def notice_seen() -> set[str]:
+    """The web tools whose notice has been shown and answered."""
+    try:
+        return set(json.loads(_notice_path().read_text()).get("web_notice_seen", []))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return set()
+
+
+def mark_notice_seen(names) -> None:
+    seen = notice_seen() | set(names)
+    path = _notice_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"web_notice_seen": sorted(seen)}, indent=1))
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
 IMAGE_TOOL = "generate_image"
 MODES = ("auto", "on", "off")
 # what /tools accepts for each tool

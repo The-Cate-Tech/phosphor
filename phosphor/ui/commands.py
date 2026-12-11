@@ -53,6 +53,8 @@ HELP = """## PHOSPHOR COMMANDS
   /image [prompt]    draw a picture (your picture model, else your image server); alone: open the last one
   /search [engine]   where web searches go: duckduckgo, or searxng (your own, on this computer)
   /web [on|off]      tools on or off for this model (same as the TOOLS menu's top)
+  /net [watch|stop]  what Phosphor and the programs it started are connected to;
+                     watch notes every new connection (read here, nothing sent)
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory
   /manifest          write SHA256SUMS for your models folder (sha256sum -c reads it)
@@ -480,8 +482,15 @@ class Commands:
                  + ("Searches go to DuckDuckGo, Wikipedia and vatican.va, and every query "
                     "is shown. /tools sets each one." if on else "Nothing leaves this machine."))
 
-    def set_tool(self, name: str, mode: str) -> None:
+    def set_tool(self, name: str, mode: str, asked: bool = False) -> None:
+        from .. import tools as tools_mod
         box = self.win.engine.toolbox
+        full = tools_mod.ALIASES.get(name, name)
+        if not asked and mode in ("auto", "on") and self.win.unseen_web_tools([full]):
+            # a web tool being switched on: what it sends, first
+            self.win.confirm_web([full], lambda: self.set_tool(full, mode, asked=True))
+            self.win._show_tools()
+            return
         try:
             name = box.set_mode(name, mode)
         except KeyError:
@@ -491,13 +500,45 @@ class Commands:
             self.out(f"'{mode}' isn't a mode: auto, on or off.", "error")
             return
         if mode != "off" and not self.win.engine.tools_enabled:
-            self.win.set_tools_enabled(True)
+            self.win._enable_tools(True)  # this tool's notice was just answered
         self.win._show_tools()
         tool = box.all[name]
         ok, why = box.ready(name)
         now = "offered now" if name in box.tools else "not offered now"
         self.say(f"{tool.label or name}: {mode.upper()} ({now}"
                  + (f": {why}" if why else "") + ").")
+
+    def cmd_net(self, arg: str) -> None:
+        """/net: what Phosphor, the programs it started and the engine it talks to are
+        connected to right now. /net watch notes each new connection; /net stop."""
+        from .. import netview
+        word = arg.strip().lower()
+        if word in ("watch", "on", "start"):
+            self.win.start_net_watch()
+            return
+        if word in ("stop", "off"):
+            self.win.stop_net_watch()
+            return
+        conns = netview.snapshot(netview.phosphor_pids(self.win.net_extra_pids()))
+        lines = ["## NETWORK (read from this computer's own tables: nothing is sent, and "
+                 "no address is looked up)"]
+        lines += netview.describe(conns) or ["  no network connections at all right now"]
+        out = [c for c in conns if c.outside]
+        lines.append("")
+        lines.append(f"  {len(out)} connection(s) leave this computer right now."
+                     if out else "  Nothing is connected to the internet right now.")
+        lines += [
+            "",
+            "  What can reach the internet, and only when it's used:",
+            "    the web tools (web search, Wikipedia, vatican.va, reading pages): /tools",
+            "    downloads you start (/get, voices, Whisper, picture models, /llama update)",
+            "    Phosphor Link listens on Tailscale only, when /link is on",
+            "  A model file can't connect to anything: it reaches the network only through its",
+            "  engine or the tools above, and both are listed here.",
+            "",
+            "/net watch notes every new connection while you use Phosphor (sampled each "
+            "second); /net stop ends it. docs/PRIVACY.md has more."]
+        self.out("\n".join(lines))
 
     def cmd_search(self, arg: str) -> None:
         """/search: which engine web_search uses. DuckDuckGo needs nothing, but limits how
@@ -557,10 +598,17 @@ class Commands:
             self.win._show_tools()
             return
         if words in (["auto"], ["on"]):
-            box.set_all("auto") if words == ["auto"] else None
-            self.win.set_tools_enabled(True)
-            self.say("Tools: every one on AUTO, offered whenever it can work."
-                     if words == ["auto"] else "Tools are on for this model.")
+            def go() -> None:
+                box.set_all("auto") if words == ["auto"] else None
+                self.win._enable_tools(True)
+                self.say("Tools: every one on AUTO, offered whenever it can work."
+                         if words == ["auto"] else "Tools are on for this model.")
+            # web tools this switches on, whose notice hasn't been shown: that first
+            unseen = self.win.unseen_web_tools(list(box.all) if words == ["auto"] else None)
+            if unseen:
+                self.win.confirm_web(unseen, go, yes="Turn them on", no="Keep them off")
+                return
+            go()
             return
         if words == ["off"]:
             self.win.set_tools_enabled(False)

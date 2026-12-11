@@ -30,7 +30,7 @@ from ..config import DATA_DIR, strata_command
 from ..engine import Callbacks, VoiceEngine
 from ..llm import StrataClient
 from . import theme
-from .commands import Commands, transcript_dir, transcript_markdown
+from .commands import Commands, llamacpp_home, transcript_dir, transcript_markdown
 from .fitbutton import FitButton
 from .gauges import HardwarePanel, HardwareSampler
 from . import screens
@@ -188,6 +188,29 @@ def ask_run_bench(parent) -> bool:
         "Run a quick one now? It takes about ten seconds; then Phosphor asks where to "
         "save the picture.", QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
     return answer == QMessageBox.Yes
+
+
+def web_notice_dialog(parent, names: list[str], yes: str, no: str, done) -> None:
+    """What the web tools send, before they are used. Not modal: the window keeps
+    working, and done(True) or done(False) comes when a button is pressed (nothing, if
+    the box is closed: it is shown again next time)."""
+    from .. import tools as tools_mod
+    box = QMessageBox(parent)
+    box.setObjectName("webNotice")
+    box.setWindowTitle(tools_mod.WEB_NOTICE_TITLE)
+    box.setIcon(QMessageBox.Information)
+    box.setText(tools_mod.WEB_NOTICE_TITLE)
+    box.setInformativeText(tools_mod.web_notice_text(names))
+    ok = box.addButton(yes, QMessageBox.AcceptRole)
+    box.addButton(no, QMessageBox.RejectRole)
+    box.setAttribute(Qt.WA_DeleteOnClose, True)
+
+    def answered(button) -> None:
+        role = box.buttonRole(button)
+        if role in (QMessageBox.AcceptRole, QMessageBox.RejectRole):
+            done(button is ok)
+    box.buttonClicked.connect(answered)
+    box.open()
 
 
 def _row(*widgets) -> QHBoxLayout:
@@ -351,6 +374,8 @@ class MainWindow(QMainWindow):
         if self._pending_note:
             QTimer.singleShot(200, lambda: self._note(self._pending_note, theme.DIM))
         QTimer.singleShot(2000 if animate else 300, self._greet)
+        # what the web tools send, once, before they are first used (0.18.10)
+        QTimer.singleShot(3500 if animate else 800, self._startup_web_notice)
         # load the voice and Whisper in the background now, so the first time you
         # talk nothing has to wait (set stt.preload = false to load Whisper on demand)
         self.engine.load_models(need_stt=bool(cfg["stt"].get("preload", True)),
@@ -2502,8 +2527,133 @@ class MainWindow(QMainWindow):
         menu.exec(self.tools_btn.mapToGlobal(self.tools_btn.rect().bottomLeft()))
 
     def set_tools_enabled(self, on: bool) -> None:
+        if on and not self.engine.tools_enabled:
+            unseen = self.unseen_web_tools()
+            if unseen:  # what they send, first; tools stay off unless the answer is yes
+                self._show_tools()  # the menu's checkbox goes back until then
+                self.confirm_web(unseen, lambda: self._enable_tools(True),
+                                 yes="Turn tools on", no="Keep them off")
+                return
+        self._enable_tools(on)
+
+    def _enable_tools(self, on: bool) -> None:
         self.engine.tools_enabled = bool(on)
         self._show_tools()
+
+    # ------------------------------------------------------------------ /net watch
+    def net_extra_pids(self) -> list[int]:
+        """The engine Phosphor talks to but didn't start (LM Studio...), when known."""
+        cached = getattr(self, "_engine_use", None)
+        use = cached[2] if cached else None
+        return [use.pid] if use is not None else []
+
+    def start_net_watch(self) -> None:
+        from .. import netview
+        if getattr(self, "_net_watch", None) is not None:
+            self._note("/net watch is already on. /net stop ends it.", theme.DIM)
+            return
+        self._net_watch = netview.Watch(DATA_DIR / "network-watch.csv")
+        self._net_timer = QTimer(self, interval=1000, timeout=self._net_tick)
+        self._net_timer.start()
+        self._net_tick()
+        self.commands.say(
+            "Watching the network: every new connection Phosphor, the programs it started "
+            "or its engine make is noted here and in "
+            f"{llamacpp_home(DATA_DIR / 'network-watch.csv')}. Now ask the model things, "
+            "or load the model you want to check. /net stop ends it.")
+
+    def _net_tick(self) -> None:
+        from .. import netview
+        watch = getattr(self, "_net_watch", None)
+        if watch is None:
+            return
+        try:
+            new = watch.sample(netview.phosphor_pids(self.net_extra_pids()))
+        except OSError:
+            return
+        for c in new:
+            where = f"{c.remote[0]}:{c.remote[1]}"
+            who = "Phosphor (a web tool or a download)" if c.pid == os.getpid() else c.program
+            color = theme.AMBER if c.outside else theme.DIM
+            self._note(f"NET: {who} → {where} ({c.kind}, {c.proto})", color)
+
+    def stop_net_watch(self) -> None:
+        watch = getattr(self, "_net_watch", None)
+        if watch is None:
+            self._note("/net watch isn't on. /net watch starts it.", theme.DIM)
+            return
+        self._net_timer.stop()
+        self._net_watch = None
+        minutes = (time.time() - watch.started) / 60
+        out = [c for c in watch.found if c.outside]
+        others = [c for c in watch.found if not c.outside]
+        lines = [f"## NETWORK WATCH: {watch.samples} samples over {minutes:.1f} min"]
+        if not watch.found:
+            lines.append("  No new connection beyond this computer the whole time.")
+        for c in out:
+            lines.append(f"  ← {c.program} (pid {c.pid}) to {c.remote[0]}:{c.remote[1]} "
+                         f"{c.proto}: {c.kind}")
+        for c in others:
+            lines.append(f"    {c.program} (pid {c.pid}) to {c.remote[0]}:{c.remote[1]} "
+                         f"{c.proto}: {c.kind}")
+        if out:
+            lines.append("  ← marks a connection that left this computer. Phosphor's own are "
+                         "its web tools and downloads; anything from the engine is worth a "
+                         "closer look.")
+        lines.append(f"  Saved in {llamacpp_home(DATA_DIR / 'network-watch.csv')}.")
+        self.commands.out("\n".join(lines))
+
+    def unseen_web_tools(self, names=None) -> list[str]:
+        """Web tools that are (or would be) offered and whose notice hasn't been shown."""
+        from .. import tools as tools_mod
+        box = self.engine.toolbox
+        seen = tools_mod.notice_seen()
+        pick = names if names is not None else [
+            n for n, m in box.modes.items() if m in ("auto", "on")]
+        return [n for n in pick if n in tools_mod.WEB_NOTICE and n not in seen]
+
+    def confirm_web(self, names: list[str], then, refuse=None, yes: str = "Turn it on",
+                    no: str = "Keep it off") -> None:
+        """Show what these web tools send; then() if the answer is yes, refuse() if no.
+        Either answer is remembered, so the notice isn't shown for them again."""
+        from .. import tools as tools_mod
+        if not names:
+            then()
+            return
+        if getattr(self, "_web_notice_open", False):
+            return  # one notice at a time
+
+        def done(agreed: bool) -> None:
+            self._web_notice_open = False
+            tools_mod.mark_notice_seen(names)
+            if agreed:
+                then()
+            elif refuse is not None:
+                refuse()
+        self._web_notice_open = True
+        web_notice_dialog(self, names, yes, no, done)
+
+    def _startup_web_notice(self) -> None:
+        """Before the web tools are first used: what they send, once. They stay as they
+        are (on) unless the answer is to turn them off."""
+        if not self.cfg["ui"].get("web_notice", True):
+            return
+        unseen = self.unseen_web_tools()
+        if not unseen:
+            return
+        box = self.engine.toolbox
+
+        def turn_off() -> None:
+            for n in unseen:
+                box.set_mode(n, "off")
+            self._show_tools()
+            self._note("Web tools off: nothing leaves this computer. TOOLS turns them on "
+                       "again, one by one.", theme.DIM)
+
+        self.confirm_web(unseen, lambda: self._note(
+            "Web tools stay on. Every lookup is shown as it happens; /net shows what "
+            "Phosphor is connected to.", theme.DIM), refuse=turn_off,
+            yes="Keep them on", no="Turn them off")
 
     def _show_tools(self) -> None:
         box = self.engine.toolbox
