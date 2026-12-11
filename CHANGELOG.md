@@ -33,6 +33,10 @@ Nothing yet.
   A wait ends as soon as its condition holds, so this costs nothing when the code works,
   and stops a slow machine (GitHub's two-core runners, the full suite) from failing a test
   early. The one test that waits for something not to happen keeps its short wait.
+- **The glass-look test sampled one pixel** to find "the panel"; on GitHub's runner,
+  whose fonts lay the window out differently, that pixel was an opaque widget. It now
+  checks that most of the window is see-through (99.75% here) and none of MODERN is.
+  The first run of the new check found it.
 
 ## 0.18.8 (2026-12-11): opens on the conversation
 
