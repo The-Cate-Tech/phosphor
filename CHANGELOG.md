@@ -19,6 +19,16 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.8 (2026-12-11): opens on the conversation
+
+- **Phosphor opens on CH2**, the conversation, instead of CH1. The boot screen still
+  types itself out on CH1 (ALT+1 shows it). `start_channel` under `[ui]` picks another:
+  `"strata"` (CH1), `"stats"` (CH3) or `"experts"` (CH4).
+- **The README leads with what Phosphor does**: local AI you can talk to, pictures,
+  characters and stories, your own files, knowing your hardware, and the phone apps. The
+  CRT panel is described as what it is, the signature look of the full panel, rather
+  than the headline. The app menu entry and the package description say the same.
+
 ## 0.18.7 (2026-12-11): Debian, Ubuntu, Mint and Arch
 
 The installer run from scratch in clean Debian 12, Ubuntu 24.04, Rocky 9, Rocky 10 and

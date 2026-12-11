@@ -179,6 +179,8 @@ def test_no_model_and_no_strata_means_the_guide(app, tmp_path, monkeypatch):
         assert w.no_model and w.engine_name() == "none"
         assert "none yet" in w.model_btn.text()
         assert not hasattr(w, "launch_btn") and not hasattr(w, "stop_btn")
+        assert w.term.channel == "chat"  # it opens on CH2 (0.18.8); the boot screen is CH1
+        w.term.show_channel("strata")
         boot = w.term.screen_text()
         assert "phosphor / llama.cpp" in boot and "none yet" in boot and "/start" in boot
         assert pump(app, lambda: "## START HERE" in printed(w), 5)  # first run
@@ -204,6 +206,7 @@ def test_shell_button_opens_a_shell_and_closes_it(app, win):
 def test_cate_tech_is_credited_in_the_boot_screen_about_card_and_copies(app, win, monkeypatch):
     from phosphor import brand
     monkeypatch.setattr(brand, "_links", ["example.org/phosphor"])
+    win.term.show_channel("strata")  # the boot screen
     assert "Cate-Tech" in win.term.screen_text()
     win._send_text("/about")
     text = printed(win)

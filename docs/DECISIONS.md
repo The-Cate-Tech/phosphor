@@ -1223,3 +1223,17 @@ command that would fail.
 plugin needs this 20 KB MIT library that some Debian-family desktops lack. It goes
 beside Qt's own libraries, where the plugin looks first.
 
+## 0.18.8: the conversation first
+
+**Open on CH2.** CH1 is the engine's log: useful when something goes wrong, noise when
+nothing does. Most people open Phosphor to talk to a model, so the conversation comes
+first. The boot screen keeps typing on CH1, so nothing it says is lost, and
+`start_channel` brings the old behaviour back for anyone who wants it.
+
+**Lead with what it does, not how it looks.** The CRT drew attention early (a
+distinctive look is what people notice first), but it made Phosphor read as a novelty
+terminal, and the default look has been MODERN since 0.16. The README now opens with
+what Phosphor does for someone: talk to a model on their own computer, pictures,
+stories, their files, their hardware, their phone. The CRT stays Phosphor's signature
+inside the full panel, and every look still works in both views.
+

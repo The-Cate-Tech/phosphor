@@ -343,6 +343,11 @@ class MainWindow(QMainWindow):
         animate = bool(cfg["ui"].get("boot_animation", True))
         self.term.boot(_system_info(cfg, self.hw, self.engine.profile if not self.no_model
                                     else None, strata=not self.no_model), animate=animate)
+        # open on the conversation (CH2) by default: the boot screen still types itself out
+        # on CH1, whose lamp lights while it does, and ALT+1 shows it
+        start = str(cfg["ui"].get("start_channel") or "chat")
+        self.term.show_channel(start if start in ("strata", "chat", "stats", "experts")
+                               else "chat")
         if self._pending_note:
             QTimer.singleShot(200, lambda: self._note(self._pending_note, theme.DIM))
         QTimer.singleShot(2000 if animate else 300, self._greet)
