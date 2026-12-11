@@ -320,3 +320,16 @@ def test_integrated_gpu_shows_reserved_memory_and_no_pcie(app, win, monkeypatch)
     text = page(win, "stats")
     assert "0.5 GB reserved" in text and "of system RAM" in text
     assert "PCIe" not in text.split("LIVE")[0].split("GPU1")[-1]
+
+
+def test_opens_on_the_conversation_channel(win):
+    """0.18.8: Phosphor opens on CH2, the conversation; the boot screen is still on CH1."""
+    assert win.term.channel == "chat"
+    win.term.show_channel("strata")
+    assert "PHOSPHOR" in win.term.screen_text().upper()
+
+
+def test_start_channel_setting_is_kept_and_checked():
+    from phosphor import config
+    cfg = config.load(Path("/nonexistent.toml"))
+    assert cfg["ui"]["start_channel"] == "chat"

@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "phosphor"
 dynamic = ["version"]  # from phosphor/__init__.py, so the two can never disagree again
-description = "Retro voice front-end for local AI: your own GGUF models via llama.cpp, Strata, LM Studio"
+description = "Local AI on your own computer: chat, voice and pictures with your GGUF models via llama.cpp, Strata or LM Studio"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "THIRD-PARTY.md", "TRADEMARKS.md", "licenses/*.txt"]

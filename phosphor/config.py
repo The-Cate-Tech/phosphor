@@ -135,6 +135,7 @@ DEFAULTS: dict = {
         "font_family": "",
         "font_size": 12,
         "show_hardware": True,
+        "start_channel": "chat",  # the CRT channel on opening: strata | chat | stats | experts
         "crt_follow": True,  # switch the CRT to the chat channel when you ask something
         "crt_thoughts": True,  # show the model's thinking (dim) on the chat channel
         "crt_thoughts_max": 600,  # characters of thinking per answer on the CRT

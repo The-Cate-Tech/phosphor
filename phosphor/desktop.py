@@ -166,7 +166,7 @@ def entry_text(app: Path, version: str) -> str:
 Type=Application
 Name=Phosphor
 GenericName=Voice chat for local AI
-Comment=Talk to local AI models through a retro terminal (by Cate-Tech)
+Comment=Chat and talk with AI models on your own computer (by Cate-Tech)
 TryExec={_string(str(app))}
 Exec={run}
 Icon=phosphor

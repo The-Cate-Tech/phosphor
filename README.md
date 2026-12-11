@@ -2,9 +2,20 @@
 
 *by Cate-Tech* · free software, [GPL-3.0-or-later](LICENSE) · [what it stands on](THIRD-PARTY.md) · [how it got here](docs/HISTORY.md)
 
-A retro voice front-end for local AI that stands on its own: drop any `.gguf` model in `~/Phosphor/models` and Phosphor runs it itself with llama.cpp, no other app needed. It can also drive the [Strata](https://github.com/Niko1221/Strata) engine or your LM Studio library when you have them. Strata's monitor runs in a real terminal drawn as a glowing CRT, with live CPU, RAM and GPU gauges underneath. Next to it is a comms panel. You talk, it works out when you've finished, Whisper writes down what you said, and the model answers. It can look things up on the web, Wikipedia or vatican.va when it needs to, and a natural-sounding offline voice (Kokoro, Apache-2.0) reads the answer to you while a green soundwave moves with it.
+**Local AI you can talk to, on your own computer.** Drop any `.gguf` model in `~/Phosphor/models` and Phosphor runs it itself with llama.cpp: no account, no cloud, no other app needed. Talk or type; Whisper writes down what you said, the model answers, and a natural-sounding offline voice (Kokoro, Apache-2.0) reads the answer back. When it needs to, it looks things up on the web (through your own SearXNG if you have one), Wikipedia or vatican.va. It can also drive the [Strata](https://github.com/Niko1221/Strata) engine or your LM Studio library.
 
-It's also built to pull newcomers in: `/start` walks a first-timer from nothing to a running, measured model in seven small steps, `/import` brings over the models LM Studio or Alpaca already have, the chat screen is a real command line with `/commands` and Tab completion, a built-in glossary explains the jargon, `/fit` tells you which models your GPU can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, `/compare` puts two models' answers side by side, `/card` makes a picture of a benchmark to share, and `/read` lets a model read your own files without them leaving the machine. `/get` fetches a small starter model, so a machine with only integrated graphics can try local AI too. Three more CRT channels show the numbers: **CH3 STATS** (speed, memory, power, the PCIe link of every card), **CH4 EXPERTS** (where a model's experts live: graphics memory, system RAM or the disk, and what each costs per token) and **CH5 VRAM** (every megabyte of graphics memory and who holds it). **CH6 PICTURES** draws pictures and short videos with picture models from your own folder (Z-Image, Qwen Image, Wan 2.2), using stable-diffusion.cpp.
+**What it does:**
+
+- **Chat and voice**, with the model's thinking shown apart from its answer, and a thinking level you choose.
+- **Pictures and short videos** from picture models in your own folder (Z-Image, Qwen Image, Wan 2.2), using stable-diffusion.cpp.
+- **Characters and stories**: role-play, co-writing and screenplays, saved as Markdown or Fountain.
+- **Your own files**: `/read` lets a model read them without them leaving the machine.
+- **Knowing your hardware**: `/fit` says which models your graphics card can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, and `/compare` puts two models' answers side by side.
+- **Your phone**: [Phosphor Link](https://github.com/The-Cate-Tech/phosphor-link) chats with these models from anywhere on your Tailscale network; [Phosphor U](https://github.com/The-Cate-Tech/phosphor-u) runs small models on the phone itself.
+
+**Built for newcomers.** `/start` walks a first-timer from nothing to a running, measured model in seven small steps. `/import` brings over the models LM Studio or Alpaca already have, `/get` fetches a starter model that suits the machine (integrated graphics included), and a built-in glossary explains the jargon.
+
+**And for people who want to see underneath.** The full panel is an instrument panel styled after a CRT terminal, Phosphor's signature look: **CH2** is the conversation as a command line, with `/commands` and Tab completion (Phosphor opens here); **CH1** is the engine at work; **CH3 STATS** shows speed, memory, power and every card's PCIe link; **CH4 EXPERTS** shows where a model's experts live and what each costs per token; **CH5 VRAM** shows every megabyte of graphics memory and who holds it; **CH6 PICTURES** draws. Live CPU, RAM and GPU gauges sit underneath.
 
 **Two ways to use it.** Start simple, and open the full panel whenever you want to see what is going on underneath. Switching never unloads the model or loses the conversation.
 
@@ -14,9 +25,9 @@ It's also built to pull newcomers in: `/start` walks a first-timer from nothing 
 
 The welcome screen asks which you want ("Just chat" is picked to start with). Later, **⚙ → Open the full panel** in the Simple view, or **▭ SIMPLE VIEW** under SYSTEM in the panel, switches. The view is separate from the look: every look (CRT, MODERN, GLASS, SYNTHWAVE) works in both, and the Simple view uses its colours and font without the scanlines and glow.
 
-| CH1: the engine at work (llama-server loading a model) | CH2: the conversation as a terminal session |
+| CH2: the conversation as a terminal session (Phosphor opens here) | CH1: the engine at work (llama-server loading a model) |
 |---|---|
-| ![CH1](docs/screenshot.png) | ![CH2](docs/screenshot-chat.png) |
+| ![CH2](docs/screenshot-chat.png) | ![CH1](docs/screenshot.png) |
 | **`/doctor` on CH2**: why it is this fast | **The MODEL window**: your folder first, other engines on tabs |
 | ![commands](docs/screenshot-commands.png) | ![picker](docs/screenshot-picker.png) |
 | **CH3: stats and benchmarks** | **CH4: where the experts live** |
