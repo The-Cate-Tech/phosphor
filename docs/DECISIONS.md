@@ -1258,3 +1258,35 @@ so its limit only matters when something is wrong. 20 seconds everywhere trades 
 for reliability on slow machines. A sleep, by contrast, always costs its full length:
 there are none.
 
+## 0.18.10: the network, in plain view
+
+**Read the kernel's tables, never the network.** `/net` reads `/proc/net/*` and each
+program's open files. It sends nothing and turns no address into a name: a reverse DNS
+lookup would itself be a network request, the very thing being measured.
+
+**Phosphor's programs, not the whole computer.** It follows Phosphor's own process tree
+(and the outside engine found by the model file it holds), so a browser in the
+background doesn't muddy the answer to "does this model reach out?"
+
+**Say what sampling can't see.** A connection shorter than a second can fall between two
+samples. The docs say so and give the firewall rule that logs every new connection, for
+anyone who needs proof down to the packet.
+
+**A model is not a program.** The honest answer to "does Qwen phone home?" is that a
+GGUF can't; only its engine and the tools it's given can. `/net` watches exactly those.
+
+**The web tools stay on, with a notice (Dennis's choice).** Turning them off by default
+would have been stricter, but they're much of what makes a small model useful, and
+everyone already using them would have lost them silently. Instead, everyone is shown
+once what each tool sends and to whom, and chooses. Switching a web tool on later shows
+its notice first, if it hasn't been shown.
+
+**The notice says what the code does, not what it intends.** Each line was checked
+against the code path: vatican.va's lists are matched on this computer, so it never sees
+the question; but when nothing matches, the words go to the search engine, and that's
+said too. DuckDuckGo refusing means Wikipedia's search gets the words, and that's said.
+A page that refuses Phosphor is asked again as a browser, and that's said.
+
+**Not modal.** The notice never freezes the window: the conversation keeps working, and
+an unanswered notice simply comes back next time.
+

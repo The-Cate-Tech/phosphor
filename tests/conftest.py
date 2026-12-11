@@ -91,6 +91,7 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "fresh: a first start, with nothing picked before")
     config.addinivalue_line("markers", "welcome: open the welcome screen on the first start")
     config.addinivalue_line("markers", "images: talks to a fake image server for real")
+    config.addinivalue_line("markers", "web_notice: the web tools' notice hasn't been answered")
 
 
 @pytest.fixture(autouse=True)
@@ -102,6 +103,11 @@ def _private_tools(monkeypatch, tmp_path_factory, request):
     d = tmp_path_factory.mktemp("tools")
     monkeypatch.setattr(tools, "_state_path", lambda: d / "tools.json")
     monkeypatch.setattr(tools, "online", lambda: True)
+    # the web tools' notice (0.18.10): answered already, so tests behave as before, unless
+    # the test is about it (mark: web_notice); either way it stays in the test
+    monkeypatch.setattr(tools, "_notice_path", lambda: d / "privacy.json")
+    if "web_notice" not in request.keywords:
+        tools.mark_notice_seen(tools.WEB_NOTICE)
     images.forget()
     if "images" not in request.keywords:
         monkeypatch.setattr(images, "find", lambda cfg, fresh=False: None)

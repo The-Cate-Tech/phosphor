@@ -23,12 +23,18 @@ def test_stopped_says_how_to_start_it(app, win):
 
 def test_starting_counts_up_and_shows_its_last_line(app, win):
     _strata(win)
+    # the window pings its server every 3 s in the background, and the test window's fake
+    # server answers: on a slow run a ping landed mid-test and counted as Strata having
+    # answered (NOT ANSWERING instead of STARTING). Here Strata answers only when the test
+    # says so.
+    win.client.ping = lambda *a, **k: None
     win.cfg["strata"]["command"] = "echo 'loading qwen36 ud-q4_k_xl: 41%'; sleep 30"
     assert win._start_strata_monitor() == ""
     assert pump(app, lambda: "41%" in win.term.last_line(), 20)
     # backdated right before the check: set earlier, the wait above (seconds, on a busy
     # machine) pushed the count past 1:19 and the test failed for no reason
     win._strata_began = time.monotonic() - 75
+    win._strata_answered = False  # a ping sent before the line above can't have counted
     win._on_server(None)
     text = win.server_label.text()
     assert text.startswith("STRATA: STARTING 1:1") and "loading qwen36 ud-q4_k_xl: 41%" in text

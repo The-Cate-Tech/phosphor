@@ -19,6 +19,32 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.10 (2026-12-11): what Phosphor is connected to, and what the web tools send
+
+- **`/net`**: what Phosphor, every program it started (llama-server, the picture engine,
+  Strata, the audio tools) and the engine it talks to (LM Studio's process) are connected
+  to right now, and where each connection goes: this computer, your home network,
+  Tailscale, or the internet. Read from this computer's own tables in `/proc`: nothing is
+  sent, and no address is looked up.
+- **`/net watch`** samples every second and notes each new connection on CH2 and in
+  `~/.local/share/phosphor/network-watch.csv`; `/net stop` sums up the session. Load a
+  model, watch, ask it things: a model file can't connect to anything, so its engine and
+  Phosphor's tools are the only ways out, and both are watched.
+- **What the web tools send, said before they're used.** The first time they could be
+  used, Phosphor shows what each one sends and to whom (the search words the model
+  writes to DuckDuckGo or your SearXNG; a topic to Wikipedia; only the document opened to
+  vatican.va, never your question; your address to a page the model opens) and asks:
+  Keep them on, or Turn them off. The same notice comes up when a web tool you haven't
+  been told about is switched on, from the TOOLS menu, `/tools` or `/web on`. The tools
+  stay on by default; nothing changes until you answer.
+- **docs/PRIVACY.md**: everything in Phosphor that can reach the network, when, and how
+  to check it, down to a firewall rule that logs every new outgoing connection.
+- **The Strata status test's real cause, fixed.** 0.18.9's fix (the clock) was
+  wrong: it failed again. The test window's fake server answers at Strata's
+  address, and Phosphor pings it every 3 seconds in the background; a ping that
+  landed mid-test counted as Strata having answered. In that test only the test
+  answers now.
+
 ## 0.18.9 (2026-12-11): every push is checked
 
 - **A check on every push and pull request** (`.github/workflows/check.yml`): the whole

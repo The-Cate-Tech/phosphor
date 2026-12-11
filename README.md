@@ -251,6 +251,7 @@ Type these on CH2 (or in the text box). Tab completes them.
 | `/story save\|load\|remember` | the whole story as one Markdown file; continue one; have the model update the story so far |
 | `/persona [name]` | swaps the personality and keeps the conversation: *plain* (no hidden instructions at all), *assistant*, *creative*, *teacher* (one idea at a time, checks you followed), *coach* (a Linux terminal coach for bash on Rocky) |
 | `/temp`, `/think`, `/web` | temperature, Strata's thinking, web lookups, each with a one-line explanation |
+| `/net [watch, stop]` | what Phosphor and the programs it started are connected to right now, read from `/proc` (nothing sent); `watch` notes each new connection, `stop` sums it up |
 | `/read FILE` | gives the model a text, Markdown, code, PDF (needs `pdftotext` from `poppler-utils`), Word `.docx` or LibreOffice `.odt` file. It goes with your next question and never leaves the machine. Dropping a file on the window does the same. Long files are cut to fit the model's context. |
 | `/fit [name]` | which of your models fit in graphics memory, and roughly how fast they'll run (below) |
 | `/bench`, `/bench full`, `/bench list` | measures the current model (below) and keeps a speed board of your models in `~/.local/share/phosphor/bench.csv` |
@@ -641,6 +642,14 @@ The **⚒ TOOLS** button (beside SPEAK) sets what the model may use. Each tool i
 | `generate_image` | your own image server | an image server answers | drawing a picture when you ask for one |
 
 "Online" is read from the kernel's routing table, so nothing is sent to find out. The top of the menu, **Use tools with this model**, switches them all off for the model in use (some small models get confused by tools): then nothing leaves the machine. `/tools` lists them with what each is doing right now; `/tools image on`, `/tools web off`, `/tools off` and `/tools auto` change them. Your choices are remembered.
+
+**What they send, said before they're used.** The web tools are the one part of Phosphor that sends anything off your computer, so the first time they could be used, Phosphor shows what each one sends and to whom, and asks: **Keep them on** or **Turn them off**. The same notice comes up when you switch on a web tool you haven't been told about. In short: the search words the model writes go to DuckDuckGo (or your own SearXNG), a topic to Wikipedia, the document it opens to vatican.va (vatican.va never sees your question: its lists are matched on this computer), and a page the model picks sees your internet address. Every lookup is shown in the conversation as it happens.
+
+### What is Phosphor connected to? `/net`
+
+`/net` lists what Phosphor, every program it started (llama-server, the picture engine, Strata, the audio tools) and the engine it talks to (LM Studio's process) are connected to right now, and whether each connection stays on this computer, goes to your home network or Tailscale, or leaves for the internet. It reads this computer's own tables (`/proc`): nothing is sent, and no address is looked up.
+
+`/net watch` samples every second and notes each new connection on CH2 and in `~/.local/share/phosphor/network-watch.csv`; `/net stop` sums it up. Load a model, start the watch, ask it things: a model file is weights, not a program, so the only ways it can reach the internet are its engine and Phosphor's tools, and both are watched. [docs/PRIVACY.md](docs/PRIVACY.md) lists everything that can reach the network and how to check it down to the packet.
 
 ### Search on your own computer: SearXNG
 
