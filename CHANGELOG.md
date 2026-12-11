@@ -28,6 +28,10 @@ Nothing yet.
   characters and stories, your own files, knowing your hardware, and the phone apps. The
   CRT panel is described as what it is, the signature look of the full panel, rather
   than the headline. The app menu entry and the package description say the same.
+- **The 0.18.7 release didn't build**: the step that copies `libxcb-cursor` into the
+  AppImage looked for it with `ls`, which fails on the paths that don't exist, and
+  the build stops on any failure. It checks each path instead. 0.18.7 has no
+  AppImage; this release carries its fixes.
 
 ## 0.18.7 (2026-12-11): Debian, Ubuntu, Mint and Arch
 

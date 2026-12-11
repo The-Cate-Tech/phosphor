@@ -81,13 +81,18 @@ say "libxcb-cursor for Qt's X11 window"
 # installs lack it ("could not load the Qt platform plugin xcb"). It's small and MIT:
 # it goes beside Qt's libraries, where the xcb plugin looks first ($ORIGIN).
 QTLIB="$LIB/site-packages/PySide6/Qt/lib"
-cursor="$(ls /usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0 /usr/lib64/libxcb-cursor.so.0 \
-          /usr/lib/libxcb-cursor.so.0 2>/dev/null | head -1)"
+# (ls fails on the paths that don't exist here; with pipefail that alone stopped the
+# 0.18.7 build, so the first path that exists is found without ls)
+cursor=""
+for c in /usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0 /usr/lib64/libxcb-cursor.so.0 \
+         /usr/lib/libxcb-cursor.so.0; do
+    if [ -e "$c" ]; then cursor="$c"; break; fi
+done
 if [ -n "$cursor" ]; then
     cp -L "$cursor" "$QTLIB/libxcb-cursor.so.0"
     mkdir -p "$APPDIR/usr/share/doc/phosphor/licenses/libxcb-cursor"
     for c in /usr/share/doc/libxcb-cursor0/copyright /usr/share/licenses/xcb-util-cursor/COPYING; do
-        [ -f "$c" ] && cp "$c" "$APPDIR/usr/share/doc/phosphor/licenses/libxcb-cursor/" && break
+        if [ -f "$c" ]; then cp "$c" "$APPDIR/usr/share/doc/phosphor/licenses/libxcb-cursor/"; break; fi
     done
     echo "bundled $cursor"
 else

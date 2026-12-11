@@ -149,3 +149,24 @@ def test_appimage_bundles_libxcb_cursor():
     wf = (ROOT / ".github" / "workflows" / "appimage.yml").read_text()
     assert 'cp -L "$cursor" "$QTLIB/libxcb-cursor.so.0"' in build
     assert "libxcb-cursor0" in wf
+    # 0.18.7's build stopped here: under pipefail, ls on a path that isn't there fails
+    step = build[build.index('say "libxcb-cursor'):build.index('say "Licences, notices')]
+    assert "$(ls" not in step and "| head" not in step
+
+
+def test_appimage_cursor_step_runs_with_and_without_the_library(tmp_path):
+    build = (ROOT / "scripts" / "build-appimage.sh").read_text()
+    step = build[build.index('say "libxcb-cursor'):build.index('say "Licences, notices')]
+    qt = tmp_path / "site-packages" / "PySide6" / "Qt" / "lib"
+    qt.mkdir(parents=True)
+    fake = tmp_path / "libxcb-cursor.so.0"
+    fake.write_text("lib")
+    head = (f'set -euo pipefail; say() {{ :; }}; APPDIR="{tmp_path}/app"; LIB="{tmp_path}"\n')
+    missing = step.replace("/usr/lib/libxcb-cursor.so.0", "/nonexistent/libxcb-cursor.so.0") \
+        .replace("/usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0", "/nonexistent/a") \
+        .replace("/usr/lib64/libxcb-cursor.so.0", "/nonexistent/b")
+    r = subprocess.run(["/bin/bash", "-c", head + missing + "echo DONE"], capture_output=True, text=True)
+    assert r.returncode == 0 and "DONE" in r.stdout, r.stderr
+    present = missing.replace("/nonexistent/b", str(fake))
+    r = subprocess.run(["/bin/bash", "-c", head + present + "echo DONE"], capture_output=True, text=True)
+    assert r.returncode == 0 and (qt / "libxcb-cursor.so.0").read_text() == "lib", r.stderr
