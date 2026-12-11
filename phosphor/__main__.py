@@ -60,9 +60,16 @@ def check(cfg: dict) -> int:
         line(bool(shutil.which("espeak-ng") or shutil.which("espeak")), "espeak-ng (TTS)")
 
     rec = record_command(cfg["voice"]["record_cmd"])
-    line(rec is not None, "microphone tool", " ".join(rec) if rec else "need pw-cat/parecord/arecord")
+    if os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        # an X11 session: Qt 6.5+ won't open a window without libxcb-cursor
+        qt_missing = hardware.qt_missing_libraries()
+        line(not qt_missing, "Qt on X11", "" if not qt_missing else
+             f"needs {', '.join(qt_missing)}: " + hardware.install_hint(*qt_missing))
+    line(rec is not None, "microphone tool", " ".join(rec) if rec else
+         "need pw-cat/parecord/arecord: " + hardware.install_hint("audio"))
     play = playback_command(22050, cfg["voice"]["playback_cmd"])
-    line(play is not None, "speaker tool", " ".join(play) if play else "need pw-cat/paplay/aplay")
+    line(play is not None, "speaker tool", " ".join(play) if play else
+         "need pw-cat/paplay/aplay: " + hardware.install_hint("audio"))
 
     strata = shutil.which("strata") or (os.path.expanduser("~/.local/bin/strata")
                                         if os.path.exists(os.path.expanduser("~/.local/bin/strata"))

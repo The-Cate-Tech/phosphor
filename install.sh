@@ -64,7 +64,12 @@ if [ -d "$OFF" ]; then
     export PHOSPHOR_SKIP_DOWNLOADS=1  # what isn't in the packs is left for later, not fetched
 fi
 
-pkg_install() {  # pkg_install <dnf name> <apt name> <pacman name> <zypper name>
+SUDO=sudo
+if [ "$(id -u)" = 0 ]; then SUDO=""  # root (a container, a fresh server): no sudo needed
+elif ! command -v sudo >/dev/null; then SUDO=""; fi
+APT_FRESH=0
+pkg_install() {  # pkg_install "<dnf names>" "<apt names>" "<pacman names>" "<zypper names>"
+    # each argument may name several packages, separated by spaces
     if [ -e /run/ostree-booted ]; then
         # Bazzite, Silverblue, Kinoite: the system is image-based. Phosphor itself lives
         # in your home folder; a missing system tool needs rpm-ostree and a reboot.
@@ -72,10 +77,20 @@ pkg_install() {  # pkg_install <dnf name> <apt name> <pacman name> <zypper name>
         echo "    rpm-ostree install $1   (then reboot), or use a Distrobox."
         return 1
     fi
-    if command -v dnf >/dev/null; then sudo dnf install -y "$1"
-    elif command -v apt-get >/dev/null; then sudo apt-get install -y "$2"
-    elif command -v pacman >/dev/null; then sudo pacman -S --needed --noconfirm "$3"
-    elif command -v zypper >/dev/null; then sudo zypper install -y "$4"
+    if [ "$(id -u)" != 0 ] && [ -z "$SUDO" ]; then
+        echo "sudo isn't installed. As root, install: $1 (Fedora/Rocky), $2 (Debian/Ubuntu),"
+        echo "$3 (Arch) or $4 (openSUSE), then run ./install.sh again."
+        return 1
+    fi
+    # shellcheck disable=SC2086  # the names are meant to split into words
+    if command -v dnf >/dev/null; then $SUDO dnf install -y $1
+    elif command -v apt-get >/dev/null; then
+        # a fresh Debian or Ubuntu has no package lists yet, and old ones point at
+        # versions the mirror no longer has: refresh them once per run
+        if [ "$APT_FRESH" = 0 ]; then $SUDO apt-get update -qq || true; APT_FRESH=1; fi
+        $SUDO apt-get install -y $2
+    elif command -v pacman >/dev/null; then $SUDO pacman -S --needed --noconfirm $3
+    elif command -v zypper >/dev/null; then $SUDO zypper install -y $4
     else echo "Please install $1 with your package manager."; return 1
     fi
 }
@@ -89,11 +104,36 @@ for cand in python3.13 python3.12 python3.11 python3; do
 done
 if [ -z "$PY" ]; then
     echo "No Python 3.11+ found. Installing python3.12."
-    pkg_install python3.12 python3.12-venv python python312
-    PY="$(command -v python3.12 || command -v python3)"
+    pkg_install python3.12 python3.12-venv python python312 || true
+    PY="$(command -v python3.12 || command -v python3 || true)"
+    if [ -z "$PY" ] || ! "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+        echo "Phosphor needs Python 3.11 or newer, and this system's packages don't have it."
+        echo "Debian 12, Ubuntu 24.04, Mint 22, Fedora, Rocky 9/10 and Arch all do; on an older"
+        echo "release, install a newer Python (or use the AppImage, which brings its own)."
+        exit 1
+    fi
 fi
-"$PY" -c 'import venv' 2>/dev/null || pkg_install python3 python3-venv python python3
+# Debian, Ubuntu and Mint split venv's pip bootstrap (ensurepip) into python3-venv:
+# "import venv" works without it, and making the environment fails
+if ! "$PY" -c 'import venv, ensurepip' 2>/dev/null; then
+    pyver="$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+    echo "Python $pyver can't make an app environment yet (no ensurepip). Installing it."
+    pkg_install python3 "python3-venv python$pyver-venv" python python3 || true
+    "$PY" -c 'import venv, ensurepip' 2>/dev/null || {
+        echo "Python still can't make an app environment. On Debian, Ubuntu or Mint:"
+        echo "    sudo apt install python$pyver-venv"
+        echo "then run ./install.sh again."
+        exit 1
+    }
+fi
 echo "using $PY ($("$PY" --version))"
+
+have_vulkan() {  # is the Vulkan loader installed? (ldconfig is in /sbin on Debian)
+    local lc
+    lc="$(command -v ldconfig || echo /sbin/ldconfig)"
+    "$lc" -p 2>/dev/null | grep -q 'libvulkan\.so\.1' && return 0
+    ls /usr/lib64/libvulkan.so.1 /usr/lib/libvulkan.so.1 /usr/lib/*-linux-gnu/libvulkan.so.1 >/dev/null 2>&1
+}
 
 say "Checking the machine"
 grep -m1 'model name' /proc/cpuinfo | sed 's/.*: /  cpu: /' || true
@@ -127,15 +167,21 @@ for card in /sys/class/drm/card[0-9]*; do
 done
 
 say "Checking audio tools"
+# pw-cat counts only with --raw (PipeWire 1.2 and newer): Debian 12, Ubuntu 24.04 and
+# Mint 22 have an older one, and Phosphor uses parecord/paplay or arecord/aplay there
+pw_raw() { command -v pw-cat >/dev/null && pw-cat --help 2>&1 | grep -q -- '--raw'; }
 have_rec=0; have_play=0
-for t in pw-cat parecord arecord; do command -v "$t" >/dev/null && have_rec=1; done
-for t in pw-cat paplay aplay; do command -v "$t" >/dev/null && have_play=1; done
+pw_raw && { have_rec=1; have_play=1; }
+for t in parecord arecord; do command -v "$t" >/dev/null && have_rec=1; done
+for t in paplay aplay; do command -v "$t" >/dev/null && have_play=1; done
 if [ "$have_rec$have_play" = 11 ]; then
     echo "found: $(command -v pw-cat parecord paplay arecord aplay 2>/dev/null | tr '\n' ' ')"
 else
-    echo "Missing a mic or speaker tool. Installing PipeWire's command-line tools."
-    pkg_install pipewire-utils pipewire-bin pipewire pipewire-tools || \
-        echo "Could not install them. Voice needs pw-cat (pipewire-utils); text chat still works."
+    echo "Missing a mic or speaker tool. Installing one."
+    # PipeWire's pw-cat where it's new enough; PulseAudio's tools (which talk to
+    # PipeWire too) on Debian, Ubuntu, Mint and openSUSE
+    pkg_install pipewire-utils pulseaudio-utils pipewire-audio pulseaudio-utils || \
+        echo "Could not install them. Voice needs pw-cat, parecord or arecord; text chat still works."
 fi
 
 say "Creating the app environment in $VENV"
@@ -145,7 +191,20 @@ if [ -x "$VENV/bin/python" ] && ! "$VENV/bin/python" -c 'import sys; sys.exit(sy
 fi
 "$PY" -m venv "$VENV"
 "$VENV/bin/python" -m pip install --upgrade --quiet "${PIP_FROM[@]}" pip
+# setuptools leaves build/lib in the source folder, and a later install copies from it:
+# a file deleted from Phosphor (or an older copy with a newer date) would come back
+[ -d "$SRC/build/lib/phosphor" ] && rm -rf "$SRC/build/lib/phosphor"
 "$VENV/bin/python" -m pip install --upgrade --quiet "${PIP_FROM[@]}" "$SRC"
+# Qt 6.5 and newer needs libxcb-cursor to open a window on X11 (Mint's Cinnamon, KDE or
+# GNOME on Xorg), and some Debian, Ubuntu and Mint installs lack it: without it
+# Phosphor stops at "could not load the Qt platform plugin xcb"
+qxcb="$(ls "$VENV"/lib/python3*/site-packages/PySide6/Qt/plugins/platforms/libqxcb.so 2>/dev/null | head -1)"
+if [ -n "$qxcb" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] \
+        && ldd "$qxcb" 2>/dev/null | grep -q 'libxcb-cursor\.so\.0 => not found'; then
+    echo "Installing libxcb-cursor, which Qt needs to open a window on X11"
+    pkg_install xcb-util-cursor libxcb-cursor0 xcb-util-cursor libxcb-cursor0 || \
+        echo "Could not install it; if Phosphor won't open, install libxcb-cursor0 (xcb-util-cursor)."
+fi
 if [ "$GPU_WHISPER" = auto ]; then
     # two NVIDIA cards: Phosphor puts Whisper on the spare one, which needs NVIDIA's CUDA
     # libraries; without them the first thing you said failed (libcublas.so.12)
@@ -191,7 +250,7 @@ if [ -d "$OFF/llama.cpp" ] && [ "$LLAMA" != none ]; then
     done
     tag="$(ls "$OFF/llama.cpp" | sort -V | tail -1)"
     if [ "$LLAMA" != cpu ] && ! command -v nvidia-smi >/dev/null \
-            && ! (ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1'); then
+            && ! have_vulkan; then
         echo "  no NVIDIA driver and no Vulkan loader: llama.cpp will run on the processor"
         echo "  (install vulkan-loader, or your graphics driver, then /llama use $tag)"
     fi
@@ -204,9 +263,16 @@ elif [ "${PHOSPHOR_SKIP_DOWNLOADS:-0}" = 1 ]; then
     echo "skipped (PHOSPHOR_SKIP_DOWNLOADS=1); later: $SRC/scripts/get-llama.sh"
 else
     if [ "$LLAMA" != cpu ] && ! command -v nvidia-smi >/dev/null \
-            && ! (ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1'); then
+            && ! have_vulkan; then
         echo "Installing the Vulkan loader so llama.cpp can use the graphics card"
         pkg_install vulkan-loader libvulkan1 vulkan-icd-loader libvulkan1 || true
+    fi
+    # llama.cpp's builds need OpenMP's libgomp, which a minimal system may not have
+    lc="$(command -v ldconfig || echo /sbin/ldconfig)"
+    if ! "$lc" -p 2>/dev/null | grep -q 'libgomp\.so\.1' \
+            && ! ls /usr/lib64/libgomp.so.1 /usr/lib/libgomp.so.1 /usr/lib/*-linux-gnu/libgomp.so.1 >/dev/null 2>&1; then
+        echo "Installing OpenMP's library (libgomp), which llama.cpp needs"
+        pkg_install libgomp libgomp1 gcc-libs libgomp1 || true
     fi
     PHOSPHOR_DATA="$DATA" "$SRC/scripts/get-llama.sh" "$LLAMA" || \
         echo "llama.cpp could not be installed; Strata and LM Studio still work. Retry: $SRC/scripts/get-llama.sh"
@@ -343,6 +409,7 @@ Exec=$BIN/phosphor --launch
 EOF
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$ICONS" 2>/dev/null || true
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
+command -v kbuildsycoca5 >/dev/null && kbuildsycoca5 >/dev/null 2>&1 || true  # Plasma 5 (Debian 12)
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
 echo "Phosphor is in your app menu (search for Phosphor). Right-click it for 'Start with Strata'."
 

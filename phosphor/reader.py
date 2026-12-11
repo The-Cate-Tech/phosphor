@@ -60,8 +60,8 @@ def _from_zip(path: Path, member: str, para_end: str) -> str:
 def _from_pdf(path: Path) -> str:
     exe = shutil.which("pdftotext")
     if not exe:
-        raise ReadError("Reading PDFs needs pdftotext. On Rocky or Fedora: "
-                        "sudo dnf install poppler-utils")
+        from .hardware import install_hint
+        raise ReadError(f"Reading PDFs needs pdftotext: {install_hint('pdftotext')}")
     try:
         out = subprocess.run([exe, "-layout", "-enc", "UTF-8", str(path), "-"],
                              capture_output=True, timeout=90, stdin=subprocess.DEVNULL)

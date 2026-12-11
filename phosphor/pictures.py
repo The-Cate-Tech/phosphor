@@ -155,8 +155,11 @@ def missing_libraries(exe: Path) -> list[str]:
                    if "not found" in ln})
 
 
-# Rocky / Fedora package for each library sd-server may miss
-PACKAGES = {"libgomp.so.1": "libgomp", "libvulkan.so.1": "vulkan-loader"}
+def install_missing_hint(missing: list[str]) -> str:
+    """The command that installs the libraries sd-server misses, for this system's
+    package manager (hardware.SYSTEM_PACKAGES names them)."""
+    from .hardware import install_hint
+    return install_hint(*missing)
 
 
 # ------------------------------------------------------------------ families and parts

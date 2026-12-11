@@ -474,6 +474,83 @@ def parse_os_release(text: str) -> tuple[str, str]:
     return pretty, ident
 
 
+# ------------------------------------------------------------------ system packages
+
+# What a tool or library is called by each package manager. Phosphor installs nothing
+# itself: these name the package in a hint, so the line can be pasted as it is.
+SYSTEM_PACKAGES: dict[str, dict[str, str]] = {
+    "pdftotext": {"dnf": "poppler-utils", "apt": "poppler-utils", "pacman": "poppler",
+                  "zypper": "poppler-tools"},
+    "espeak-ng": {"dnf": "espeak-ng", "apt": "espeak-ng", "pacman": "espeak-ng",
+                  "zypper": "espeak-ng"},
+    "libgomp.so.1": {"dnf": "libgomp", "apt": "libgomp1", "pacman": "gcc-libs",
+                     "zypper": "libgomp1"},
+    "libvulkan.so.1": {"dnf": "vulkan-loader", "apt": "libvulkan1",
+                       "pacman": "vulkan-icd-loader", "zypper": "libvulkan1"},
+    # a mic and speaker tool: pw-cat where PipeWire is 1.2 or newer (it needs --raw);
+    # PulseAudio's parecord and paplay (which talk to PipeWire too) on Debian and Ubuntu
+    "audio": {"dnf": "pipewire-utils", "apt": "pulseaudio-utils", "pacman": "pipewire-audio",
+              "zypper": "pulseaudio-utils"},
+    "libxcb-cursor.so.0": {"dnf": "xcb-util-cursor", "apt": "libxcb-cursor0",
+                           "pacman": "xcb-util-cursor", "zypper": "libxcb-cursor0"},
+    "podman": {"dnf": "podman", "apt": "podman", "pacman": "podman", "zypper": "podman"},
+}
+
+_INSTALL = {"dnf": "sudo dnf install", "apt": "sudo apt install",
+            "pacman": "sudo pacman -S", "zypper": "sudo zypper install"}
+
+
+def package_manager() -> str:
+    """dnf | apt | pacman | zypper | rpm-ostree | "" (by what this system has)."""
+    if os.path.exists("/run/ostree-booted"):
+        return "rpm-ostree"  # Bazzite, Silverblue: image-based, packages need a reboot
+    for pm, exe in (("dnf", "dnf"), ("apt", "apt-get"), ("pacman", "pacman"),
+                    ("zypper", "zypper")):
+        if shutil.which(exe):
+            return pm
+    return ""
+
+
+def qt_missing_libraries() -> list[str]:
+    """System libraries Qt's X11 plugin can't find (ldd's 'not found'); empty when
+    it's fine or can't be checked."""
+    try:
+        import PySide6
+        plug = Path(PySide6.__file__).parent / "Qt" / "plugins" / "platforms" / "libqxcb.so"
+        if not plug.is_file():
+            return []
+        r = subprocess.run(["ldd", str(plug)], capture_output=True, text=True, timeout=15)
+    except (ImportError, OSError, subprocess.SubprocessError):
+        return []
+    return sorted({ln.split("=>")[0].strip() for ln in r.stdout.splitlines()
+                   if "not found" in ln})
+
+
+def install_hint(*needs: str, pm: str | None = None) -> str:
+    """The command that installs what's needed here: 'sudo apt install poppler-utils'.
+    needs are keys of SYSTEM_PACKAGES (or plain package names)."""
+    pm = package_manager() if pm is None else pm
+    base = pm if pm in _INSTALL else "dnf"  # rpm-ostree, or unknown: the Fedora names
+    names: list[str] = []
+    libs: list[str] = []  # libraries with no known package: named, not guessed
+    for n in needs:
+        name = SYSTEM_PACKAGES.get(n, {}).get(base)
+        if name is None and ".so" in n:
+            libs.append(n)
+            continue
+        name = name or n
+        if name not in names:
+            names.append(name)
+    if not names:
+        return f"install the packages that provide {', '.join(libs)}"
+    joined = " ".join(names)
+    if pm == "rpm-ostree":
+        return f"rpm-ostree install {joined} (then reboot), or use a Distrobox"
+    if pm in _INSTALL:
+        return f"{_INSTALL[pm]} {joined}"
+    return f"install {joined} with your package manager"
+
+
 def detect_distro(path: str = "/etc/os-release") -> tuple[str, str]:
     return parse_os_release(_read(path))
 

@@ -119,7 +119,15 @@ nvidia_driver() {  # major version, or 0
     nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null \
         | head -1 | cut -d. -f1 | tr -dc '0-9' || echo 0
 }
-have_vulkan() { ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1' || ls /usr/lib*/libvulkan.so.1 /usr/lib/*/libvulkan.so.1 >/dev/null 2>&1; }
+pkg_hint() {  # pkg_hint <dnf> <apt> <pacman> <zypper>: the install command for this system
+    if command -v dnf >/dev/null; then echo "sudo dnf install $1"
+    elif command -v apt-get >/dev/null; then echo "sudo apt install $2"
+    elif command -v pacman >/dev/null; then echo "sudo pacman -S $3"
+    elif command -v zypper >/dev/null; then echo "sudo zypper install $4"
+    else echo "install $1 with your package manager"; fi
+}
+# ldconfig is in /sbin on Debian, outside a normal user's PATH
+have_vulkan() { "$(command -v ldconfig || echo /sbin/ldconfig)" -p 2>/dev/null | grep -q 'libvulkan\.so\.1' || ls /usr/lib*/libvulkan.so.1 /usr/lib/*/libvulkan.so.1 >/dev/null 2>&1; }
 
 choose() {
     local drv cap
@@ -180,7 +188,8 @@ fetch() {  # url dest
     if command -v curl >/dev/null; then
         curl -fL --retry 3 --progress-bar -o "$2" "$1"
     else
-        wget -q --show-progress -O "$2" "$1"
+        # a progress bar on a terminal; in a log (the app, a pipe), no thousand lines of dots
+        if [ -t 2 ]; then wget -q --show-progress -O "$2" "$1"; else wget -q -O "$2" "$1"; fi
     fi
 }
 
@@ -295,7 +304,12 @@ install_build() {  # backend -> 0 if llama-server runs afterwards
     [ -d "$tmp/rt" ] && find "$tmp/rt" \( -type f -o -type l \) -name '*.so*' -exec cp -a {} "$dest/" \;
     if ! LD_LIBRARY_PATH="$dest" "$dest/llama-server" --version >/dev/null 2>&1; then
         say "the $backend build does not start on this machine:"
-        LD_LIBRARY_PATH="$dest" "$dest/llama-server" --version 2>&1 | tail -2 | sed 's/^/    /'
+        why="$(LD_LIBRARY_PATH="$dest" "$dest/llama-server" --version 2>&1 | tail -2)"
+        echo "$why" | sed 's/^/    /'
+        case "$why" in
+            *libgomp.so.1*) echo "    it needs OpenMP's library: $(pkg_hint libgomp libgomp1 gcc-libs libgomp1)" ;;
+            *libvulkan.so.1*) echo "    it needs the Vulkan loader: $(pkg_hint vulkan-loader libvulkan1 vulkan-icd-loader libvulkan1)" ;;
+        esac
         rm -rf "$dest"
         return 1
     fi
@@ -333,7 +347,7 @@ if ! install_build "$BACKEND"; then
     if [ "$BACKEND" != cpu ]; then
         say "falling back to the CPU build (models still run, only slower)"
         install_build cpu || { echo "could not install llama.cpp"; exit 1; }
-        [ "$BACKEND" = vulkan ] && say "for the GPU build, install your distro's Vulkan loader (vulkan-loader / libvulkan1 / vulkan-icd-loader) and run this again"
+        [ "$BACKEND" = vulkan ] && say "for the GPU build, install the Vulkan loader ($(pkg_hint vulkan-loader libvulkan1 vulkan-icd-loader libvulkan1)) and run this again"
     else
         echo "could not install llama.cpp"; exit 1
     fi

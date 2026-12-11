@@ -14,7 +14,8 @@ class EspeakTTS:
     def __init__(self, cfg: dict) -> None:
         self.exe = shutil.which("espeak-ng") or shutil.which("espeak")
         if not self.exe:
-            raise FileNotFoundError("espeak-ng is not installed (sudo dnf install espeak-ng).")
+            from ..hardware import install_hint
+            raise FileNotFoundError(f"espeak-ng is not installed ({install_hint('espeak-ng')}).")
         t = cfg["tts"]
         self.voice = t.get("espeak_voice", "en-us")
         self.speed = int(t.get("espeak_speed", 165))
