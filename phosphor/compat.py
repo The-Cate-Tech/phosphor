@@ -129,9 +129,16 @@ def knows_quant(name: str, exe: str | None) -> bool | None:
     return (name.lower().encode() + b"\0") in blob
 
 
+# Strata's own files that go with a model but are not one (0.18.12)
+STRATA_PLE = "strata-ple"  # Strata's per-layer lookup table for Qwen 4 (PLE)
+
+
 def is_chat_model(info) -> bool:
-    """A text model carries a tokenizer; image models and projectors don't."""
+    """A text model carries a tokenizer; image models and projectors don't. Files that
+    only go with a model (Strata's PLE table, MTP heads split out) aren't one either."""
     if info.general_type.lower() in ("mmproj", "adapter", "imatrix"):
+        return False
+    if info.arch == STRATA_PLE or getattr(info, "mtp_only", False):
         return False
     return bool(info.tokenizer)
 
@@ -142,6 +149,12 @@ def what_it_is(info) -> str:
         return "a vision projector (it goes with a chat model, not on its own)"
     if info.general_type.lower() == "adapter":
         return "a LoRA adapter (it changes a model it is loaded with, not on its own)"
+    if info.arch == STRATA_PLE:
+        return ("Strata's per-layer lookup table (it goes with a Qwen 4 model that Strata "
+                "runs, not on its own)")
+    if getattr(info, "mtp_only", False):
+        return ("the multi-token prediction heads alone (a drafting add-on that goes with "
+                "the full model, not on its own)")
     from . import pictures
     kind = pictures.what_kind(info.arch, info.path, getattr(info, "family_hint", ""))
     noun = "a video model" if "video" in kind else "an image model" if "image" in kind \
@@ -176,6 +189,10 @@ def check(path: str, exe: str | None, *, arch: str = "", not_chat: str = "",
             return Verdict("not_chat", "not a chat model",
                            f"This is {not_chat}: it has no text tokenizer, so llama.cpp can't "
                            "chat with it.", blocks=True)
+        if "Strata's per-layer" in not_chat or "prediction heads alone" in not_chat:
+            return Verdict("not_chat", "goes with a model, not one itself",
+                           f"This is {not_chat}. Keep it beside the model it belongs to; "
+                           "pick that model instead.", blocks=True)
         if re.search(r"rocmfp", Path(path).name, re.I):
             return Verdict("not_chat", "needs a patched engine for AMD cards",
                            f"This is {not_chat}, quantised to ROCmFP: a format of its own that "

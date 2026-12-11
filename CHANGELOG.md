@@ -19,6 +19,20 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.12 (2026-12-11): files that go with a model, named for what they are
+
+Found in the reference workstation's own models folder, beside Strata's Qwen 4 files:
+
+- **Strata's per-layer lookup table** (`...-PLE-Q8_0.gguf`, architecture `strata-ple`, about
+  22 GB) has no tokenizer, and Phosphor called every such file "an image or video model".
+  It is now named for what it is, "Strata's per-layer lookup table (it goes with a Qwen 4
+  model that Strata runs, not on its own)", and can't be picked as a model.
+- **MTP heads split out of a model** (`mtp-NAME.gguf`, a gigabyte or so) carry a tokenizer
+  and a header that counts every layer, so they were listed as a chat model, and would fail
+  to load. Phosphor now sees that the file holds weights for the MTP layer alone and names
+  it: "the multi-token prediction heads alone (a drafting add-on that goes with the full
+  model)". A full model with MTP heads is still a model.
+
 ## 0.18.11 (2026-12-11): no Strata, no word of it
 
 Friends trying Phosphor called Strata confusing. Most of them don't have Strata, and

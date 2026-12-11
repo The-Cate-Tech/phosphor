@@ -78,6 +78,15 @@ class ModelInfo:
         return self.n_expert > 1
 
     @property
+    def mtp_only(self) -> bool:
+        """Only the multi-token prediction heads, split out of a model (mtp-NAME.gguf, a
+        gigabyte or so beside the full model): the header counts every layer, but the
+        file holds weights for the MTP layers alone. A drafting add-on, not a model."""
+        filled = [ly for ly in self.layers if ly.total]
+        return bool(self.mtp_layers and self.n_layer > self.mtp_layers
+                    and 0 < len(filled) <= self.mtp_layers)
+
+    @property
     def tensor_bytes(self) -> int:
         """All weights together (the file adds a small header on top)."""
         return sum(ly.total for ly in self.layers) + self.embed_bytes + self.output_bytes
