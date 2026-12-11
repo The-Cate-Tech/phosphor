@@ -44,6 +44,14 @@ Nothing yet.
   address, and Phosphor pings it every 3 seconds in the background; a ping that
   landed mid-test counted as Strata having answered. In that test only the test
   answers now.
+- **The test suite runs in 6 minutes instead of 17.** Each test window was closed but
+  never deleted, so its timers (the 3-second server ping among them) kept running
+  for the rest of the run: hundreds of them by the end, each test slower than the
+  last. Test windows are deleted when their test ends. Found while working out why
+  0.18.10's new tests made GitHub's check take 30 minutes instead of 14.
+- **The web tools' notice never opens for a window that's already closed.** Its
+  start-up timer could outlive the window (in the tests it did, and the notices
+  stayed open).
 
 ## 0.18.9 (2026-12-11): every push is checked
 

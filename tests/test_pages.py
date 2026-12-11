@@ -92,6 +92,14 @@ def win(app, tmp_path, monkeypatch, request):
     w.close()
     srv.shutdown()
     llamacpp.stop_current()
+    # closed is not gone: a closed window keeps its timers (the 3-second server ping and
+    # more), and a whole run left hundreds of them ticking, each test slower than the last.
+    # Stop them, delete the window, and let Qt carry out the delete now.
+    from PySide6.QtCore import QEvent, QTimer
+    for t in w.findChildren(QTimer):
+        t.stop()
+    w.deleteLater()
+    app.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 def pump(app, pred, timeout=20.0):

@@ -197,3 +197,12 @@ def test_switching_off_never_asks(app, win, answer):
     win.commands.handle("/tools web off")
     win.set_tools_enabled(False)
     assert answer.shown == []
+
+
+@pytest.mark.web_notice
+def test_a_closed_window_never_shows_the_notice(app, win, answer):
+    """The startup notice is on a timer: a window closed before it fires shows nothing
+    (in the test suite, such notices were left open and slowed every test after them)."""
+    win.hide()
+    win._startup_web_notice()
+    assert answer.shown == []

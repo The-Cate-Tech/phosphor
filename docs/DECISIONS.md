@@ -1290,3 +1290,9 @@ A page that refuses Phosphor is asked again as a browser, and that's said.
 **Not modal.** The notice never freezes the window: the conversation keeps working, and
 an unanswered notice simply comes back next time.
 
+**Measure before fixing (0.18.10).** Twice today a fix went in on a plausible story and
+was wrong: the Strata test's clock (it was the background ping), and the widened test
+waits as the cause of the slow GitHub run (it was test windows never deleted). Both were
+found by measuring: timing every test on the old and new versions, then bisecting. A
+fix that rests on a guess goes in only after the measurement agrees.
+

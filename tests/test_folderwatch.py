@@ -82,7 +82,9 @@ def test_dropping_models_on_the_window_puts_them_in_the_folder_and_announces_the
 
 
 def test_a_model_copied_in_by_hand_registers_without_a_rescan(app, win, fast):
-    pump(app, lambda: win.models_scanned(), 20)
+    # not asserted: the scan may never run in this test, so this wait is a pause with a
+    # way out, and its limit is the time it costs (kept at its original 10 s)
+    pump(app, lambda: win.models_scanned(), 10)
     target = win.folder / "ollama" / "handmade" / "handmade.gguf"
     target.parent.mkdir(parents=True)
     write_tiny(target)
