@@ -17,6 +17,8 @@ def _strata_installed(monkeypatch, request):
     except Exception:  # no Qt in this environment: nothing to patch
         return
     monkeypatch.setattr(picker, "strata_installed", lambda: want)
+    from phosphor import models
+    monkeypatch.setattr(models, "strata_installed", lambda: want)
 
 
 @pytest.fixture(autouse=True)

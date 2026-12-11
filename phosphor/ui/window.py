@@ -991,6 +991,11 @@ class MainWindow(QMainWindow):
         isn't the engine. STARTING (with the time it has taken and the last thing it
         printed on CH1), READY, NOT ANSWERING (running, but stopped answering), STOPPED."""
         prof = self.engine.profile
+        if prof is None and not self._ch1_strata and self._server_model is None \
+                and (self.no_model or not models.strata_present(self.cfg)):
+            # nothing picked, and no Strata on this computer: never send anyone to start an
+            # engine they don't have (0.18.11)
+            return "NO MODEL YET  (press MODEL, or type /start)", theme.AMBER
         is_strata = (prof is None or prof.kind == "strata") or self._ch1_strata
         if not is_strata:
             return "", ""

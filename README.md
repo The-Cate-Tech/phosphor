@@ -153,7 +153,7 @@ The installer works in your home folder, with no root needed. It:
 - downloads the Kokoro voice (326 MB) and Whisper `small.en` (once), each checked against Hugging Face's SHA-256
 - fetches llama.cpp's `llama-server` for your models folder: the CUDA build for NVIDIA, Vulkan for AMD and everything else (`scripts/get-llama.sh`, below)
 - creates `~/Phosphor/models`, the folder for `.gguf` files you download
-- adds **Phosphor** to your app menu with its icon. Right-click it for **Start with Strata**.
+- adds **Phosphor** to your app menu with its icon (with Strata installed, right-click it for **Start with Strata**).
 - finishes with `phosphor --check`
 
 It asks for sudo only when something the system should provide is missing, and installs it with dnf, apt, pacman or zypper: a mic and speaker tool (PipeWire's `pw-cat`, or PulseAudio's `parecord`/`paplay` where PipeWire is older than 1.2, as on Debian 12, Ubuntu 24.04 and Mint 22), `python3-venv` on Debian, Ubuntu and Mint, `libxcb-cursor` when Qt needs it for an X11 desktop, OpenMP's `libgomp` and the Vulkan loader for llama.cpp. As root it needs no sudo. Running it again upgrades in place and keeps your settings.

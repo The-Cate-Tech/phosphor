@@ -1028,7 +1028,7 @@ class Commands:
     cmd_models = cmd_model
 
     def _list_models(self, profiles: list) -> None:
-        active = self.win.engine.profile.name if self.win.engine.profile else "Strata"
+        active = self.win.engine.profile.name if self.win.engine.profile else ""
         name_w = min(38, max(len(p.name) for p in profiles))
         lines = []
         exe = llamacpp.server_binary(self.win.cfg)

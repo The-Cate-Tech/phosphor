@@ -160,8 +160,16 @@ def exec_arg(path: Path | str) -> str:
     return _string(quoted).replace("%", "%%")
 
 
-def entry_text(app: Path, version: str) -> str:
+def entry_text(app: Path, version: str, strata: bool | None = None) -> str:
+    """The menu entry. Its right-click "Start with Strata" only where Strata is installed:
+    someone without it shouldn't be offered it (0.18.11)."""
     run = exec_arg(app)
+    if strata is None:
+        from . import models
+        strata = models.strata_installed()
+    actions = "Actions=launch;\n" if strata else ""
+    action = (f"\n[Desktop Action launch]\nName=Start with Strata\nExec={run} --launch\n"
+              if strata else "")
     return f"""[Desktop Entry]
 Type=Application
 Name=Phosphor
@@ -175,14 +183,9 @@ Categories=Utility;Development;
 Keywords=AI;LLM;Strata;llama.cpp;GGUF;voice;whisper;chat;benchmark;
 StartupNotify=true
 StartupWMClass=phosphor
-Actions=launch;
-{MARK}={_string(str(app))}
+{actions}{MARK}={_string(str(app))}
 {VERSION_KEY}={version}
-
-[Desktop Action launch]
-Name=Start with Strata
-Exec={run} --launch
-"""
+{action}"""
 
 
 def _share_dir() -> Path | None:
