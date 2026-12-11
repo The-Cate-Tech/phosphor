@@ -248,7 +248,7 @@ def test_link_in_the_window(app, win, monkeypatch, tmp_path):
                           ("/v1/bench/card.png", "card")):
             t = threading.Thread(target=ask, args=(path, key))
             t.start()
-            assert pump(app, lambda: not t.is_alive(), 10)
+            assert pump(app, lambda: not t.is_alive(), 20)
         assert got["status"][0] == 200 and json.loads(got["status"][2])["app"] == "phosphor"
         assert got["models"][0] == 200 and "data" in json.loads(got["models"][2])
         assert got["card"][0] == 200 and got["card"][2][:4] == b"\x89PNG"

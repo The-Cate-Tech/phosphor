@@ -87,14 +87,16 @@ def win(app, tmp_path, monkeypatch, request):
     for job in (w._load_cancel, getattr(w, "_llama_job", None)):
         if job is not None:
             job.set()
-    pump(app, lambda: w._load_cancel is None and getattr(w, "_llama_job", None) is None, 10)
+    pump(app, lambda: w._load_cancel is None and getattr(w, "_llama_job", None) is None, 20)
     w.closeEvent = lambda e: (w.engine.shutdown(), llamacpp.stop_current(), e.accept())
     w.close()
     srv.shutdown()
     llamacpp.stop_current()
 
 
-def pump(app, pred, timeout=8.0):
+def pump(app, pred, timeout=20.0):
+    # waits until pred() is true: a generous limit costs nothing when it is, and keeps a
+    # busy machine (GitHub's two-core runners, the full suite) from failing a test early
     end = time.time() + timeout
     while time.time() < end:
         app.processEvents()
@@ -142,7 +144,7 @@ def test_stats_page_shows_machine_pcie_and_bench(app, win):
 
 def test_quick_and_full_bench_fill_the_stats_page(app, win):
     win._send_text("/bench")
-    assert pump(app, lambda: win._last_bench is not None, 15)
+    assert pump(app, lambda: win._last_bench is not None, 20)
     assert "## BENCH" in printed(win) and "estimated" in printed(win)
     win._last_bench = None
     win._send_text("/bench full")
@@ -180,11 +182,11 @@ def test_folder_model_runs_on_phosphors_engine(app, win):
     assert "model buffer size" in win.term.screen_text()
     # an answer with the server's exact counts
     win._send_text("hello")
-    assert pump(app, lambda: win._stats["answers"] == 1, 15)
+    assert pump(app, lambda: win._stats["answers"] == 1, 20)
     assert win._last_turn.get("gen_tokens") and win._last_turn.get("prompt_tok_s")
     # CH4: the file's layout and the placement the engine reported
     win.term.show_channel("experts")
-    assert pump(app, lambda: "WHERE THE BYTES ARE" in win.term.screen_text(), 10)
+    assert pump(app, lambda: "WHERE THE BYTES ARE" in win.term.screen_text(), 20)
     text = win.term.screen_text()
     assert "8 experts per layer, 2 fire per token" in text and "6 layers" in text
     assert "CUDA1" in text and "engine says" in text and "PER TOKEN" in text
@@ -204,7 +206,7 @@ def test_folder_model_runs_on_phosphors_engine(app, win):
     win._launch_back = True
     builtin = models.builtin_profile(win.cfg)
     win.switch_model(builtin)
-    assert pump(app, lambda: llamacpp.current is None and win.engine.profile.name == "Strata", 15)
+    assert pump(app, lambda: llamacpp.current is None and win.engine.profile.name == "Strata", 20)
 
 
 def test_engine_settings_commands_only_for_folder_models(app, win):
@@ -240,7 +242,7 @@ def test_get_lists_starters_and_downloads(app, win, monkeypatch):
         return p
     monkeypatch.setattr(getmodel, "download", fake_download)
     win._send_text("/get qwen3-0.6b")
-    assert pump(app, lambda: "Saved " in printed(win), 10)
+    assert pump(app, lambda: "Saved " in printed(win), 20)
     assert (win.folder / "Qwen3-0.6B-Q8_0.gguf").exists() and "(100%)" in printed(win)
     assert pump(app, lambda: any(p.name == "Qwen3-0.6B-Q8_0" for p in win.known_profiles()
                                  if win.models_scanned()), 10)
@@ -253,7 +255,7 @@ def test_folder_add_and_testlog(app, win, tmp_path):
     extra.mkdir()
     write_tiny(extra / "Another-1B.gguf")
     win._send_text(f"/folder add {extra}")
-    assert pump(app, lambda: "Another-1B" in printed(win), 10)
+    assert pump(app, lambda: "Another-1B" in printed(win), 20)
     win._send_text("/testlog")
     assert "Nothing logged yet" in printed(win)
     win._send_text("/testlog ok voice and folder models fine")

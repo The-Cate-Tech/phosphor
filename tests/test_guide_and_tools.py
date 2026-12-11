@@ -17,7 +17,7 @@ from test_pages import HW, app, page, printed, pump, win  # noqa: F401  (fixture
 def folder_model(app, win):
     if not win.models_scanned():
         win.scan_models()
-        assert pump(app, lambda: win.models_scanned(), 10)
+        assert pump(app, lambda: win.models_scanned(), 20)
     return next(p for p in win.known_profiles() if p.is_folder)
 
 
@@ -34,7 +34,7 @@ def test_start_walks_through_the_steps_as_things_happen(app, win):
     assert pump(app, lambda: "✓ STEP 2 DONE: Load it" in printed(win), 20)
     assert "STEP 3 OF 7: ASK IT SOMETHING" in printed(win)
     win._send_text("hello")
-    assert pump(app, lambda: "✓ STEP 3 DONE" in printed(win), 15)
+    assert pump(app, lambda: "✓ STEP 3 DONE" in printed(win), 20)
     win.term.show_channel("stats")
     assert pump(app, lambda: "✓ STEP 4 DONE" in printed(win))
     win.term.show_channel("experts")
@@ -43,7 +43,7 @@ def test_start_walks_through_the_steps_as_things_happen(app, win):
     win._send_text("/bench")
     assert pump(app, lambda: "✓ STEP 6 DONE" in printed(win), 20)
     win._send_text("/doctor")
-    assert pump(app, lambda: "✓ STEP 7 DONE" in printed(win), 15)
+    assert pump(app, lambda: "✓ STEP 7 DONE" in printed(win), 20)
     assert "last step of /start" in printed(win)
     assert not win.guide.active and win.guide.finished
     win._send_text("/start")
@@ -57,7 +57,7 @@ def test_doctor_reads_the_running_folder_model(app, win):
     win.switch_model(prof)
     assert pump(app, lambda: win.engine.profile is prof and win.server_online(), 20)
     win._send_text("/doctor")
-    assert pump(app, lambda: "## DOCTOR" in printed(win), 15)
+    assert pump(app, lambda: "## DOCTOR" in printed(win), 20)
     text = printed(win)
     assert "Tiny-MoE-A1B-Q4_K_M" in text and "Estimates come from memory bandwidth" in text
     assert any(m in text for m in ("✓ OK", "▸ FIX", "? CHECK"))
@@ -84,16 +84,16 @@ def test_import_dry_run_then_move_then_undo(app, win, tmp_path, monkeypatch):
     monkeypatch.setattr(importer, "LOG_PATH", tmp_path / "imports.jsonl")
     monkeypatch.setattr(importer, "find", lambda source="all": importer.find_lmstudio([lms]))
     win._send_text("/import")
-    assert pump(app, lambda: "## IMPORT   (a dry run" in printed(win), 10)
+    assert pump(app, lambda: "## IMPORT   (a dry run" in printed(win), 20)
     assert f.exists()
     win._send_text("/import move")
-    assert pump(app, lambda: "Done: 1 model(s) now in" in printed(win), 10)
+    assert pump(app, lambda: "Done: 1 model(s) now in" in printed(win), 20)
     moved = win.folder / "pub" / "Repo-GGUF" / "Small-Q4_K_M.gguf"
     assert moved.exists() and not f.exists()
     assert pump(app, lambda: win.models_scanned() and any(
         p.path == str(moved) for p in win.known_profiles()), 10)
     win._send_text("/import undo")
-    assert pump(app, lambda: "Put back 1 file(s)" in printed(win), 10)
+    assert pump(app, lambda: "Put back 1 file(s)" in printed(win), 20)
     assert f.exists() and not moved.exists()
 
 
@@ -183,11 +183,11 @@ def test_no_model_and_no_strata_means_the_guide(app, tmp_path, monkeypatch):
         w.term.show_channel("strata")
         boot = w.term.screen_text()
         assert "phosphor / llama.cpp" in boot and "none yet" in boot and "/start" in boot
-        assert pump(app, lambda: "## START HERE" in printed(w), 5)  # first run
+        assert pump(app, lambda: "## START HERE" in printed(w), 20)  # first run
         w._send_text("what is up?")
         assert "No model yet" in "\n".join(a for a in [w.log.toPlainText()])
         w._send_text("/doctor")
-        assert pump(app, lambda: "No model yet" in printed(w), 10)
+        assert pump(app, lambda: "No model yet" in printed(w), 20)
     finally:
         w.closeEvent = lambda e: (w.engine.shutdown(), e.accept())
         w.close()
@@ -196,10 +196,10 @@ def test_no_model_and_no_strata_means_the_guide(app, tmp_path, monkeypatch):
 def test_shell_button_opens_a_shell_and_closes_it(app, win):
     assert win.shell_btn.text() == "$ SHELL" and win.shell_btn.isEnabled()
     win.shell_btn.click()
-    assert pump(app, lambda: win.term.running, 10)
+    assert pump(app, lambda: win.term.running, 20)
     assert win.shell_btn.text() == "✕ CLOSE SHELL" and win.shell_btn.isEnabled()
     win.shell_btn.click()
-    assert pump(app, lambda: not win.term.running, 10)
+    assert pump(app, lambda: not win.term.running, 20)
     assert win.shell_btn.text() == "$ SHELL"
 
 
@@ -218,7 +218,7 @@ def test_cate_tech_is_credited_in_the_boot_screen_about_card_and_copies(app, win
     win._send_text("/bench")
     assert pump(app, lambda: win._last_bench is not None, 20)
     win._send_text("/copy bench")
-    assert pump(app, lambda: "ready to paste" in printed(win), 5)
+    assert pump(app, lambda: "ready to paste" in printed(win), 20)
     assert "by Cate-Tech" in win._last_bench_text and "example.org/phosphor" in win._last_bench_text
 
 
@@ -240,7 +240,7 @@ def test_closing_hides_at_once_and_cleans_up_on_another_thread(app, win, monkeyp
     ev = QCloseEvent()
     window_mod.MainWindow.closeEvent(win, ev)
     assert not ev.isAccepted() and win.isHidden()  # the window is gone at once
-    assert pump(app, lambda: bool(stopped), 5)
+    assert pump(app, lambda: bool(stopped), 20)
     assert stopped["thread"] is not threading.main_thread()  # the slow part is not on the GUI thread
     QApplication.setQuitOnLastWindowClosed(True)
     win._closing = False
@@ -252,7 +252,7 @@ def test_model_button_cancels_a_load_and_keeps_the_old_model(app, win, monkeypat
     prof = folder_model(app, win)
     prof.want_context = 256  # a different command line, so it really restarts (slowly)
     win.switch_model(prof)
-    assert pump(app, lambda: win.model_btn.text() == "✕ CANCEL LOAD", 5)
+    assert pump(app, lambda: win.model_btn.text() == "✕ CANCEL LOAD", 20)
     win.model_btn.click()
     assert pump(app, lambda: "Load cancelled" in win.log.toPlainText(), 20)
     assert win._load_cancel is None and "CANCEL" not in win.model_btn.text()
@@ -270,14 +270,14 @@ def test_stats_image_button_runs_a_bench_then_asks_where_downloads_first(app, wi
     chosen.parent.mkdir()
     monkeypatch.setattr(window_mod, "ask_save_path",
                         lambda parent, start: asked.append(start) or str(chosen))
-    assert pump(app, lambda: win.server_online(), 10)
+    assert pump(app, lambda: win.server_online(), 20)
     assert win.card_btn.text() == "⤓ STATS IMAGE" and win._last_bench is None
     win.card_btn.click()
     assert offered and win._card_after_bench
     assert pump(app, lambda: bool(asked), 30)  # the bench ran, then the dialog opened
     assert asked[0].parent == downloads and asked[0].name.startswith("phosphor-stats-")
     saved = chosen.with_name("my-card.png")
-    assert pump(app, lambda: saved.exists(), 5) and win.last_card == saved
+    assert pump(app, lambda: saved.exists(), 20) and win.last_card == saved
     assert QImage(str(saved)).width() == 1200
     assert "Saved the stats image to" in printed(win)
     # next time the dialog opens where the last one went

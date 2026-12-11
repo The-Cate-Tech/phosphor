@@ -61,7 +61,7 @@ def test_look_button_and_theme_command_switch_live_and_remember(app, win):
     win.look_btn.click()
     assert theme.CURRENT == "modern" and win.look_btn.text() == "◑ LOOK: MODERN"
     assert theme.saved() == "modern"
-    assert pump(app, lambda: True, 0.2)
+    assert pump(app, lambda: True, 20)
     modern_case = win.term.grab().toImage().pixelColor(4, win.term.height() // 2)
     assert modern_case != crt_case  # the monitor case was redrawn in the new look
     win._send_text("/theme")

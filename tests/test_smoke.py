@@ -60,7 +60,7 @@ def test_every_command_on_strata(app, win, errors):
 def test_every_command_on_a_folder_model(app, win, errors):
     if not win.models_scanned():
         win.scan_models()
-        assert pump(app, lambda: win.models_scanned(), 10)
+        assert pump(app, lambda: win.models_scanned(), 20)
     prof = next(p for p in win.known_profiles() if p.is_folder)
     win.switch_model(prof)
     assert pump(app, lambda: win.engine.profile is prof and win.server_online(), 20)
@@ -72,11 +72,11 @@ def test_switching_looks_while_a_model_loads_then_cancelling(app, win, errors, m
     monkeypatch.setenv("FAKE_LLAMA_SLOW", "30")
     if not win.models_scanned():
         win.scan_models()
-        assert pump(app, lambda: win.models_scanned(), 10)
+        assert pump(app, lambda: win.models_scanned(), 20)
     prof = next(p for p in win.known_profiles() if p.is_folder)
     prof.want_context = 384  # a new command line, so it really (slowly) starts
     win.switch_model(prof)
-    assert pump(app, lambda: win.model_btn.text() == "✕ CANCEL LOAD", 5)
+    assert pump(app, lambda: win.model_btn.text() == "✕ CANCEL LOAD", 20)
     for name in theme.ORDER * 2:
         win.set_look(name, say=False)
         pump(app, lambda: False, 0.05)
@@ -104,5 +104,5 @@ def test_letters_stay_on_the_grid_when_the_font_renders_wider_or_narrower(app, w
     t.font_.setPointSize(t.font_.pointSize() + 4)
     t.bold_font.setPointSize(t.font_.pointSize())
     app.sendEvent(t, QEvent(QEvent.FontChange))
-    assert pump(app, lambda: t.cols < cols, 3)
+    assert pump(app, lambda: t.cols < cols, 20)
     assert abs(t.cw - QFontMetricsF(t.font_, t).horizontalAdvance("M")) < 0.001

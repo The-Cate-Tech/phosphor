@@ -182,7 +182,7 @@ def test_first_start_asks_where_the_models_are(app, win, tmp_path):
     (folder / "Mine-Q4_K_M.gguf").write_bytes(b"GGUF")
     dlg.path.setText(str(folder))
     dlg.go.click()
-    assert pump(app, lambda: "MODELS: added " + str(folder) in printed(win), 10)
+    assert pump(app, lambda: "MODELS: added " + str(folder) in printed(win), 20)
     assert str(folder) in models.load_state().get("folders")
     assert folder in win.model_folders()
     assert desktop.asked()  # answered: not asked again
@@ -191,9 +191,9 @@ def test_first_start_asks_where_the_models_are(app, win, tmp_path):
 
 @pytest.mark.welcome
 def test_not_now_changes_nothing_and_says_how_to_come_back(app, win):
-    assert pump(app, lambda: getattr(win, "_welcome", None) is not None, 10)
+    assert pump(app, lambda: getattr(win, "_welcome", None) is not None, 20)
     win._welcome.later.click()
-    assert pump(app, lambda: "/welcome asks again" in printed(win), 10)
+    assert pump(app, lambda: "/welcome asks again" in printed(win), 20)
     assert not models.load_state().get("folders") and desktop.asked()
 
 
@@ -205,7 +205,7 @@ def test_the_appimage_writes_the_menu_entry_only_when_ticked(appimage, app, win)
     dlg.none.setChecked(True)
     dlg.menu.setChecked(True)
     dlg.go.click()
-    assert pump(app, lambda: "MENU: wrote" in printed(win), 10)
+    assert pump(app, lambda: "MENU: wrote" in printed(win), 20)
     assert desktop.status().entry_points_to == appimage
     assert not desktop.command_path().exists()  # not ticked: not written
     assert "your models folder is" in printed(win)
@@ -215,7 +215,7 @@ def test_slash_menu_and_slash_welcome(appimage, app, win):
     win._send_text("/menu")
     assert "PHOSPHOR ON THIS COMPUTER" in printed(win) and "not there" in printed(win)
     win._send_text("/menu add")
-    assert pump(app, lambda: "/menu remove takes them out again" in printed(win), 5)
+    assert pump(app, lambda: "/menu remove takes them out again" in printed(win), 20)
     st = desktop.status()
     assert st.entry_ours and st.command_ours
     win._send_text("/menu remove")

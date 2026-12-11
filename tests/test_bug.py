@@ -134,7 +134,7 @@ def test_bug_saves_a_report_with_no_conversation_in_it(app, win, tmp_path):
     win._send_text("tell me about my secret plan for the allotment")  # a chat line
     journal.add("note", "Could not send 'tell me about my secret plan for the all…'")
     win._send_text("/bug the engine window froze when I pressed USE")
-    assert pump(app, lambda: "BUG REPORT SAVED" in printed(win), 10)
+    assert pump(app, lambda: "BUG REPORT SAVED" in printed(win), 20)
     files = list((tmp_path / "bug-reports").glob("phosphor-bug-*.txt"))
     assert len(files) == 1
     text = files[0].read_text()
@@ -170,7 +170,7 @@ def test_the_bug_button_and_a_command_that_fails(app, win, tmp_path, monkeypatch
     assert "/bug saves a report" in printed(win)
     assert "kaboom in /vram" in journal.CRASH_PATH.read_text()
     win.bug_btn.click()
-    assert pump(app, lambda: "BUG REPORT SAVED" in printed(win), 10)
+    assert pump(app, lambda: "BUG REPORT SAVED" in printed(win), 20)
     text = next((tmp_path / "bug-reports").glob("*.txt")).read_text()
     assert "RuntimeError: kaboom in /vram" in text and "not described" in text
     assert "Next time, say what happened" in printed(win)
@@ -190,7 +190,7 @@ def test_the_window_notices_its_own_freeze(app, win, tmp_path):
     assert pump(app, lambda: False, 0.4) is False  # running normally: beats arrive
     assert not win.stall_watch.records
     time.sleep(0.7)  # the window's thread stops (this test is on it)
-    assert pump(app, lambda: len(win.stall_watch.records) == 1, 5)
+    assert pump(app, lambda: len(win.stall_watch.records) == 1, 20)
     assert "the window stopped responding" in (tmp_path / "stalls.log").read_text()
     win.stall_watch.stop()
 
@@ -217,7 +217,7 @@ def test_the_engine_window_never_reads_the_disk_on_the_windows_thread(app, win, 
     app.processEvents()
     assert dlg.isVisible()
     release.set()
-    assert pump(app, lambda: dlg.list.count() > 0, 5)
+    assert pump(app, lambda: dlg.list.count() > 0, 20)
     assert where and main not in where  # read on another thread
     assert "has no backup yet: SAVE CURRENT ENGINE AS BACKUP" in dlg.summary.text()
     dlg.close()
@@ -237,18 +237,18 @@ def test_one_engine_job_at_a_time_and_stop_ends_it(app, win, tmp_path, monkeypat
     monkeypatch.setattr(llamabuilds, "run", slow_run)
     win.open_engine_settings()
     dlg = win._engine_dlg
-    assert pump(app, lambda: dlg.list.count() > 0, 5)
+    assert pump(app, lambda: dlg.list.count() > 0, 20)
     assert dlg.stop_btn.isHidden()
     dlg._run("latest")
     dlg._run("latest")  # a second and third click while it runs: nothing more starts
     dlg._run("b99999")
-    assert pump(app, lambda: "downloading... 10%" in dlg.log.toPlainText(), 5)
+    assert pump(app, lambda: "downloading... 10%" in dlg.log.toPlainText(), 20)
     assert started == ["latest"]
     assert not dlg.stop_btn.isHidden() and not dlg.update_btn.isEnabled()
     dlg.stop_btn.click()
-    assert pump(app, lambda: win._llama_job is None, 10)
+    assert pump(app, lambda: win._llama_job is None, 20)
     assert cancelled == [True] and "llama.cpp was not changed" in printed(win)
-    assert pump(app, lambda: dlg.stop_btn.isHidden() and dlg.update_btn.isEnabled(), 5)
+    assert pump(app, lambda: dlg.stop_btn.isHidden() and dlg.update_btn.isEnabled(), 20)
     dlg.close()
 
 
@@ -271,7 +271,7 @@ def test_a_slower_older_refresh_never_overwrites_a_newer_one(app, win, tmp_path,
     dlg = win._engine_dlg
     dlg.refresh()  # refresh 2
     gates[1].set()
-    assert pump(app, lambda: dlg.list.count() > 0, 5)
+    assert pump(app, lambda: dlg.list.count() > 0, 20)
     gates[0].set()  # the old one finishes last
     pump(app, lambda: False, 0.5)
     assert "b00001" not in dlg.list.item(0).text() and "b12017" in dlg.list.item(0).text()

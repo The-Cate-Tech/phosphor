@@ -243,13 +243,13 @@ def test_image_command_draws_shows_and_opens(app, win, monkeypatch, comfy):
     win._send_text("/image")
     assert "No picture yet" in printed(win)
     win._send_text("/image a lighthouse at dusk")
-    assert pump(app, lambda: win.last_picture is not None, 10)
+    assert pump(app, lambda: win.last_picture is not None, 20)
     pic = win.last_picture
     assert pic.path.exists() and pic.prompt == "a lighthouse at dusk"
     shown = [a for k, a in win.term.tape.events if k == "picture"]
     assert len(shown) == 1 and len(shown[0][0][0]) == 16  # the 16 px mock, cell rows of 16
     assert "(/image opens it)" in shown[0][1] and "ComfyUI · sd_xl_base_1.0" in shown[0][1]
-    assert pump(app, lambda: "▀" in win.term.screen_text() or win.term.channel != "chat", 5)
+    assert pump(app, lambda: "▀" in win.term.screen_text() or win.term.channel != "chat", 20)
     win._send_text("/image")
     assert opened == [str(pic.path)]
 

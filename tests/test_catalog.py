@@ -137,7 +137,7 @@ def test_pick_dialog_downloads_and_loads(app, win, monkeypatch, tmp_path):
                                        "qwen3.5-2b", "gpt-oss-20b", "qwen3.6-35b-a3b")
     key = dlg.current().entry
     dlg.download()
-    assert pump(app, lambda: loaded, 5)
+    assert pump(app, lambda: loaded, 20)
     assert loaded == [f"/model {key.filename[:-5]}"] and (folder / key.filename).exists()
     assert "SHA-256 matches Hugging Face" in win.log.toPlainText()
 
@@ -148,14 +148,14 @@ def test_manifest_and_verify_commands(app, win, monkeypatch, tmp_path):
     (folder / "m.gguf").write_bytes(b"weights" * 100)
     monkeypatch.setattr(win, "model_folders", lambda: [folder])
     win._send_text("/manifest")
-    assert pump(app, lambda: "1 model (1 read now)" in printed(win), 5)
+    assert pump(app, lambda: "1 model (1 read now)" in printed(win), 20)
     assert (folder / "SHA256SUMS").exists() and "sha256sum -c SHA256SUMS" in printed(win)
     win._send_text("/verify")
-    assert pump(app, lambda: "Nothing changed." in printed(win), 5)
+    assert pump(app, lambda: "Nothing changed." in printed(win), 20)
     assert "✓  m.gguf" in printed(win)
     (folder / "m.gguf").write_bytes(b"tampered")
     win._send_text("/verify")
-    assert pump(app, lambda: "changed or damaged" in printed(win), 5)
+    assert pump(app, lambda: "changed or damaged" in printed(win), 20)
     assert "✗  m.gguf" in printed(win)
 
 

@@ -147,7 +147,7 @@ def test_a_new_model_forgets_the_old_benchmark(app, win):
     win._last_bench_text = "BENCH PhosphorONE"
     prof = win.engine.profile
     win.unload_btn.click()
-    assert pump(app, lambda: "Unloaded " + prof.name in printed(win), 15)
+    assert pump(app, lambda: "Unloaded " + prof.name in printed(win), 20)
     assert win._last_bench is None and win._last_bench_text == ""
     assert win.commands.card_data() is None  # STATS IMAGE now benchmarks what is loaded
 
