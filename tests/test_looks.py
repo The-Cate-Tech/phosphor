@@ -132,17 +132,23 @@ def test_a_glass_window_is_see_through_and_the_others_are_not(app, tmp_path, mon
             w.show()
             pump(app, lambda: False, 0.3)
             img = w.grab().toImage()
-            # the panel beside the screen, and the middle of the screen itself
-            return (w._see_through, img.pixelColor(img.width() - 30, img.height() // 2).alpha(),
-                    img.pixelColor(img.width() // 4, img.height() // 2).alpha())
+            # a grid over the whole window, not one pixel: where each widget lands depends on
+            # the fonts the machine has (GitHub's runner put an opaque one under the old
+            # single sample), but a see-through look leaves most of the window see-through
+            pts = [(img.width() * (i + 0.5) / 40, img.height() * (j + 0.5) / 30)
+                   for i in range(40) for j in range(30)]
+            alphas = [img.pixelColor(int(x), int(y)).alpha() for x, y in pts]
+            see_through = sum(a < 255 for a in alphas) / len(alphas)
+            screen = img.pixelColor(img.width() // 4, img.height() // 2).alpha()
+            return w._see_through, see_through, screen
         finally:
             w.closeEvent = lambda e: (w.engine.shutdown(), e.accept())
             w.close()
 
-    see, panel, screen = alpha_of("glass")
-    assert see and panel < 255 and screen < 255
-    see, panel, screen = alpha_of("modern")
-    assert not see and panel == 255 and screen == 255
+    see, share, screen = alpha_of("glass")
+    assert see and share > 0.5 and screen < 255, (share, screen)
+    see, share, screen = alpha_of("modern")
+    assert not see and share == 0 and screen == 255, (share, screen)
 
 
 def test_glass_before_the_restart_is_drawn_solid_not_black(app, win):
