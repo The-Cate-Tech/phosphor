@@ -155,8 +155,9 @@ def test_alt_7_and_the_bezel_button(win):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QKeyEvent
     a = QApplication.instance()
-    QApplication.sendEvent(win.term, QKeyEvent(QKeyEvent.KeyPress, Qt.Key_7, Qt.AltModifier))
-    assert pump(a, lambda: win.term.channel == "manual")
+    pump(a, lambda: False, timeout=0.5)  # let the window settle (its opening channel)
+    win.eventFilter(win.term, QKeyEvent(QKeyEvent.KeyPress, Qt.Key_7, Qt.AltModifier))
+    assert win.term.channel == "manual"
     assert "manual" in [n for n, _l, _r in win.term._channel_buttons()]
 
 
