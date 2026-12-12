@@ -87,6 +87,9 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"status": "cancelled"})
         self._send(404, {"error": "no"})
 print("stand-in sd-server on", port, flush=True)
+# Windows lets a second server bind a port the first still holds (its address
+# reuse means more there): then a check can reach the old one
+ThreadingHTTPServer.allow_reuse_address = sys.platform != "win32"
 ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 '''
 

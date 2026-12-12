@@ -121,7 +121,7 @@ def source_hint(repo: Path | None = None) -> str:
 def _short(p: Path) -> str:
     home = str(Path.home())
     s = str(p)
-    return "~" + s[len(home):] if s == home or s.startswith(home + "/") else s
+    return "~" + s[len(home):] if s == home or s.startswith(home + os.sep) else s
 
 
 # ---------------------------------------------------------------- minisign signatures

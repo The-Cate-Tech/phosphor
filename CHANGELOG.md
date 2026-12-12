@@ -17,7 +17,22 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 ## Unreleased
 
-Nothing yet.
+**The Windows port, stage 1** (no Windows release yet). Phosphor's code now runs, and its
+test suite passes, on Windows as well as Linux; nothing changes for Linux users.
+- `oscompat.py`: one place for what differs (folders, starting and stopping helper
+  programs and their children, checking a process without ending it, exit codes, opening a
+  file or folder). Folders on Windows: settings in `%APPDATA%\Phosphor`, data in
+  `%LOCALAPPDATA%\Phosphor`.
+- Sound on Windows through PortAudio (the `sounddevice` package); Linux keeps PipeWire,
+  PulseAudio or ALSA's own tools, unchanged.
+- CPU, RAM, the processor's name, and `/net` on Windows through `psutil` and the registry.
+  NVIDIA cards through `nvidia-smi`, as on Linux.
+- What Windows doesn't have says so instead of failing: CH1's shell, Strata, and (until
+  stage 2) llama.cpp downloads.
+- Bugs found on the way that touched Linux too: `SHA256SUMS` and model imports now always
+  use forward slashes; answers are timed with the fine-grained clock; picture-model paths
+  are compared as paths.
+- GitHub runs the whole test suite on Windows on every push.
 
 ## 0.18.15 (2026-12-12): Gemma 4's template, and replies of gibberish
 
