@@ -155,3 +155,20 @@ def open_path(path: str | Path) -> None:
         return
     subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def quiet_consoles() -> None:
+    """Windows: a windowed program that starts a console program (nvidia-smi, the engine)
+    makes a black console window flash up each time. Called once at start, this gives every
+    program Phosphor starts CREATE_NO_WINDOW unless it asks for something else."""
+    if not WINDOWS or getattr(subprocess.Popen, "_phosphor_quiet", False):
+        return
+    flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    original = subprocess.Popen.__init__
+
+    def init(self, *args, **kwargs):
+        if not kwargs.get("creationflags"):
+            kwargs["creationflags"] = flag
+        original(self, *args, **kwargs)
+    subprocess.Popen.__init__ = init
+    subprocess.Popen._phosphor_quiet = True

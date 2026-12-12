@@ -24,6 +24,8 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .oscompat import WINDOWS
+
 VENDORS = {"0x10de": "nvidia", "0x1002": "amd", "0x1022": "amd", "0x8086": "intel"}
 # PCIe link speed per lane -> generation
 _PCIE_GEN = {2.5: 1, 5.0: 2, 8.0: 3, 16.0: 4, 32.0: 5, 64.0: 6}
@@ -446,6 +448,9 @@ def query_gpus(timeout: float = 3.0) -> list[GPU]:
 
 
 def ram_gb() -> float:
+    if WINDOWS:
+        import psutil
+        return psutil.virtual_memory().total / 1024 ** 3
     try:
         with open("/proc/meminfo") as fh:
             for line in fh:
@@ -555,7 +560,46 @@ def detect_distro(path: str = "/etc/os-release") -> tuple[str, str]:
     return parse_os_release(_read(path))
 
 
+def windows_cpu() -> dict:
+    """What /proc/cpuinfo says on Linux, from Windows' registry and kernel32."""
+    import ctypes
+    import psutil
+    import winreg
+    info: dict = {"threads": os.cpu_count() or 1,
+                  "physical_cores": psutil.cpu_count(logical=False) or 1}
+    try:
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                             r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+        info["cpu_model"] = " ".join(str(winreg.QueryValueEx(key, "ProcessorNameString")[0])
+                                     .split())
+        vendor = str(winreg.QueryValueEx(key, "VendorIdentifier")[0])
+        info["cpu_vendor"] = {"AuthenticAMD": "amd", "GenuineIntel": "intel"}.get(vendor, "other")
+        ident = str(winreg.QueryValueEx(key, "Identifier")[0])  # "… Family 25 Model 33 …"
+        fam = re.search(r"Family (\d+)", ident)
+        mod = re.search(r"Model (\d+)", ident)
+        info["cpu_family"] = int(fam.group(1)) if fam else 0
+        info["cpu_model_id"] = int(mod.group(1)) if mod else 0
+    except OSError:
+        pass
+    present = ctypes.windll.kernel32.IsProcessorFeaturePresent
+    info["avx2"] = bool(present(40))  # PF_AVX2_INSTRUCTIONS_AVAILABLE
+    info["avx512"] = bool(present(41))  # PF_AVX512F_INSTRUCTIONS_AVAILABLE
+    return info
+
+
 def detect() -> Hardware:
+    if WINDOWS:
+        import platform
+        try:
+            info = windows_cpu()
+        except Exception:
+            info = {}
+        release = platform.release()
+        build = platform.version().rsplit(".", 1)[-1]
+        if release == "10" and build.isdigit() and int(build) >= 22000:
+            release = "11"  # Windows 11 still says 10; its builds start at 22000
+        return Hardware(**info, ram_gb=ram_gb(), gpus=query_gpus(),
+                        distro=f"Windows {release} (build {build})", distro_id="windows")
     try:
         with open("/proc/cpuinfo") as fh:
             info = parse_cpuinfo(fh.read())
@@ -648,6 +692,8 @@ class CpuSampler:
     @staticmethod
     def _find_temp() -> str | None:
         # Ryzen: k10temp (Tctl) or zenpower; Intel: coretemp package
+        if WINDOWS:
+            return None
         for hw in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
             try:
                 name = open(os.path.join(hw, "name")).read().strip()
@@ -668,6 +714,11 @@ class CpuSampler:
 
     def sample(self) -> tuple[float | None, float | None]:
         util = None
+        if WINDOWS:  # psutil reads it from Windows; temperature isn't offered there
+            import psutil
+            pct = psutil.cpu_percent(interval=None)
+            first, self._last = self._last is None, (0, 0)
+            return (None if first else pct), None
         try:
             with open("/proc/stat") as fh:
                 vals = [int(v) for v in fh.readline().split()[1:]]
@@ -690,6 +741,10 @@ class CpuSampler:
 
 
 def ram_used_gb() -> float | None:
+    if WINDOWS:
+        import psutil
+        vm = psutil.virtual_memory()
+        return (vm.total - vm.available) / 1024 ** 3
     try:
         info = {}
         with open("/proc/meminfo") as fh:

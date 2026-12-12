@@ -384,6 +384,8 @@ def get_voice(name: str, cfg: dict | None = None) -> int:
 
 
 def main() -> int:
+    from . import oscompat
+    oscompat.quiet_consoles()  # Windows: no console window flashing for each helper
     ap = argparse.ArgumentParser(prog="phosphor", description=__doc__)
     ap.add_argument("--check", action="store_true", help="check dependencies and audio, then exit")
     ap.add_argument("--get-voice", metavar="NAME",

@@ -127,7 +127,7 @@ def find_lmstudio(roots: list[Path] | None = None) -> list[Found]:
             parts = rel.parts
             name = "/".join(parts[-3:-1] + (_SHARD.sub(".gguf", gguf.name),)) \
                 if len(parts) >= 3 else _SHARD.sub(".gguf", gguf.name)
-            dest = [str(p.relative_to(root)) for p in files]
+            dest = [p.relative_to(root).as_posix() for p in files]
             out.append(Found("lmstudio", re.sub(r"\.gguf$", "", name, flags=re.I), files, dest,
                              size=sum(_size(p) for p in files)))
     return out

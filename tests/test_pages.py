@@ -27,6 +27,7 @@ from make_gguf import write_tiny  # noqa: E402
 from mock_strata import serve  # noqa: E402
 
 FAKE = Path(__file__).with_name("fake_llama_server.py")
+from fakeprog import python_program  # noqa: E402
 HW = hardware.Hardware(
     cpu_model="AMD Ryzen 9 5900X 12-Core Processor", physical_cores=12, threads=24, avx2=True,
     ram_gb=125.7, cpu_vendor="amd", cpu_family=25, cpu_model_id=0x21,
@@ -46,11 +47,7 @@ def app():
 
 @pytest.fixture
 def win(app, tmp_path, monkeypatch, request):
-    exe = tmp_path / "bin" / "llama-server"
-    exe.parent.mkdir()
-    exe.write_text(f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = {str(FAKE)!r}\n"
-                   f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    exe = python_program(tmp_path / "bin" / "llama-server", FAKE)  # .cmd on Windows
     monkeypatch.setattr(window_mod, "DATA_DIR", tmp_path)
     monkeypatch.setattr(window_mod, "transcript_dir", lambda: tmp_path / "transcripts")
     monkeypatch.setattr(models, "STATE_PATH", tmp_path / "models.json")

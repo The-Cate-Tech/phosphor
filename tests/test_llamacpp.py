@@ -20,17 +20,13 @@ pytest.importorskip("gguf")
 from make_gguf import write_tiny  # noqa: E402
 
 FAKE = Path(__file__).with_name("fake_llama_server.py")
+from fakeprog import python_program  # noqa: E402
 
 
 @pytest.fixture
 def fake_server(tmp_path):
     """A llama-server stand-in on PATH-less absolute path, and a clean port."""
-    exe = tmp_path / "bin" / "llama-server"
-    exe.parent.mkdir()
-    exe.write_text(f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = {str(FAKE)!r}\n"
-                   f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    yield str(exe)
+    yield python_program(tmp_path / "bin" / "llama-server", FAKE)  # .cmd on Windows
     llamacpp.stop_current()
 
 
