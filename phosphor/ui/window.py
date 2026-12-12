@@ -433,7 +433,8 @@ class MainWindow(QMainWindow):
         from .picturech import PictureChannel
         self.pictures = PictureChannel(self)
         self.term.page_render = {"stats": self._render_stats, "experts": self._render_experts,
-                                 "vram": self._render_vram, "pictures": self.pictures.render}
+                                 "vram": self._render_vram, "pictures": self.pictures.render,
+                                 "manual": self._render_manual}
         self._vram_cards: list = []
         self._vram_busy = False
         self.term.channel_changed.connect(self._on_channel)
@@ -2036,10 +2037,10 @@ class MainWindow(QMainWindow):
         et = event.type()
         if (et == QEvent.KeyPress and event.modifiers() & Qt.AltModifier
                 and event.key() in (Qt.Key_1, Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5,
-                                    Qt.Key_6)):
+                                    Qt.Key_6, Qt.Key_7)):
             self.term.show_channel({Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats",
                                     Qt.Key_4: "experts", Qt.Key_5: "vram",
-                                    Qt.Key_6: "pictures"}[event.key()])
+                                    Qt.Key_6: "pictures", Qt.Key_7: "manual"}[event.key()])
             return True
         if et in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_F9:
             if not event.isAutoRepeat():
@@ -2568,6 +2569,35 @@ class MainWindow(QMainWindow):
             "or its engine make is noted here and in "
             f"{llamacpp_home(DATA_DIR / 'network-watch.csv')}. Now ask the model things, "
             "or load the model you want to check. /net stop ends it.")
+
+    # ---------------------------------------------------------------- the manual (0.18.14)
+    @staticmethod
+    def _render_manual(cols: int, rows: int) -> str:
+        from .. import manual
+        return manual.render(cols, rows)
+
+    def open_manual_window(self) -> None:
+        """The manual in a window of its own (the Simple view has no CH7)."""
+        from PySide6.QtWidgets import QDialog, QTextBrowser, QVBoxLayout
+        from .. import manual
+        old = self.findChild(QDialog, "manualWindow")
+        if old is not None:
+            old.raise_()
+            old.activateWindow()
+            return
+        dlg = QDialog(self)
+        dlg.setObjectName("manualWindow")
+        dlg.setWindowTitle("The Phosphor manual")
+        dlg.setAttribute(Qt.WA_DeleteOnClose, True)
+        dlg.resize(760, 820)
+        view = QTextBrowser(dlg)
+        view.setObjectName("manualText")
+        view.setOpenExternalLinks(False)
+        view.setMarkdown(manual.text())
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(view)
+        dlg.show()
 
     # ---------------------------------------------------------------- updates (0.18.13)
     # The version in the status bar's corner is the update button: small, and quiet until

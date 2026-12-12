@@ -123,15 +123,16 @@ def page(w, name) -> str:
     return w.term.screen_text() if w.term.channel == name else ""
 
 
-def test_alt_keys_and_buttons_reach_all_six_channels(app, win):
+def test_alt_keys_and_buttons_reach_all_seven_channels(app, win):
     for key, name in ((Qt.Key_3, "stats"), (Qt.Key_4, "experts"), (Qt.Key_5, "vram"),
-                      (Qt.Key_6, "pictures"), (Qt.Key_2, "chat"), (Qt.Key_1, "strata")):
+                      (Qt.Key_6, "pictures"), (Qt.Key_7, "manual"), (Qt.Key_2, "chat"),
+                      (Qt.Key_1, "strata")):
         ev = QKeyEvent(QKeyEvent.KeyPress, key, Qt.AltModifier)
         win.eventFilter(win.term, ev)
         assert win.term.channel == name
     labels = [lbl for _, lbl, _ in win.term._channel_buttons()]
     assert labels == ["CH1 ENGINE", "CH2 CHAT", "CH3 STATS", "CH4 EXPERTS", "CH5 VRAM",
-                      "CH6 PICTURES"]
+                      "CH6 PICTURES", "CH7 MANUAL"]
     rects = [r for _, _, r in win.term._channel_buttons()]
     assert all(a.right() < b.left() for a, b in zip(rects, rects[1:]))  # no overlap
 

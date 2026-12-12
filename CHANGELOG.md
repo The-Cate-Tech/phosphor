@@ -19,6 +19,36 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.14 (2026-12-12): the manual, and scrolling that keeps up
+
+- **CH7 MANUAL** (Alt+7, `/manual`): what Phosphor is and how every part works, as questions
+  and answers in 21 sections: getting started, talking and typing, the channels, every
+  button, what the words around models mean (parameters, quantization, mixture of experts,
+  thinking, instruct and base, abliterated, vision projectors, MTP, picture models, why a
+  model won't run, licences, what fits), running and measuring models, tasks and
+  characters, tools and the web, pictures, files, the phone, voices, updating, where
+  things are kept, and troubleshooting. The command list, the glossary, the quantization
+  table and the fine-tune names are filled in from the code, so they can't fall behind.
+  `/manual TOPIC` jumps to it (`/manual 6`, `/manual quantization`). The Simple view has it
+  under ⚙ → Manual, in a window.
+- **Ask the model how Phosphor works.** When a question is about Phosphor (it names the
+  app, a command, a channel, a button, or "this app"), the manual's passages that answer
+  it go with the question, so the model answers from the manual instead of guessing at
+  buttons and commands. It works with any model (no tool calling needed), stays on the
+  computer, isn't kept in the conversation, never goes into a story, and works from the
+  phone too. `/manual answers off` turns it off.
+- **Scrolling.** A wheel notch still moves three lines, but spinning the wheel now speeds
+  up to fifteen lines a notch, and Shift+wheel moves a page. A touchpad scrolls as far as
+  the fingers move: its small movements used to count a whole line each. A thin bar on the
+  screen's right edge shows where you are; drag it, or click the track to jump.
+  Shift+Home and Shift+End go to the oldest and newest lines.
+- **New text no longer pulls you down while you read back.** An answer being typed, or
+  the engine's log on CH1, used to snap the screen to the bottom on every new letter, so
+  you couldn't read back during a reply. Now it waits below, the badge says "new text
+  below", and it appears when you scroll down or type.
+- Long pages scroll in whole screens at a time, so jumping across the manual is instant.
+- `/net` now completes with Tab (it was missing from the list since 0.18.10).
+
 ## 0.18.13 (2026-12-12): an update button
 
 - **The version in the status bar's bottom-right corner is now the update button.** Click it

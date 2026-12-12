@@ -464,6 +464,8 @@ class SimpleView(QWidget):
         menu.addAction("New conversation", win._forget)
         menu.addAction("Engine (llama.cpp)…", win.open_engine_settings)
         menu.addAction("Bug report", lambda: win.commands.cmd_bug(""))
+        menu.addSeparator()
+        menu.addAction("Manual: how everything works", win.open_manual_window)
         return menu
 
     def _gear_menu(self) -> None:

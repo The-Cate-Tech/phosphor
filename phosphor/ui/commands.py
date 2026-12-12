@@ -56,6 +56,7 @@ HELP = """## PHOSPHOR COMMANDS
   /net [watch|stop]  what Phosphor and the programs it started are connected to;
                      watch notes every new connection (read here, nothing sent)
   /update [now]      is a newer Phosphor out? (asks GitHub, only then); now installs it
+  /manual [topic]    CH7: what Phosphor is and how every part works; a topic jumps there
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory
   /manifest          write SHA256SUMS for your models folder (sha256sum -c reads it)
@@ -93,10 +94,11 @@ HELP = """## PHOSPHOR COMMANDS
   /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
   /clear             clear this screen (Ctrl+L)
-Alt+1..6 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS,
-CH4 EXPERTS, CH5 VRAM and CH6 PICTURES. Tab completes. Up and Down recall. Ctrl+C stops an answer.
-Drag to select, Ctrl+Shift+C copies, right-click for more. Mouse wheel
-or Shift+PgUp/PgDn scrolls back."""
+Alt+1..7 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS,
+CH4 EXPERTS, CH5 VRAM, CH6 PICTURES and CH7 MANUAL. Tab completes. Up and Down recall.
+Ctrl+C stops an answer. Drag to select, Ctrl+Shift+C copies, right-click for more. The
+mouse wheel scrolls (spin it to go faster, Shift for pages), so do the bar on the right
+and Shift+PgUp/PgDn; Shift+Home and Shift+End go to the oldest and newest lines."""
 
 TOUR = """## WELCOME TO PHOSPHOR
 Everything here runs on this computer. What you type or say, and
@@ -136,7 +138,7 @@ Things to try:
 JOURNAL_ARGS = {"/search", "/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
                 "/theme", "/vram", "/bench", "/link", "/get", "/import", "/doctor"}
 
-COMMANDS = ["/help", "/update", "/commands", "/chats", "/character", "/story", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
+COMMANDS = ["/help", "/manual", "/update", "/net", "/commands", "/chats", "/character", "/story", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/mtp", "/font", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
@@ -508,6 +510,35 @@ class Commands:
         now = "offered now" if name in box.tools else "not offered now"
         self.say(f"{tool.label or name}: {mode.upper()} ({now}"
                  + (f": {why}" if why else "") + ").")
+
+    def cmd_manual(self, arg: str) -> None:
+        """/manual: CH7, the manual. /manual TOPIC jumps to the part about it (/manual 6,
+        /manual quantization). /manual answers off|on: whether questions about Phosphor get
+        the manual's passages."""
+        from .. import manual
+        words = arg.strip()
+        low = words.lower()
+        if low.startswith("answers"):
+            eng = self.win.engine
+            mode = low.split()[1] if len(low.split()) > 1 else ""
+            if mode in ("on", "off"):
+                eng.manual_help = mode == "on"
+            self.say("Questions about Phosphor are answered from the manual: the model gets "
+                     "its matching passages with the question." if eng.manual_help else
+                     "Questions about Phosphor go to the model without the manual "
+                     "(/manual answers on puts it back).")
+            return
+        term = self.win.term
+        if not words:
+            term.show_channel("manual")
+            return
+        manual.render(term.cols, term.rows)  # so the places of the sections are known
+        line = manual.topic_line(words)
+        if line is None:
+            term.show_channel("manual")
+            self.say(f"The manual has nothing on “{words}”: CH7 shows its contents.")
+            return
+        term.jump_page("manual", line)
 
     def cmd_update(self, arg: str) -> None:
         """/update: is a newer Phosphor out? (asks GitHub, only now). /update now installs

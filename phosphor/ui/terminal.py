@@ -175,6 +175,7 @@ class PtyProcess(QObject):
 
 
 HISTORY_LINES = 1000  # scrollback per channel
+PAGE_HISTORY = {"manual": 12000}  # a page longer than the usual scrollback (CH7's manual)
 
 
 def _history_screen_init(screen, rows: int) -> None:
@@ -222,7 +223,7 @@ def key_to_bytes(key: int, text: str, modifiers) -> bytes | None:
 # ------------------------------------------------------------------ widget
 
 CHANNEL_KEYS = {Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats", Qt.Key_4: "experts",
-                Qt.Key_5: "vram", Qt.Key_6: "pictures"}
+                Qt.Key_5: "vram", Qt.Key_6: "pictures", Qt.Key_7: "manual"}
 
 _BLOCKS = {  # block elements drawn as exact rectangles so bars line up
     "█": (0, 0, 1, 1), "▀": (0, 0, 1, .5), "▄": (0, .5, 1, .5), "▌": (0, 0, .5, 1),
@@ -277,8 +278,9 @@ BOOT_TEXT = [
 
 
 CHANNELS = [("strata", "CH1 ENGINE"), ("chat", "CH2 CHAT"), ("stats", "CH3 STATS"),
-            ("experts", "CH4 EXPERTS"), ("vram", "CH5 VRAM"), ("pictures", "CH6 PICTURES")]
-PAGES = ("stats", "experts", "vram", "pictures")  # drawn from data by the window
+            ("experts", "CH4 EXPERTS"), ("vram", "CH5 VRAM"), ("pictures", "CH6 PICTURES"),
+            ("manual", "CH7 MANUAL")]
+PAGES = ("stats", "experts", "vram", "pictures", "manual")  # drawn from data by the window
 PIC_TEXT_ROWS = 8  # CH6: the bottom rows are text (info and the prompt), the rest is the picture
 
 
@@ -332,12 +334,14 @@ class CRTTerminal(QWidget):
         self.chat_screen = pyte.HistoryScreen(self.cols, self.rows - 1, history=HISTORY_LINES)
         _history_screen_init(self.chat_screen, self.rows - 1)
         self.chat_stream = pyte.Stream(self.chat_screen)
-        self.page_screens = {name: pyte.HistoryScreen(self.cols, self.rows, history=HISTORY_LINES)
+        self.page_screens = {name: pyte.HistoryScreen(self.cols, self.rows,
+                                                      history=PAGE_HISTORY.get(name, HISTORY_LINES))
                              for name in PAGES}
         for scr in self.page_screens.values():
             _history_screen_init(scr, self.rows)
         self.page_streams = {name: pyte.Stream(scr) for name, scr in self.page_screens.items()}
         self.page_render: dict = {}  # name -> callable(cols, rows) -> text, set by the window
+        self._page_jump: dict = {}  # name -> the line to show at the top on the next drawing
         self._page_seen: dict = {}
         self.mirrors: list = []  # other views of the conversation (the Simple view)
         self.tape = ChatTape(self.cols, thought_cap=int(ui_cfg.get("crt_thoughts_max", 600)),
@@ -374,6 +378,16 @@ class CRTTerminal(QWidget):
         self._sel_text = ""  # what was selected, captured when the mouse let go
         self._selecting = False
         self._last_dclick = 0.0
+        # scrolling (0.18.14): wheel and touchpad remainders, the spin speed-up, the bar
+        self._wheel_units = 0.0  # angle (1/8 degree) not yet turned into lines
+        self._wheel_px = 0.0  # touchpad pixels not yet turned into lines
+        self._wheel_last = (0.0, 0)  # time and direction of the last wheel notch
+        self._wheel_streak = 0
+        self._bar_drag: float | None = None  # where on the thumb it was grabbed (0..1)
+        # what came in while you read back: shown when you come back down, so new text
+        # doesn't pull the page out from under you
+        self._held_chat = ""
+        self._held_term: list[bytes] = []
         self.menu_extras = lambda: []  # the window adds its own items to the right-click menu
 
         self._cursor_on = True
@@ -433,7 +447,10 @@ class CRTTerminal(QWidget):
         _history_screen_init(scr, self.rows)
         self.page_streams[name].feed(text.replace("\n", "\r\n").replace("\r\r", "\r"))
         self._page_seen[name] = True
-        self._page_scroll(scr, -HISTORY_LINES)
+        self._page_scroll(scr, -10**7)
+        jump = self._page_jump.pop(name, None)
+        if jump is not None:
+            down = jump
         if down:
             self._page_scroll(scr, down)
         if self.channel == name:
@@ -441,13 +458,37 @@ class CRTTerminal(QWidget):
             self.update()
 
     @staticmethod
-    def _page_scroll(scr, n: int) -> None:
+    def _page_scroll(scr, n: int) -> int:
+        """Move a screen n lines (negative: back). Whole pages at a time where it can, so
+        a jump across thousands of lines (the manual's) costs little. Returns how far."""
+        moved = 0
+        rows = max(1, scr.lines)
+        line, page = scr.history.ratio, 1.0
         step = scr.prev_page if n < 0 else scr.next_page
-        for _ in range(abs(n)):
-            before = scr.history.position
-            step()
-            if scr.history.position == before:
-                break
+        left = abs(n)
+        try:
+            while left > 0:
+                big = left >= rows
+                scr.history = scr.history._replace(ratio=page if big else line)
+                before = scr.history.position
+                step()
+                went = abs(scr.history.position - before)
+                if not went:
+                    break
+                moved += went
+                left -= went
+        finally:
+            scr.history = scr.history._replace(ratio=line)
+        return moved
+
+    def jump_page(self, name: str, line: int) -> None:
+        """Show page `name` with its line `line` at the top (CH7: /manual TOPIC)."""
+        self._page_jump[name] = max(0, line)
+        if self.channel == name:
+            self.refresh_page(name)
+        else:
+            self.show_channel(name)
+        self.update()
 
     def set_page_text(self, name: str, text: str) -> None:
         """A page from ready-made text (tests, or a one-off message)."""
@@ -504,9 +545,15 @@ class CRTTerminal(QWidget):
         dt, self._last_tick = now - self._last_tick, now
         text = self.tape.take(dt)
         if text:
-            self.chat_stream.feed(text)
-            if self.channel == "chat":
-                self._schedule_dirty()
+            if self._back(self.chat_screen):
+                self._held_chat += text  # you are reading back: it waits below
+                if self.channel == "chat":
+                    self.update(self._badge_rect().toAlignedRect())
+            else:
+                self._flush_held(self.chat_screen)
+                self.chat_stream.feed(text)
+                if self.channel == "chat":
+                    self._schedule_dirty()
         if not self.tape.busy:
             self._type_timer.stop()
 
@@ -543,7 +590,17 @@ class CRTTerminal(QWidget):
     def terminate(self) -> None:
         self.proc.terminate()
 
+    HOLD_LIMIT = 2_000_000  # bytes of CH1 output kept back while you read; then it follows
+
     def _on_output(self, data: bytes) -> None:
+        if self._back(self.term_screen):
+            self._held_term.append(data)
+            if sum(map(len, self._held_term)) > self.HOLD_LIMIT:
+                self._flush_held(self.term_screen, force=True)
+            elif self.channel == "strata":
+                self.update(self._badge_rect().toAlignedRect())
+            return
+        self._flush_held(self.term_screen)
         self.stream.feed(data)
         if self.channel != "strata":
             if not self._activity["strata"]:
@@ -559,7 +616,12 @@ class CRTTerminal(QWidget):
         self._update_buttons()
 
     def feed_text(self, text: str) -> None:
-        self.stream.feed(text.replace("\n", "\r\n").replace("\r\r", "\r").encode())
+        data = text.replace("\n", "\r\n").replace("\r\r", "\r").encode()
+        if self._back(self.term_screen):
+            self._held_term.append(data)
+            return
+        self._flush_held(self.term_screen)
+        self.stream.feed(data)
         if self.channel == "strata":
             self._schedule_dirty()
 
@@ -685,6 +747,7 @@ class CRTTerminal(QWidget):
             super().resizeEvent(event)
 
     def _relayout_chat(self) -> None:
+        self._held_chat = ""  # the tape lays out everything it has given, held text too
         chunks = self.tape.relayout(self.cols)
         self.chat_screen.reset()
         _history_screen_init(self.chat_screen, self.rows - 1)
@@ -716,6 +779,10 @@ class CRTTerminal(QWidget):
             page = max(1, self.screen.lines - 1)
             self.scroll_lines(-page if event.key() == Qt.Key_PageUp else page)
             return
+        if mods & Qt.ShiftModifier and event.key() in (Qt.Key_Home, Qt.Key_End):
+            # the oldest line kept, or back to the newest
+            self.scroll_lines(-10**7 if event.key() == Qt.Key_Home else 10**7)
+            return
         if self.channel == "chat":
             self._chat_key(event)
             return
@@ -726,7 +793,7 @@ class CRTTerminal(QWidget):
                                Qt.Key_Home, Qt.Key_End):
                 page = max(1, self.screen.lines - 1)
                 step = {Qt.Key_PageUp: -page, Qt.Key_PageDown: page, Qt.Key_Up: -1,
-                        Qt.Key_Down: 1, Qt.Key_Home: -HISTORY_LINES, Qt.Key_End: HISTORY_LINES}
+                        Qt.Key_Down: 1, Qt.Key_Home: -10**7, Qt.Key_End: 10**7}
                 self.scroll_lines(step[event.key()])
             elif event.key() in (Qt.Key_R, Qt.Key_F5):
                 self.refresh_page(self.channel)
@@ -851,6 +918,7 @@ class CRTTerminal(QWidget):
     def clear_chat_screen(self) -> None:
         """Ctrl+L: wipe CH2 (the conversation itself is kept)."""
         self.tape.clear()
+        self._held_chat = ""
         self.chat_screen.reset()
         if self.channel == "chat":
             self._full = True
@@ -895,6 +963,14 @@ class CRTTerminal(QWidget):
                 self.setFocus()
                 return
         self.setFocus()
+        if event.button() == Qt.LeftButton and self._bar_hit(pos):
+            thumb = self._thumb_rect()
+            # on the thumb: drag it from where it was taken; on the track: jump there
+            grab = ((pos.y() - thumb.top()) / thumb.height()
+                    if thumb.top() <= pos.y() <= thumb.bottom() else 0.5)
+            self._bar_drag = grab
+            self._bar_jump(pos.y(), grab)
+            return
         if event.button() == Qt.RightButton:
             self._show_menu(event.globalPosition().toPoint())
             return
@@ -918,6 +994,9 @@ class CRTTerminal(QWidget):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
+        if self._bar_drag is not None:
+            self._bar_jump(event.position().y(), self._bar_drag)
+            return
         if self._selecting:
             cell = self._cell_at(event.position(), clamp=True)
             if cell is not None and cell != self._sel_end:
@@ -927,6 +1006,10 @@ class CRTTerminal(QWidget):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
+        if self._bar_drag is not None and event.button() == Qt.LeftButton:
+            self._bar_drag = None
+            self.update(self._bar_rect().adjusted(-2, -2, 2, 2).toAlignedRect())
+            return
         if self._selecting and event.button() == Qt.LeftButton:
             self._selecting = False
             if self._sel_anchor == self._sel_end:
@@ -950,10 +1033,42 @@ class CRTTerminal(QWidget):
                     b += 1
                 self._select_span(row, a, b)
 
+    WHEEL_LINES = 3  # per notch of a mouse wheel turned slowly
+    WHEEL_FAST = 0.12  # seconds: notches closer than this are a spin
+    WHEEL_MAX = 5  # a fast spin moves up to this many times as far per notch
+
     def wheelEvent(self, event) -> None:
-        notches = event.angleDelta().y() / 120
-        if notches:
-            self.scroll_lines(-round(notches * 3) or (-1 if notches > 0 else 1))
+        """A notch moves 3 lines; spinning the wheel speeds up (to 15 a notch); Shift
+        moves a page a notch. A touchpad scrolls as far as the fingers move, line by line,
+        and the small pieces add up instead of each moving a line."""
+        page = max(1, self.screen.lines - 1)
+        px = event.pixelDelta().y()
+        if px and not event.modifiers() & Qt.ShiftModifier:
+            self._wheel_px += px
+            lines = int(self._wheel_px / self.ch)
+            self._wheel_px -= lines * self.ch
+        else:
+            units = event.angleDelta().y() or event.angleDelta().x()
+            if not units:
+                event.accept()
+                return
+            now, way = time.monotonic(), (1 if units > 0 else -1)
+            last, last_way = self._wheel_last
+            if way == last_way and now - last < self.WHEEL_FAST:
+                self._wheel_streak += 1
+            else:
+                self._wheel_streak = 0
+                self._wheel_units = 0.0  # turned the other way: drop the remainder
+            self._wheel_last = (now, way)
+            if event.modifiers() & Qt.ShiftModifier:
+                per = page
+            else:
+                per = self.WHEEL_LINES * min(self.WHEEL_MAX, 1 + self._wheel_streak // 3)
+            self._wheel_units += units * per / 120
+            lines = int(self._wheel_units)
+            self._wheel_units -= lines
+        if lines:
+            self.scroll_lines(-lines)
         event.accept()
 
     # ---------------------------------------------------------------- selection
@@ -1068,24 +1183,108 @@ class CRTTerminal(QWidget):
         h = self.screen.history
         return max(0, h.size - h.position)
 
+    @staticmethod
+    def _back(scr) -> int:
+        """How many lines back from the newest this screen is scrolled."""
+        h = scr.history
+        return max(0, h.size - h.position)
+
     def scroll_lines(self, n: int) -> None:
-        """Negative: back into the scrollback. Positive: toward the live screen."""
+        """Negative: back into the scrollback. Positive: toward the live screen. Coming
+        all the way down shows what arrived meanwhile."""
         scr = self.screen
-        step = scr.prev_page if n < 0 else scr.next_page
-        moved = 0
-        for _ in range(abs(n)):
-            before = scr.history.position
-            step()
-            if scr.history.position == before:
-                break
-            moved += 1
+        moved = self._page_scroll(scr, n)
+        if n > 0 and not self._back(scr):
+            moved += self._flush_held(scr)
         if moved:
             self._clear_selection()
             self._schedule_dirty()
+            self.update(self._bar_rect().adjusted(-2, -2, 2, 2).toAlignedRect())
+            self.update(self._badge_rect().toAlignedRect())
+
+    def _flush_held(self, scr, force: bool = False) -> int:
+        """Show what came in while you read back. Returns whether anything did."""
+        if scr is self.chat_screen and self._held_chat:
+            if force:
+                self._page_scroll(scr, HISTORY_LINES)
+            text, self._held_chat = self._held_chat, ""
+            self.chat_stream.feed(text)
+            return 1
+        if scr is self.term_screen and self._held_term:
+            if force:
+                self._page_scroll(scr, HISTORY_LINES)
+            data, self._held_term = b"".join(self._held_term), []
+            self.stream.feed(data)
+            if force and self.channel == "strata":
+                self._full = True
+                self.update()
+            return 1
+        return 0
+
+    @property
+    def held(self) -> bool:
+        """Has new text come in below while this channel is scrolled back?"""
+        scr = self.screen
+        return bool((scr is self.chat_screen and self._held_chat)
+                    or (scr is self.term_screen and self._held_term))
+
+    # ---------------------------------------------------------------- the scroll bar
+    BAR_W = 4  # in the screen's right margin, outside the letters
+
+    def _scroll_span(self) -> tuple[int, int, int]:
+        """(lines above the screen, lines on it, lines in all) for the shown channel."""
+        scr = self.screen
+        above, below = len(scr.history.top), len(scr.history.bottom)
+        return above, scr.lines, above + scr.lines + below
+
+    def _bar_rect(self) -> QRectF:
+        inner = self._inner_rect()
+        return QRectF(inner.right() + (self.PAD - self.BAR_W) / 2, inner.top(),
+                      self.BAR_W, max(1.0, self.screen.lines * self.ch))
+
+    def _bar_shown(self) -> bool:
+        if self.channel == "pictures":
+            return False
+        above, shown, total = self._scroll_span()
+        return total > shown
+
+    def _thumb_rect(self) -> QRectF:
+        bar = self._bar_rect()
+        above, shown, total = self._scroll_span()
+        h = max(self.ch, bar.height() * shown / max(1, total))
+        y = bar.top() + (bar.height() - h) * above / max(1, total - shown)
+        return QRectF(bar.left(), y, bar.width(), h)
+
+    def _bar_hit(self, pos) -> bool:
+        if not self._bar_shown():
+            return False
+        bar = self._bar_rect()
+        return (bar.left() - 6 <= pos.x() <= bar.right() + 6
+                and bar.top() <= pos.y() <= bar.bottom())
+
+    def _bar_jump(self, y: float, grab: float) -> None:
+        """Scroll so the thumb's grabbed point (0 top .. 1 bottom) sits at y."""
+        bar = self._bar_rect()
+        above, shown, total = self._scroll_span()
+        thumb = self._thumb_rect()
+        free = bar.height() - thumb.height()
+        if free <= 0:
+            return
+        frac = (y - grab * thumb.height() - bar.top()) / free
+        want = round(min(1.0, max(0.0, frac)) * (total - shown))
+        if want != above:
+            self.scroll_lines(want - above)
+
+    def _draw_scroll_bar(self, p: QPainter) -> None:
+        if not self._bar_shown():
+            return
+        p.fillRect(self._bar_rect(), self._qcolor("default", theme.DEFAULT_FG, alpha=28))
+        alpha = 200 if self._bar_drag is not None else 120
+        p.fillRect(self._thumb_rect(), self._qcolor("default", theme.DEFAULT_FG, alpha=alpha))
 
     def scroll_to_bottom(self) -> None:
-        if self.lines_back:
-            self.scroll_lines(self.lines_back)
+        if self.lines_back or self.held:
+            self.scroll_lines(max(1, self.lines_back))
 
     def _show_menu(self, where) -> None:
         self.build_menu().exec(where)
@@ -1370,19 +1569,30 @@ class CRTTerminal(QWidget):
             p.fillRect(QRectF(inner.left() + a * cw, inner.top() + r * ch,
                               (b - a + 1) * cw, ch), color)
 
-    def _draw_scrollback_badge(self, p: QPainter, inner: QRectF) -> None:
+    def _badge_text(self) -> str:
         back = self.lines_back
         if not back:
-            return
+            return ""
         if self.is_page:
-            text = f" ▼ {back} more line{'s' if back != 1 else ''} · PgDn "
-            w = len(text) * self.cw
-            rect = QRectF(inner.right() - w, inner.top() + (self.screen.lines - 1) * self.ch,
-                          w, self.ch)
-        else:
-            text = f" ▲ {back} lines back · Shift+PgDn "
-            w = len(text) * self.cw
-            rect = QRectF(inner.right() - w, inner.top(), w, self.ch)
+            return f" ▼ {back} more line{'s' if back != 1 else ''} · PgDn "
+        if self.held:
+            return f" ▲ {back} lines back · new text below · Shift+End "
+        return f" ▲ {back} lines back · Shift+End "
+
+    def _badge_rect(self, text: str | None = None) -> QRectF:
+        inner = self._inner_rect()
+        text = self._badge_text() if text is None else text
+        w = max(len(text), 52) * self.cw  # wide enough for any badge, so updates cover it
+        row = self.screen.lines - 1 if self.is_page else 0
+        return QRectF(inner.right() - w, inner.top() + row * self.ch, w, self.ch)
+
+    def _draw_scrollback_badge(self, p: QPainter, inner: QRectF) -> None:
+        self._draw_scroll_bar(p)
+        text = self._badge_text()
+        if not text:
+            return
+        rect = self._badge_rect(text)
+        rect.setLeft(rect.right() - len(text) * self.cw)
         p.fillRect(rect, QColor(0, 0, 0, 200))
         p.setFont(self._grid_font(False, p.device()))
         p.setPen(self._qcolor("brightbrown", theme.DEFAULT_FG))

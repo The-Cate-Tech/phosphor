@@ -248,6 +248,7 @@ class TurnHost:
     # draw(prompt) -> Path of the finished picture, or raises; None: no picture engine
     draw: Callable | None = None
     system_prompt: Callable[[bool], str] = lambda with_tools: ""
+    manual_help: bool = True  # questions about Phosphor get the manual's passages
     # the tools' instructions (with today's date) alone, for a character's chat
     tools_prompt: Callable[[], str] = lambda: ""
 
@@ -392,7 +393,12 @@ def answer(store: ChatStore, chat_id: str, text: str, level: str, host: TurnHost
     keep = int(host.settings.get("history_turns", 8))
     if card is not None:
         keep = max(keep, 16)  # a story needs more of itself; the story so far keeps the rest
-    messages = history_messages(chat, host.system_prompt(use_tools), keep)  # ends with it
+    from . import manual
+
+    def system(tools: bool) -> str:  # a question about Phosphor gets the manual's passages
+        return manual.with_manual(host.system_prompt(tools), text,
+                                  host.manual_help and card is None)  # never in a story
+    messages = history_messages(chat, system(use_tools), keep)  # ends with it
     # as on the desktop: a model without a thinking switch is sent none, and turn.run
     # still gives one that always thinks the room to do it
     if host.profile is not None and not getattr(host.profile, "reasoning", True):
@@ -403,8 +409,7 @@ def answer(store: ChatStore, chat_id: str, text: str, level: str, host: TurnHost
     started = time.monotonic()
     emit({"type": "start", "chat": chat_id, "model": host.model, "thinking": level})
     res = turns.run(host, messages, effort=effort, thinks=thinks, use_tools=use_tools,
-                    rebuild=lambda tools: history_messages(chat, host.system_prompt(tools),
-                                                           keep),
+                    rebuild=lambda tools: history_messages(chat, system(tools), keep),
                     hooks=hooks, cancel=cancel)
 
     # a model that calls generate_image twice for one request gets one picture, and a
