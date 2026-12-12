@@ -1658,7 +1658,7 @@ class Commands:
         found = [p for p in self.win.known_profiles() if p.is_folder]
         lines = []
         for f in self.win.model_folders():
-            mine = [p for p in found if p.path.startswith(str(f) + "/")]
+            mine = [p for p in found if p.path and Path(p.path).is_relative_to(f)]
             state = f"{len(mine)} model{'s' if len(mine) != 1 else ''}" if f.is_dir() \
                 else "does not exist yet"
             lines.append(f"  {f}   ({state})")

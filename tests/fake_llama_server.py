@@ -140,6 +140,9 @@ class H(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+# Windows lets a second server bind a port the first still holds (its address
+# reuse means more there): then a check can reach the old one
+ThreadingHTTPServer.allow_reuse_address = sys.platform != "win32"
 srv = ThreadingHTTPServer(("127.0.0.1", port), H)
 try:
     srv.serve_forever()
