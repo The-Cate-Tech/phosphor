@@ -27,7 +27,7 @@ from make_gguf import write_tiny  # noqa: E402
 from mock_strata import serve  # noqa: E402
 
 FAKE = Path(__file__).with_name("fake_llama_server.py")
-from fakeprog import python_program  # noqa: E402
+from fakeprog import end_leftovers, python_program  # noqa: E402
 HW = hardware.Hardware(
     cpu_model="AMD Ryzen 9 5900X 12-Core Processor", physical_cores=12, threads=24, avx2=True,
     ram_gb=125.7, cpu_vendor="amd", cpu_family=25, cpu_model_id=0x21,
@@ -89,6 +89,7 @@ def win(app, tmp_path, monkeypatch, request):
     w.close()
     srv.shutdown()
     llamacpp.stop_current()
+    end_leftovers(str(tmp_path), request.node.name)  # Windows: note any it didn't stop
     # closed is not gone: a closed window keeps its timers (the 3-second server ping and
     # more), and a whole run left hundreds of them ticking, each test slower than the last.
     # Stop them, delete the window, and let Qt carry out the delete now.

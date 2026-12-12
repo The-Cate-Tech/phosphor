@@ -250,6 +250,7 @@ def pytest_sessionfinish(session, exitstatus):
                 p.kill()
             except psutil.Error:
                 pass
-    print(f"\nSTAND-INS LEFT RUNNING: {len(left)}")
-    for pid, cmd in left[:20]:
-        print(f"  {pid}  {cmd}")
+    from fakeprog import LEAKED
+    print(f"\nSTAND-INS LEFT RUNNING AT THE END: {len(left)}; AFTER TESTS: {len(LEAKED)}")
+    for line in LEAKED[:40]:
+        print(f"  LEAK {line}")
