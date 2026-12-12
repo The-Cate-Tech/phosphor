@@ -3,7 +3,15 @@
 """Shared test setup: the windows under test behave like Dennis's laptop, where Strata
 is installed, unless a test says otherwise (pass strata=False via the fixture)."""
 
+import sys
+
 import pytest
+
+# The Windows port (0.19): test files about what only Linux has, the shell scripts
+# (install.sh, get-llama.sh, get-phosphor.sh, sign-release.sh) and the Linux distributions,
+# aren't collected on Windows. Single tests of that kind are marked linux_only.
+collect_ignore = (["test_get_llama.py", "test_get_phosphor.py", "test_sign_release.py",
+                   "test_distros.py"] if sys.platform == "win32" else [])
 
 
 @pytest.fixture(autouse=True)
@@ -107,6 +115,16 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "welcome: open the welcome screen on the first start")
     config.addinivalue_line("markers", "images: talks to a fake image server for real")
     config.addinivalue_line("markers", "web_notice: the web tools' notice hasn't been answered")
+    config.addinivalue_line("markers", "linux_only: about something only Linux has")
+
+
+def pytest_collection_modifyitems(config, items):
+    if sys.platform != "win32":
+        return
+    skip = pytest.mark.skip(reason="Linux only (the Windows port leaves it out)")
+    for item in items:
+        if "linux_only" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)
