@@ -9,6 +9,8 @@ import time
 
 import pytest
 
+from pathlib import Path
+
 from phosphor import config, images, tools
 
 import mock_images
@@ -251,7 +253,7 @@ def test_image_command_draws_shows_and_opens(app, win, monkeypatch, comfy):
     assert "(/image opens it)" in shown[0][1] and "ComfyUI · sd_xl_base_1.0" in shown[0][1]
     assert pump(app, lambda: "▀" in win.term.screen_text() or win.term.channel != "chat", 20)
     win._send_text("/image")
-    assert opened == [str(pic.path)]
+    assert [Path(o) for o in opened] == [pic.path]  # Windows: Qt gives forward slashes
 
 
 def test_the_picture_preview_keeps_its_shape_and_colours(app):

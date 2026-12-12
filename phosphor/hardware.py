@@ -836,6 +836,8 @@ def storage_of(path: str | Path) -> dict:
     """Where a file lives: the block device, whether it spins, and its name, so a
     model that has to be read from disk can be described honestly."""
     out = {"device": "", "rotational": None, "kind": "unknown", "name": ""}
+    if WINDOWS:  # the drive's kind comes from /sys on Linux; Windows: unknown for now
+        return out
     try:
         st = os.stat(path)
     except OSError:

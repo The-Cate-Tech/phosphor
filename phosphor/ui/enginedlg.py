@@ -11,7 +11,6 @@ same lines.
 
 from __future__ import annotations
 
-import subprocess
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -19,6 +18,7 @@ from PySide6.QtWidgets import (
     QTextBrowser, QVBoxLayout,
 )
 
+from .. import oscompat
 from .. import llamabuilds
 from . import theme
 
@@ -241,8 +241,7 @@ class EngineDialog(QDialog):
         root = llamabuilds.archive_root()
         root.mkdir(parents=True, exist_ok=True)
         try:
-            subprocess.Popen(["xdg-open", str(root)], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            oscompat.open_path(root)
         except OSError:
             self.log.append(f"The archive is at {root}")
 
