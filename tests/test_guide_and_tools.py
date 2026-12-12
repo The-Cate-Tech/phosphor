@@ -153,7 +153,8 @@ def test_a_fresh_start_loads_the_folder_model_by_itself(app, win):
                 and win.server_online(), 60)
     assert llamacpp.current is not None and llamacpp.current.running
     assert win.engine_name() == "llamacpp" and not win.no_model
-    assert "Tiny-MoE-A1B-Q4_K_M" in win.model_btn.text()
+    # the button follows once the load is reported done (a moment after the server answers)
+    assert pump(app, lambda: "Tiny-MoE-A1B-Q4_K_M" in win.model_btn.text(), 30)
 
 
 def test_no_model_and_no_strata_means_the_guide(app, tmp_path, monkeypatch):
