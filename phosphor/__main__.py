@@ -385,6 +385,12 @@ def get_voice(name: str, cfg: dict | None = None) -> int:
 
 def main() -> int:
     from . import oscompat
+    if oscompat.WINDOWS and not sys.flags.utf8_mode and not getattr(sys, "frozen", False):
+        # Windows reads and writes text in its own code page unless told otherwise, and
+        # Phosphor's files are UTF-8: start again in UTF-8 mode (the .exe is built in it)
+        import subprocess
+        return subprocess.call([sys.executable, "-X", "utf8", "-m", "phosphor",
+                                *sys.argv[1:]])
     oscompat.quiet_consoles()  # Windows: no console window flashing for each helper
     ap = argparse.ArgumentParser(prog="phosphor", description=__doc__)
     ap.add_argument("--check", action="store_true", help="check dependencies and audio, then exit")

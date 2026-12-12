@@ -118,13 +118,40 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "linux_only: about something only Linux has")
 
 
+# On Windows, tests of what only Linux has. Whole files, or single tests by name. Each
+# reason is what Windows lacks; Phosphor says so to the user on Windows too.
+WINDOWS_SKIPS = {
+    "test_terminal.py": "CH1's shell needs a pseudo-terminal",
+    "test_strata_model.py": "Strata runs on Linux",
+    "test_strata_status.py": "Strata runs on Linux",
+    "test_outside_engine.py": "reads /proc to find an engine Phosphor didn't start",
+    "test_residency.py": "page residency (mincore) is Linux's",
+    "test_llamabuilds.py": "llama.cpp downloads run get-llama.sh (Windows: stage 2)",
+    "test_offline.py": "the offline packs install with bash",
+    "test_loadfail.py": "its stand-in engines are shell scripts that crash on purpose",
+    "test_audit_0164.py::test_get_phosphor_refuses": "get-phosphor.sh is a bash installer",
+    "test_core.py::test_recorder_reads_30ms_frames_from_command": "Linux's recorder commands",
+    "test_core.py::test_player_pipes_pcm_to_command": "Linux's player commands",
+    "test_lookups.py::test_recorder_": "Linux's recorder commands",
+    "test_welcome.py::test_add_writes_only": "menu entries are Linux desktop files",
+    "test_welcome.py::test_a_moved_or_newer_appimage": "menu entries are Linux desktop files",
+    "test_models.py::test_lms_": "its stand-in lms is a shell script",
+    "test_models.py::test_prepare_": "its stand-in lms is a shell script",
+    "test_pictures.py::test_the_command_listens": "POSIX paths in the expected command",
+    "test_pictures.py::test_the_engine_install_is_checked": "Unix permission bits",
+}
+
+
 def pytest_collection_modifyitems(config, items):
     if sys.platform != "win32":
         return
-    skip = pytest.mark.skip(reason="Linux only (the Windows port leaves it out)")
     for item in items:
-        if "linux_only" in item.keywords:
-            item.add_marker(skip)
+        where = item.nodeid.split("/")[-1]
+        why = next((r for k, r in WINDOWS_SKIPS.items() if where.startswith(k)), None)
+        if why is None and "linux_only" in item.keywords:
+            why = "Linux only"
+        if why:
+            item.add_marker(pytest.mark.skip(reason=f"Linux only: {why}"))
 
 
 @pytest.fixture(autouse=True)

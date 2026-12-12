@@ -3,6 +3,7 @@
 """Phosphor Link: Tailscale addresses only, a token, every endpoint the phone app uses,
 and another Phosphor used as a remote engine."""
 
+import sys
 import io
 import json
 import threading
@@ -184,7 +185,8 @@ def test_token_file_is_private(tmp_path, monkeypatch):
     monkeypatch.setattr(link, "_state_path", lambda: tmp_path / "link.json")
     tok = link.token()
     assert len(tok) >= 40 and link.token() == tok
-    assert (tmp_path / "link.json").stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows keeps per-user files private by its own rules
+        assert (tmp_path / "link.json").stat().st_mode & 0o777 == 0o600
     assert link.token(new=True) != tok
 
 
@@ -201,7 +203,8 @@ def test_another_phosphor_as_a_remote_engine(server, tmp_path, monkeypatch):
     got = remote.add(code)
     assert got == {"name": "Workstation", "url": f"http://127.0.0.1:{ls.port}", "models": 3,
                    "version": got["version"]}
-    assert (tmp_path / "remotes.json").stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows keeps per-user files private by its own rules
+        assert (tmp_path / "remotes.json").stat().st_mode & 0o777 == 0o600
     profs = remote.profiles()
     assert [p.name for p in profs] == ["Tiny-A @ Workstation", "Tiny-B @ Workstation"]  # Broken left out
     p = profs[1]

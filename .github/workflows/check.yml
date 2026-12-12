@@ -93,6 +93,8 @@ jobs:
 
       - name: The test suite
         shell: bash
+        env:
+          PYTHONUTF8: "1"  # as Phosphor runs on Windows: it starts itself in UTF-8 mode
         run: |
           git config --global user.name "Phosphor CI"
           git config --global user.email "noreply@example.invalid"

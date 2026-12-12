@@ -3,6 +3,7 @@
 """0.17.0: chats kept on the computer and answered from the phone, live, with Phosphor's
 own tools and thinking levels: the phone app is a chat app, this computer its server."""
 
+import sys
 import json
 import threading
 import time
@@ -124,8 +125,10 @@ def test_chats_are_kept_on_the_computer_and_listed_newest_first(chats):
     assert j(ls, "GET", f"/v1/chats/{b['id']}")[0] == 404
     # the files are yours only
     f = ls.chats.chats_dir / f"{a['id']}.json"
-    assert f.stat().st_mode & 0o777 == 0o600
-    assert ls.chats.chats_dir.stat().st_mode & 0o777 == 0o700
+    if sys.platform != "win32":  # Windows keeps per-user files private by its own rules
+        assert f.stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows keeps per-user files private by its own rules
+        assert ls.chats.chats_dir.stat().st_mode & 0o777 == 0o700
 
 
 @pytest.mark.parametrize("bad", ["../../etc/passwd", "ABCDEF0123456789", "1234", "%2e%2e"])
