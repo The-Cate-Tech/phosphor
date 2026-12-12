@@ -102,11 +102,8 @@ def test_with_no_model_at_all_the_first_dropped_model_loads_by_itself(app, tmp_p
     from phosphor.ui import picker
     from phosphor.ui import window as window_mod
     from test_pages import FAKE
-    exe = tmp_path / "bin" / "llama-server"
-    exe.parent.mkdir()
-    exe.write_text(f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = {str(FAKE)!r}\n"
-                   f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    from fakeprog import python_program
+    exe = python_program(tmp_path / "bin" / "llama-server", FAKE)  # .cmd on Windows
     monkeypatch.setattr(picker, "strata_installed", lambda: False)
     monkeypatch.setattr(window_mod, "DATA_DIR", tmp_path)
     monkeypatch.setattr(models, "STATE_PATH", tmp_path / "models.json")

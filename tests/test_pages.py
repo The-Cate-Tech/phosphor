@@ -170,7 +170,8 @@ def test_quick_and_full_bench_fill_the_stats_page(app, win):
 def test_folder_model_runs_on_phosphors_engine(app, win):
     win._send_text("/folder")
     assert pump(app, lambda: "YOUR MODEL FOLDERS" in printed(win))
-    assert "Tiny-MoE-A1B-Q4_K_M" in printed(win) and "llama-server:" in printed(win)
+    flat = "".join(printed(win).split())  # however the screen's width wrapped it
+    assert "Tiny-MoE-A1B-Q4_K_M" in flat and "llama-server:" in flat
     prof = next(p for p in win.known_profiles() if p.is_folder)
     prof.device = "gpu:1"
     prof.cpu_moe = 2
@@ -221,7 +222,7 @@ def test_engine_settings_commands_only_for_folder_models(app, win):
     win._send_text("/moe")
     assert "Strata picks this itself" in " ".join(printed(win).split())
     win._send_text("/context 8k")
-    assert "/folder shows your folder models" in printed(win)
+    assert "/folder shows your folder models" in " ".join(printed(win).split())
 
 
 def test_experts_page_for_strata_and_the_off_switch(app, win):
