@@ -46,6 +46,7 @@ class StrataClient:
         #   ""         nothing is sent (plain OpenAI-style servers, LM Studio)
         self.think_switch = "strata"
         self.extra: dict = {}  # more request fields from the profile, e.g. top_p
+        self.effort_ok = True  # False once the model's template refused reasoning_effort
         self._resp = None  # the reply being streamed, so abort() can cut it off
         self._resp_lock = threading.Lock()
 
@@ -54,6 +55,7 @@ class StrataClient:
         (abort) never stops the other. Phosphor Link answers the phone with one."""
         c = type(self)(self.base, self.model, self.timeout, self.api_key)
         c.think_switch = self.think_switch
+        c.effort_ok = self.effort_ok
         c.extra = dict(self.extra)
         return c
 
@@ -145,9 +147,13 @@ class StrataClient:
                 payload["chat_template_kwargs"] = {"enable_thinking": False}
         elif reasoning_effort and self.think_switch == "template":
             payload["chat_template_kwargs"] = {"enable_thinking": reasoning_effort != "none"}
-            # llama-server hands this to the model's template (gpt-oss-style templates
-            # use low/medium/high); "none" also switches thinking off on its side
-            payload["reasoning_effort"] = reasoning_effort
+            # llama-server hands reasoning_effort to the model's template (gpt-oss-style
+            # templates use low/medium/high). "none" isn't sent: enable_thinking already
+            # says it, and some templates refuse any value they don't know (Gemma 4's
+            # raises "Unexpected reasoning effort"). One that refuses even low/medium/high
+            # is asked again without it, and isn't sent it again (0.18.15).
+            if reasoning_effort != "none" and self.effort_ok:
+                payload["reasoning_effort"] = reasoning_effort
         req = urllib.request.Request(
             f"{self.base}/v1/chat/completions",
             data=json.dumps(payload).encode(),
@@ -163,9 +169,29 @@ class StrataClient:
                          request=json.loads(json.dumps(payload)), pieces=[])
         t0 = time.monotonic()
         try:
-            resp = urllib.request.urlopen(req, timeout=self.timeout)
+            try:
+                resp = urllib.request.urlopen(req, timeout=self.timeout)
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", "replace")[:600]
+                if "reasoning_effort" not in payload or "reasoning effort" not in detail.lower():
+                    raise urllib.error.HTTPError(exc.url, exc.code, detail, exc.headers,
+                                                 None) from exc
+                # the template refuses reasoning_effort: ask again without it, and
+                # remember for this model
+                self.effort_ok = False
+                del payload["reasoning_effort"]
+                req = urllib.request.Request(  # the body is shorter now: a fresh length
+                    req.full_url, data=json.dumps(payload).encode(),
+                    headers={k: v for k, v in req.header_items()
+                             if k.lower() != "content-length"})
+                if trace is not None:
+                    trace.update(request=json.loads(json.dumps(payload)),
+                                 note="the template refused reasoning_effort; asked again "
+                                      "without it")
+                resp = urllib.request.urlopen(req, timeout=self.timeout)
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:300]
+            detail = (exc.msg if exc.fp is None and isinstance(exc.msg, str) and exc.msg
+                      else exc.read().decode("utf-8", "replace"))[:300]
             if trace is not None:
                 trace["error"] = f"HTTP {exc.code}: {detail}"
             if tools and exc.code in (400, 422, 501):

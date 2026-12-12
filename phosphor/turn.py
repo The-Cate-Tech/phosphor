@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .llm import StopUnsupported, ToolsUnsupported
-from .textproc import TURN_STOPS, TurnGuard
+from .textproc import BROKEN_REPLY, TURN_STOPS, TurnGuard, looks_broken
 
 THINKING, SEARCHING = "thinking", "searching"
 
@@ -146,6 +146,13 @@ def run(host, messages: list[dict], *, effort: str, thinks: bool, use_tools: boo
                 if kind == "thought":
                     hooks.thought(payload)
                     continue
+                if len(round_text) < 120 and looks_broken("".join(round_text) + payload):
+                    # gibberish of control tokens: stop before it's read out (0.18.15)
+                    stats = {"finish_reason": "broken_model"}
+                    note("The reply was mostly the model's control tokens (<unused…>), so "
+                         "it was stopped: a broken model file or an unsuited llama.cpp build.")
+                    hooks.info(BROKEN_REPLY)
+                    break
                 if guard is not None:
                     payload = guard.feed(payload)
                     if payload:

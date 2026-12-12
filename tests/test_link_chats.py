@@ -192,7 +192,8 @@ def test_what_llama_server_is_sent_for_each_level(monkeypatch):
             list(c.stream_chat([{"role": "user", "content": "x"}], reasoning_effort=effort))
     assert sent[0]["reasoning_effort"] == "low"
     assert sent[0]["chat_template_kwargs"] == {"enable_thinking": True}
-    assert sent[1]["reasoning_effort"] == "none"
+    # "none" isn't sent: Gemma 4's template raises on values it doesn't know (0.18.15)
+    assert "reasoning_effort" not in sent[1]
     assert sent[1]["chat_template_kwargs"] == {"enable_thinking": False}
     # a copy of the client talks to the same server the same way, on its own connection
     d = c.clone()
