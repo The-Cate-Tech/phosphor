@@ -147,8 +147,10 @@ def test_card_after_a_bench_is_a_real_png_with_no_private_names(app, win, tmp_pa
 @pytest.mark.fresh
 def test_a_fresh_start_loads_the_folder_model_by_itself(app, win):
     from phosphor import llamacpp
+    # a first start reads the model cold: on GitHub's Windows machines (which scan each new
+    # program) that alone can take longer than 20 s
     assert pump(app, lambda: win.engine.profile is not None and win.engine.profile.is_folder
-                and win.server_online(), 20)
+                and win.server_online(), 60)
     assert llamacpp.current is not None and llamacpp.current.running
     assert win.engine_name() == "llamacpp" and not win.no_model
     assert "Tiny-MoE-A1B-Q4_K_M" in win.model_btn.text()
