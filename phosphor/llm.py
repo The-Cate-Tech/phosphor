@@ -167,7 +167,7 @@ class StrataClient:
         if trace is not None:
             trace.update(url=f"{self.base}/v1/chat/completions",
                          request=json.loads(json.dumps(payload)), pieces=[])
-        t0 = time.monotonic()
+        t0 = time.perf_counter()  # fine-grained on Windows too (monotonic: 15 ms steps)
         try:
             try:
                 resp = urllib.request.urlopen(req, timeout=self.timeout)
@@ -210,7 +210,7 @@ class StrataClient:
             yield from self._read(resp, cancel, st)
         except GeneratorExit:  # the caller stopped reading (HUSH, the turn guard)
             if trace is not None:
-                trace.update(closed_early=True, seconds=time.monotonic() - t0,
+                trace.update(closed_early=True, seconds=time.perf_counter() - t0,
                              first_token_s=(st["first"] - t0) if st["first"] else None,
                              finish_reason=st["finish"])
             raise
@@ -239,7 +239,7 @@ class StrataClient:
                     n += 1
                     yield ("tool_call", {"id": f"call_{n}", **parsed})
 
-        end = time.monotonic()
+        end = time.perf_counter()
         first, pieces = st["first"], st["pieces"]
         gen_time = end - (first or end)
         if trace is not None:
@@ -303,7 +303,7 @@ class StrataClient:
             if reasoning or content or delta.get("tool_calls"):
                 st["pieces"] += 1
                 if st["first"] is None:
-                    st["first"] = time.monotonic()
+                    st["first"] = time.perf_counter()
                 tr = st["trace"]
                 if tr is not None:
                     if reasoning:
