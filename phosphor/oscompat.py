@@ -59,6 +59,7 @@ def no_window() -> dict:
 
 
 # ---------------------------------------------------------------- stopping programs
+_SIGKILL = getattr(signal, "SIGKILL", 9)  # Windows' signal module has no SIGKILL
 def _psutil():
     import psutil  # Windows only; Linux never gets here
     return psutil
@@ -81,13 +82,13 @@ def stop_group(pid: int, hard: bool = False) -> bool:
                 pass
         return True
     try:
-        os.killpg(pid, signal.SIGKILL if hard else signal.SIGTERM)
+        os.killpg(pid, _SIGKILL if hard else signal.SIGTERM)
         return True
     except ProcessLookupError:
         return False
     except PermissionError:
         try:
-            os.kill(pid, signal.SIGKILL if hard else signal.SIGTERM)
+            os.kill(pid, _SIGKILL if hard else signal.SIGTERM)
             return True
         except (ProcessLookupError, PermissionError):
             return False
@@ -129,7 +130,7 @@ def stopped_by_us(code: int | None) -> bool:
         return False
     if WINDOWS:
         return code in (1, 9, 15, 0xC000013A)  # terminate()/kill(), Ctrl+Break
-    return code < 0 and -code in (signal.SIGTERM, signal.SIGKILL)
+    return code < 0 and -code in (signal.SIGTERM, _SIGKILL)
 
 
 def crashed(code: int | None) -> bool:
@@ -139,7 +140,7 @@ def crashed(code: int | None) -> bool:
     if WINDOWS:
         # NTSTATUS crash codes (access violation 0xC0000005, stack overflow, …)
         return code >= 0xC0000000 and code != 0xC000013A
-    return code < 0 and -code not in (signal.SIGTERM, signal.SIGKILL)
+    return code < 0 and -code not in (signal.SIGTERM, _SIGKILL)
 
 
 def uid() -> int:

@@ -28,6 +28,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .oscompat import WINDOWS
+
 TCP_STATES = {"01": "ESTABLISHED", "02": "SYN_SENT", "03": "SYN_RECV", "04": "FIN_WAIT1",
               "05": "FIN_WAIT2", "06": "TIME_WAIT", "07": "CLOSE", "08": "CLOSE_WAIT",
               "09": "LAST_ACK", "0A": "LISTEN", "0B": "CLOSING"}
@@ -161,6 +163,12 @@ def program_name(pid: int, proc: str = "/proc") -> str:
 def descendants(root: int, proc: str = "/proc") -> list[int]:
     """root and every process under it (children, their children...), from each
     process's parent in /proc/<pid>/stat."""
+    if WINDOWS and proc == "/proc":
+        import psutil
+        try:
+            return [root] + [c.pid for c in psutil.Process(root).children(recursive=True)]
+        except psutil.NoSuchProcess:
+            return [root]
     parent: dict[int, int] = {}
     try:
         entries = [p for p in os.listdir(proc) if p.isdigit()]
@@ -184,7 +192,36 @@ def descendants(root: int, proc: str = "/proc") -> list[int]:
     return out
 
 
+def _snapshot_psutil(pids: list[int]) -> list[Conn]:
+    """Windows: the same, from the system's own connection table through psutil."""
+    import psutil
+    want = set(pids)
+    names: dict[int, str] = {}
+    out: list[Conn] = []
+    try:
+        rows = psutil.net_connections(kind="inet")
+    except (psutil.AccessDenied, OSError):
+        return []
+    for r in rows:
+        if r.pid not in want:
+            continue
+        if r.pid not in names:
+            try:
+                names[r.pid] = psutil.Process(r.pid).name()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                names[r.pid] = "?"
+        proto = "tcp" if r.type == 1 else "udp"  # SOCK_STREAM
+        local = (r.laddr.ip, r.laddr.port) if r.laddr else ("0.0.0.0", 0)
+        remote = (r.raddr.ip, r.raddr.port) if r.raddr else ("0.0.0.0", 0)
+        state = "" if proto == "udp" else (r.status or "")
+        out.append(Conn(r.pid, names[r.pid], proto, local, remote, state))
+    out.sort(key=lambda c: (c.program, c.pid, not c.listening, c.remote))
+    return out
+
+
 def snapshot(pids: list[int], proc: str = "/proc") -> list[Conn]:
+    if WINDOWS and proc == "/proc":
+        return _snapshot_psutil(pids)
     table = tables(proc)
     out: list[Conn] = []
     for pid in dict.fromkeys(pids):
