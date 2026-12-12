@@ -96,5 +96,4 @@ jobs:
         run: |
           git config --global user.name "Phosphor CI"
           git config --global user.email "noreply@example.invalid"
-          QT_QPA_PLATFORM=offscreen python -m pytest -q -p no:cacheprovider --maxfail=200 -rf 2>&1 | tail -150
-          exit ${PIPESTATUS[0]}
+          QT_QPA_PLATFORM=offscreen python -m pytest -q -p no:cacheprovider --tb=line -rf
