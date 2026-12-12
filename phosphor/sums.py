@@ -203,7 +203,7 @@ def manifest(folder: Path, progress: Callable[[str, int, int], None] | None = No
     sums: dict[str, str] = {}
     hashed = 0
     for f in files:
-        rel = str(f.relative_to(folder))
+        rel = f.relative_to(folder).as_posix()  # sha256sum's own separator, on Windows too
         key = _key(f)
         if key in cache:
             sums[rel] = cache[key]
@@ -222,7 +222,7 @@ def verify(folder: Path, progress: Callable[[str, int, int], None] | None = None
     results: list[Result] = []
     seen = set()
     for f in ggufs(folder):
-        rel = str(f.relative_to(folder))
+        rel = f.relative_to(folder).as_posix()  # sha256sum's own separator, on Windows too
         seen.add(rel)
         try:
             sha = hash_file(f, (lambda d, t, n=rel: progress(n, d, t)) if progress else None,
