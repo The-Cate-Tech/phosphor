@@ -18,7 +18,6 @@ import copy
 import os
 import html
 import shutil
-import subprocess
 import threading
 from pathlib import Path
 
@@ -30,6 +29,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTabBar, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from .. import oscompat
 from .. import compat, getmodel, learn, llamacpp, models
 from ..models import Profile
 from . import theme
@@ -628,8 +628,7 @@ class ModelPicker(QDialog):
             llamacpp.ensure_default_folder()
         folder.mkdir(parents=True, exist_ok=True)
         try:
-            subprocess.Popen(["xdg-open", str(folder)], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            oscompat.open_path(folder)
         except OSError:
             pass
         self.status.setText(f"Your models folder is {folder}. Drop .gguf files in: Phosphor "

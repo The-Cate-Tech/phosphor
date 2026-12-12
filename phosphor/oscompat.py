@@ -153,8 +153,9 @@ def open_path(path: str | Path) -> None:
     if WINDOWS:
         os.startfile(str(path))  # noqa: S606 (the user's own file, by their click)
         return
-    subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(["xdg-open", str(path)], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
 
 
 def quiet_consoles() -> None:

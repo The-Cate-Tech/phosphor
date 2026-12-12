@@ -139,6 +139,14 @@ WINDOWS_SKIPS = {
     "test_models.py::test_prepare_": "its stand-in lms is a shell script",
     "test_pictures.py::test_the_command_listens": "POSIX paths in the expected command",
     "test_pictures.py::test_the_engine_install_is_checked": "Unix permission bits",
+    "test_llamacpp.py::test_a_server_that_falls_over_silently": "a shell script killing itself",
+    "test_llamacpp.py::test_a_server_left_behind": "#! stand-ins started directly",
+    "test_llamacpp.py::test_a_running_phosphors_server": "#! stand-ins started directly",
+    "test_bug.py::test_the_engine_window_never_reads": "the llama.cpp archive (Windows: stage 2)",
+    "test_unload.py::test_llama_lists_kept_builds": "the llama.cpp archive (Windows: stage 2)",
+    "test_guide_and_tools.py::test_shell_button": "CH1's shell needs a pseudo-terminal",
+    "test_pictures.py::test_an_engine_that_dies_says": "a shell-script stand-in",
+    "test_pictures.py::test_a_video_with_sound_becomes_webm": "a shell-script ffmpeg",
 }
 
 
@@ -146,7 +154,8 @@ def pytest_collection_modifyitems(config, items):
     if sys.platform != "win32":
         return
     for item in items:
-        where = item.nodeid.split("/")[-1]
+        path, _, rest = item.nodeid.partition("::")  # parameters may hold slashes
+        where = path.split("/")[-1] + "::" + rest
         why = next((r for k, r in WINDOWS_SKIPS.items() if where.startswith(k)), None)
         if why is None and "linux_only" in item.keywords:
             why = "Linux only"

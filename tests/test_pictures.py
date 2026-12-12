@@ -19,6 +19,7 @@ from pathlib import Path
 import gguf
 import numpy as np
 import pytest
+from fakeprog import python_program
 
 from phosphor import gguf_info, pictures
 
@@ -91,13 +92,12 @@ ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 
 
 def stand_in(tmp_path) -> Path:
-    exe = tmp_path / "sd" / "sd-server"
-    exe.parent.mkdir(parents=True, exist_ok=True)
-    exe.write_text(f"#!{sys.executable}\n" + STAND_IN % {
+    script = tmp_path / "sd" / "stand_in_sd_server.py"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(STAND_IN % {
         "png": base64.b64encode(PNG).decode(), "webm": base64.b64encode(WEBM).decode(),
         "argvlog": str(tmp_path / "argv.json"), "reqlog": str(tmp_path / "request.json")})
-    exe.chmod(0o755)
-    return exe
+    return Path(python_program(tmp_path / "sd" / "sd-server", script))  # .cmd on Windows
 
 
 def free_port() -> int:

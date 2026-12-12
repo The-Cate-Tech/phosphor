@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import os
 import random
-import subprocess
 import threading
 from pathlib import Path
 
@@ -27,6 +26,7 @@ from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QMessageBox, QPushButton
 
+from .. import oscompat
 from .. import cards, images, llamacpp, models, pictures
 from .terminal import PIC_TEXT_ROWS
 
@@ -367,8 +367,7 @@ class PictureChannel(QObject):
     @staticmethod
     def _open(path: Path) -> None:
         try:
-            subprocess.Popen(["xdg-open", str(path)], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            oscompat.open_path(path)
         except OSError:
             pass
 

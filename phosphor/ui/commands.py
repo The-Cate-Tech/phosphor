@@ -12,13 +12,13 @@ from __future__ import annotations
 import difflib
 import os
 import re
-import subprocess
 import textwrap
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
+from .. import oscompat
 from .. import __version__, brand, compare, doctor, firstrun, getmodel, hardware, importer, \
     journal, learn, llamacpp, models, testlog
 from .. import catalog, compat, llamabuilds, voices
@@ -836,8 +836,7 @@ class Commands:
             where = bugreport.folder()
             where.mkdir(parents=True, exist_ok=True)
             try:
-                subprocess.Popen(["xdg-open", str(where)], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                oscompat.open_path(where)
             except OSError:
                 pass
             self.say(f"Your bug reports are in {where}.")
@@ -1639,10 +1638,8 @@ class Commands:
             if folder == llamacpp.DEFAULT_FOLDER:
                 llamacpp.ensure_default_folder()
             folder.mkdir(parents=True, exist_ok=True)
-            import subprocess
             try:
-                subprocess.Popen(["xdg-open", str(folder)], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                oscompat.open_path(folder)
                 self.say(f"Opened {folder}.")
             except OSError:
                 self.say(f"The folder is {folder}.")

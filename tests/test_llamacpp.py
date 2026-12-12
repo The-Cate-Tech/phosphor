@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from phosphor import config, hardware, llamacpp, models
+from phosphor import oscompat, config, hardware, llamacpp, models
 from phosphor.llm import StrataClient
 
 pytest.importorskip("gguf")
@@ -38,7 +38,7 @@ def test_folders_default_and_config(tmp_path):
 
 
 def test_server_binary_prefers_config_then_own_copy_then_path(tmp_path, monkeypatch):
-    own = tmp_path / "data" / "llama.cpp" / "b12017-vulkan" / "llama-server"
+    own = tmp_path / "data" / "llama.cpp" / "b12017-vulkan" / f"llama-server{oscompat.EXE}"
     own.parent.mkdir(parents=True)
     own.write_text("#!/bin/sh\n")
     own.chmod(0o755)
