@@ -25,6 +25,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import oscompat
 from .config import DATA_DIR
 
 MARK = "X-Phosphor-AppImage"
@@ -202,7 +203,7 @@ def _hooks() -> None:
         if shutil.which(cmd[0]):
             try:
                 subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                                 stderr=subprocess.DEVNULL, **oscompat.own_group())
             except OSError:
                 pass
 

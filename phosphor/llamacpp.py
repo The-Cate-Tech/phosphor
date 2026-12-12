@@ -20,7 +20,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import signal
 import subprocess
 import threading
 import time
@@ -29,6 +28,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import oscompat
 from .config import DATA_DIR
 
 DEFAULT_PORT = 8083
@@ -49,8 +49,9 @@ def server_binary(cfg: dict | None = None, data_dir: Path | None = None) -> str 
         if os.access(exe, os.X_OK):
             return exe
     data_dir = data_dir or DATA_DIR
-    current = data_dir / "llama.cpp" / "current" / "llama-server"
-    own = [current] + sorted((data_dir / "llama.cpp").glob("*/llama-server"), reverse=True)
+    current = data_dir / "llama.cpp" / "current" / f"llama-server{oscompat.EXE}"
+    own = [current] + sorted((data_dir / "llama.cpp").glob(f"*/llama-server{oscompat.EXE}"),
+                             reverse=True)
     for exe in own:
         if os.access(exe, os.X_OK):
             return str(exe)
@@ -705,10 +706,13 @@ class Server:
     def start(self) -> None:
         env = dict(os.environ)
         exe_dir = str(Path(self.cmd[0]).resolve().parent)
-        env["LD_LIBRARY_PATH"] = exe_dir + os.pathsep + env.get("LD_LIBRARY_PATH", "")
+        # its own libraries beside it: LD_LIBRARY_PATH on Linux; Windows looks beside the
+        # .exe by itself
+        if not oscompat.WINDOWS:
+            env["LD_LIBRARY_PATH"] = exe_dir + os.pathsep + env.get("LD_LIBRARY_PATH", "")
         self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, text=True, errors="replace",
-                                     env=env, start_new_session=True, bufsize=1)
+                                     env=env, bufsize=1, **oscompat.own_group())
         self.started = time.monotonic()
         _write_pidfile(self.proc.pid, self.port, self.cmd[0])
         threading.Thread(target=self._pump, daemon=True).start()
@@ -734,7 +738,7 @@ class Server:
         """It was killed by a signal it didn't ask for (a segfault, an abort), not stopped
         by Phosphor and not exited with an error of its own."""
         code = self.proc.poll() if self.proc is not None else self.exit_code
-        return code is not None and code < 0 and -code not in (signal.SIGTERM, signal.SIGKILL)
+        return oscompat.crashed(code)
 
     @property
     def running(self) -> bool:
@@ -780,8 +784,7 @@ class Server:
                 return best
             tail = [ln for ln in self.lines[-8:] if ln.strip()]
         code = self.proc.poll() if self.proc is not None else self.exit_code
-        if self.stopped or (code is not None and code < 0
-                            and -code in (signal.SIGTERM, signal.SIGKILL)):
+        if self.stopped or oscompat.stopped_by_us(code):
             # Phosphor (an engine update, another load, UNLOAD, closing) or someone with
             # `kill` stopped it: that says nothing about the build or the model
             return ("llama-server was stopped before it finished loading (by Phosphor: "
@@ -801,18 +804,13 @@ class Server:
             return
         if self.proc.poll() is None:
             self.stopped = True  # only a server still running is stopped by us
-            try:
-                os.killpg(self.proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
+            if not oscompat.stop_group(self.proc.pid):
                 return
             end = time.monotonic() + timeout
             while self.proc.poll() is None and time.monotonic() < end:
                 time.sleep(0.1)
             if self.proc.poll() is None:
-                try:
-                    os.killpg(self.proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                oscompat.stop_group(self.proc.pid, hard=True)
         self.exit_code = self.proc.poll()
         _clear_pidfile(self.proc.pid)
 
@@ -846,13 +844,7 @@ def _clear_pidfile(pid: int) -> None:
 
 
 def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+    return oscompat.alive(pid)
 
 
 def reap_leftover() -> str:
@@ -867,33 +859,21 @@ def reap_leftover() -> str:
         return ""
     if owner and _alive(owner):
         return ""  # a Phosphor that is running (this one, or another) owns it
-    try:
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-    except OSError:
-        cmdline = []
-    names = [Path(c.decode(errors="replace")).name for c in cmdline[:2] if c]
+    names = [Path(c).name for c in oscompat.command_line(pid)[:2]]
     if not any("llama-server" in n for n in names):
         try:
             _pidfile().unlink()
         except OSError:
             pass
         return ""
-    try:
-        os.killpg(pid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            return ""
+    if not oscompat.stop_group(pid):
+        return ""
     for _ in range(50):
         if not _alive(pid):
             break
         time.sleep(0.1)
     else:
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        oscompat.stop_group(pid, hard=True)
     try:
         _pidfile().unlink()
     except OSError:

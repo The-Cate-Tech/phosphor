@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dennis Godowsky
-"""Microphone capture and speaker playback through PipeWire / PulseAudio / ALSA tools.
+"""Microphone capture and speaker playback.
 
-Using the desktop's own command-line tools means no extra audio libraries to
-install. Raw 16-bit mono PCM goes through stdin/stdout.
+On Linux, through the desktop's own command-line tools (PipeWire, PulseAudio or ALSA):
+no extra audio libraries to install, raw 16-bit mono PCM through stdin/stdout.
+
+On Windows, which has no such tools, through PortAudio (the sounddevice package, whose
+Windows wheel carries PortAudio itself): the same 30 ms frames in, the same raw PCM out.
+`record_cmd = "sounddevice"` and `playback_cmd = "sounddevice"` under [voice] pick it on Linux
+too (it needs libportaudio2 there).
 """
 
 from __future__ import annotations
@@ -20,7 +25,19 @@ from typing import Callable
 
 import numpy as np
 
+from .oscompat import WINDOWS
 from .vad import FRAME_SAMPLES, SAMPLE_RATE
+
+
+def uses_portaudio(setting: str = "auto") -> bool:
+    """Is this the sounddevice (PortAudio) way? Windows' default; asked for by name
+    elsewhere."""
+    return setting == "sounddevice" or (setting == "auto" and WINDOWS)
+
+
+def _sd():
+    import sounddevice
+    return sounddevice
 
 
 @functools.lru_cache(maxsize=1)
@@ -81,6 +98,8 @@ class Recorder:
         self.error: str | None = None
 
     def start(self) -> bool:
+        if uses_portaudio(self.setting):
+            return self._start_portaudio()
         cmd = record_command(self.setting)
         if not cmd:
             self.error = "No recorder found (need pw-cat, parecord or arecord)."
@@ -135,7 +154,47 @@ class Recorder:
         if self.on_stop is not None:
             self.on_stop(why)
 
+    # -- PortAudio (Windows)
+    def _start_portaudio(self) -> bool:
+        self.command = ["sounddevice"]
+        try:
+            sd = _sd()
+        except (ImportError, OSError) as exc:  # OSError: no PortAudio library (Linux)
+            self.error = f"No recorder: PortAudio isn't available ({exc})."
+            return False
+
+        def frame(indata, _frames, _time, _status) -> None:
+            self.frames += 1
+            self.on_frame(np.frombuffer(bytes(indata), dtype=np.int16).copy())
+
+        def ended() -> None:  # the device went away (unplugged) or PortAudio stopped it
+            if self._stream is not None and self.on_stop is not None:
+                self._stream = None
+                why = (f"The microphone stopped after {self.frames * 0.03:.0f} s "
+                       "(unplugged, or taken by another program).")
+                self.error = why
+                self.on_stop(why)
+        try:
+            self._stream = sd.RawInputStream(samplerate=SAMPLE_RATE, channels=1,
+                                             dtype="int16", blocksize=FRAME_SAMPLES,
+                                             callback=frame, finished_callback=ended)
+            self._stream.start()
+        except Exception as exc:  # PortAudioError: no input device, device busy
+            self._stream = None
+            self.error = f"Could not open the microphone: {exc}"
+            return False
+        return True
+
+    _stream = None
+
     def stop(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.stop()
+                stream.close()
+            except Exception:
+                pass
         proc, self._proc = self._proc, None
         if proc and proc.poll() is None:
             proc.terminate()
@@ -164,6 +223,8 @@ class Player:
         """Blocks until playback finishes or stop() is called. Returns False if stopped."""
         if self._stopped.is_set():
             return False
+        if uses_portaudio(self.setting):
+            return self._play_portaudio(pcm, rate)
         cmd = playback_command(rate, self.setting)
         if not cmd:
             raise RuntimeError("No audio player found (need pw-cat, paplay or aplay).")
@@ -194,11 +255,53 @@ class Player:
         writer.join(timeout=1)
         return not self._stopped.is_set()
 
+    def _play_portaudio(self, pcm: bytes, rate: int) -> bool:
+        """Write in 40 ms pieces, so stop() cuts it off within one and the scope can
+        follow what is heard."""
+        try:
+            sd = _sd()
+        except (ImportError, OSError) as exc:
+            raise RuntimeError(f"No audio player: PortAudio isn't available ({exc}).") from exc
+        samples = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype=np.int16)
+        piece = max(1, int(rate * 0.04))
+        try:
+            stream = sd.RawOutputStream(samplerate=rate, channels=1, dtype="int16")
+        except Exception as exc:
+            raise RuntimeError(f"Could not open the speakers: {exc}") from exc
+        with self._lock:
+            self._stream = stream
+        try:
+            stream.start()
+            for at in range(0, len(samples), piece):
+                if self._stopped.is_set():
+                    stream.abort()
+                    break
+                part = samples[at:at + piece]
+                if self.on_frame is not None:
+                    self.on_frame(part)
+                stream.write(part.tobytes())
+            else:
+                stream.stop()  # lets what's queued finish playing
+        finally:
+            with self._lock:
+                self._stream = None
+            stream.close()
+            if self.on_frame is not None:
+                self.on_frame(np.zeros(piece, np.int16))
+        return not self._stopped.is_set()
+
+    _stream = None
+
     def stop(self) -> None:
         self._stopped.set()
         with self._lock:
             if self._proc and self._proc.poll() is None:
                 self._proc.kill()
+            if self._stream is not None:
+                try:
+                    self._stream.abort()
+                except Exception:
+                    pass
 
     def reset(self) -> None:
         self._stopped.clear()

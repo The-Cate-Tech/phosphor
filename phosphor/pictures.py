@@ -40,7 +40,7 @@ from typing import Callable
 
 
 HF = "https://huggingface.co"
-from . import USER_AGENT  # noqa: E402  (the one plain User-Agent)
+from . import USER_AGENT, oscompat  # noqa: E402  (the one plain User-Agent)
 
 # ------------------------------------------------------------------ the engine
 
@@ -715,13 +715,14 @@ class Engine:
         """Start sd-server and wait until it answers. Raises EngineError."""
         env = dict(os.environ)
         env.update(self.env or {})
-        env["LD_LIBRARY_PATH"] = str(self.exe.parent) + (
-            ":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
+        if not oscompat.WINDOWS:  # Windows finds the DLLs beside the .exe by itself
+            env["LD_LIBRARY_PATH"] = str(self.exe.parent) + (
+                ":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
         try:
             self.proc = subprocess.Popen(self.argv, stdin=subprocess.DEVNULL,
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          text=True, errors="replace", env=env,
-                                         cwd=str(self.exe.parent), start_new_session=True)
+                                         cwd=str(self.exe.parent), **oscompat.own_group())
         except OSError as exc:
             raise EngineError(f"could not start sd-server: {exc}") from exc
         threading.Thread(target=self._read, daemon=True).start()

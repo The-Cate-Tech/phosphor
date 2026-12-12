@@ -21,7 +21,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import threading
 import time
@@ -31,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import oscompat
 from .config import DATA_DIR, SYSTEM_PROMPT
 
 STATE_PATH = DATA_DIR / "models.json"
@@ -984,7 +984,7 @@ def _run(args: list[str], timeout: float, cancel=None) -> tuple[int, str]:
     threading.Event) is set while it runs, the command is stopped."""
     try:
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+                                stdin=subprocess.DEVNULL, text=True, **oscompat.own_group())
     except OSError as exc:
         return 1, str(exc)
     out: list[str] = []
@@ -993,10 +993,7 @@ def _run(args: list[str], timeout: float, cancel=None) -> tuple[int, str]:
     end = time.monotonic() + timeout
     while proc.poll() is None:
         if (cancel is not None and cancel.is_set()) or time.monotonic() > end:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            oscompat.stop_group(proc.pid, hard=True)
             proc.wait()
             reader.join(2)
             return 1, "cancelled" if (cancel is not None and cancel.is_set()) else "timed out"
