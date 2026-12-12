@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import USER_AGENT
+from . import oscompat
 from .config import DATA_DIR
 
 
