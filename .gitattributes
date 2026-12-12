@@ -1,0 +1,9 @@
+# Every text file with Linux line endings, on Windows too: checksums of files that
+# ship (LICENSE, the configs) must match on every system.
+* text=auto eol=lf
+*.png binary
+*.ttf binary
+*.gguf binary
+*.onnx binary
+*.ico binary
+phosphor/fontfiles/*.txt -text

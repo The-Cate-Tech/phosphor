@@ -4,6 +4,7 @@
 its signature (minisign's format, made on the maintainer's computer) and checksum match;
 the old file is kept. Nothing here reaches GitHub: its answers are stand-ins."""
 
+import sys
 import hashlib
 import io
 import urllib.error
@@ -127,7 +128,8 @@ def test_another_key_is_refused(tmp_path, key):
 
 
 def test_the_key_is_kept_safe(tmp_path, key):
-    assert oct((key / "release.key").stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":  # Windows keeps per-user files private by its own rules
+        assert oct((key / "release.key").stat().st_mode & 0o777) == "0o600"
     assert "PRIVATE KEY" in (key / "release.key").read_text()
     assert "ENCRYPTED" in (key / "release.key").read_text()
     with pytest.raises(SystemExit, match="already exists"):  # never replaced by accident
@@ -146,7 +148,9 @@ def test_a_signed_release_replaces_the_appimage_and_keeps_the_old_one(github, tm
     how = updater.apply(NEW, target, progress=lambda d, t: seen.append((d, t)),
                         key=updater.load_key(key / "release.pub"))
     assert "signature and checksum matched" in how
-    assert target.read_bytes() == body and target.stat().st_mode & 0o111
+    assert target.read_bytes() == body
+    if sys.platform != "win32":
+        assert target.stat().st_mode & 0o111
     assert (target.parent / (updater.ASSET + ".old")).read_bytes() == b"old AppImage"
     assert not (target.parent / (updater.ASSET + ".new")).exists()
     assert seen[-1] == (len(body), len(body))
