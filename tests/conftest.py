@@ -230,3 +230,26 @@ def _private_fonts(monkeypatch, tmp_path):
     monkeypatch.setattr(typefaces, "PATH", tmp_path / "fonts.json")
     yield
     theme.UI_FONT_OVERRIDE = ""
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Windows: report stand-in engines still running after their tests (each one is a
+    llama-server Phosphor failed to stop there), then end them."""
+    if sys.platform != "win32":
+        return
+    try:
+        import psutil
+    except ImportError:
+        return
+    left = []
+    for p in psutil.process_iter(["pid", "cmdline", "create_time"]):
+        cmd = " ".join(p.info.get("cmdline") or [])
+        if "fake_llama_server.py" in cmd or "stand_in_sd_server.py" in cmd:
+            left.append((p.info["pid"], cmd[-80:]))
+            try:
+                p.kill()
+            except psutil.Error:
+                pass
+    print(f"\nSTAND-INS LEFT RUNNING: {len(left)}")
+    for pid, cmd in left[:20]:
+        print(f"  {pid}  {cmd}")

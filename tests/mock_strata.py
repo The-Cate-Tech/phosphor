@@ -182,9 +182,6 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(style: str = "tags", port: int = 0, delay: float = 0.002):
     handler = type("H", (Handler,), {"style": style, "delay": delay, "requests": []})
-    # Windows lets a second server bind a port the first still holds (its address
-    # reuse means more there): then a check can reach the old one
-    ThreadingHTTPServer.allow_reuse_address = sys.platform != "win32"
     srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, handler, f"http://127.0.0.1:{srv.server_address[1]}"
