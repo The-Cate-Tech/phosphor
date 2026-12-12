@@ -418,6 +418,7 @@ class VoiceEngine:
         self.client = StrataClient(profile.url, model_id if model_id is not None
                                    else profile.model, api_key=profile.api_key)
         self.client.think_switch = profile.think_switch
+        self.client.effort_ok = True  # a new model: its template gets asked afresh
         self.client.extra = profile.request_extra()
         self.reasoning_effort = (base.get("reasoning_effort") or None) if profile.reasoning \
             else None

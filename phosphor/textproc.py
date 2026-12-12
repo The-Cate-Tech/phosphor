@@ -252,8 +252,31 @@ _MD_RULES = [
 ]
 
 
+# a model's own control tokens written out as text: <unused22>, <|tool_call>, <tool_call|>,
+# <|im_end|>, [multimodal]. A healthy model never shows them; a broken file or build does.
+CONTROL_TOKEN = re.compile(r"<\|?/?[A-Za-z_]+[0-9]*\|?>|\[multimodal\]")
+
+
+def looks_broken(text: str) -> bool:
+    """Is this reply mostly control tokens rather than words (a broken model file, or a
+    llama.cpp build that doesn't handle the model)? Decided after 60 characters."""
+    body = text.strip()
+    if len(body) < 60:
+        return False
+    junk = sum(len(m) for m in CONTROL_TOKEN.findall(body))
+    return junk > 0.5 * len(body)
+
+
+BROKEN_REPLY = ("The model is writing out its own internal tokens (<unused22>, <|tool_call> "
+                "and the like) instead of words, so Phosphor stopped the reply and didn't "
+                "read it aloud. That comes from the model file or the llama.cpp build, not "
+                "from your question: try /llama update, or another download of this model "
+                "(a different quantization or publisher). /raw shows exactly what came back.")
+
+
 def clean_for_speech(text: str) -> str:
     """Strip markdown and other things that sound bad when read aloud."""
+    text = CONTROL_TOKEN.sub(" ", text)  # never read "unused twenty-two" aloud
     for pattern, repl in _MD_RULES:
         text = pattern.sub(repl, text)
     return text.strip()

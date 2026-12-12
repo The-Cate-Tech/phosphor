@@ -19,6 +19,21 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.15 (2026-12-12): Gemma 4's template, and replies of gibberish
+
+From a report on the reference workstation, with a Gemma 4 12B on llama-server:
+- **"Unexpected reasoning effort" (HTTP 500, no answer at all).** With THINK at none,
+  Phosphor sent llama-server `reasoning_effort: "none"`, which llama-server hands to the
+  model's chat template, and Gemma 4's template raises an error for any value it doesn't
+  know. "none" is no longer sent (`enable_thinking: false` already says it). A template that
+  refuses even low, medium or high is asked again at once without it, and isn't sent it
+  again for that model.
+- **A reply of control tokens was read aloud.** A broken model file (or a llama.cpp build
+  that doesn't handle the model) can write out its own internal tokens, `<unused22>
+  <|tool_call>` and so on, instead of words. Phosphor now recognises a reply that is mostly
+  those, stops it at once, doesn't speak it, and says it's the model file or the build,
+  not the question (with what to try). Those tokens are also never read aloud anywhere.
+
 ## 0.18.14 (2026-12-12): the manual, and scrolling that keeps up
 
 - **CH7 MANUAL** (Alt+7, `/manual`): what Phosphor is and how every part works, as questions
