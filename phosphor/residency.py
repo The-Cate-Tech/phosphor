@@ -32,6 +32,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import oscompat
 from .oscompat import LINUX  # page residency and /proc are Linux's; elsewhere: unknown
 
 PAGE = mmap.PAGESIZE
