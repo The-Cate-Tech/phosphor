@@ -22,6 +22,19 @@ def _strata_installed(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def _no_github(monkeypatch):
+    """/update and the version button never reach GitHub from a test (test_updater.py
+    puts a stand-in in its place), and no test restarts into an update."""
+    import urllib.error
+    from phosphor import updater
+
+    def refuse(*a, **k):
+        raise urllib.error.URLError("tests don't reach github.com")
+    monkeypatch.setattr(updater, "_open", refuse)
+    monkeypatch.setattr(updater, "RESTART_INTO", None)
+
+
+@pytest.fixture(autouse=True)
 def _private_load_failures(monkeypatch, tmp_path):
     """Load failures a test records stay in that test."""
     from phosphor import loadfail

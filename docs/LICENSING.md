@@ -61,6 +61,7 @@ cards, and voices also from the licence pages of the recordings they were traine
 | faster-whisper, CTranslate2, onnxruntime, gguf, Whisper weights | MIT | yes |
 | numpy (with OpenBLAS, libgfortran), segno, protobuf, PyAV's helpers | BSD-style; libgfortran GPL-3.0 with the runtime exception | yes |
 | huggingface_hub, tokenizers, requests, flatbuffers, packaging | Apache-2.0 | yes (with GPL-3.0; not with GPL-2.0) |
+| cryptography (with OpenSSL 3), cffi, pycparser | Apache-2.0 or BSD-3-Clause (choice); OpenSSL 3 Apache-2.0; cffi MIT-0; pycparser BSD-3-Clause | yes (Apache-2.0 with GPL-3.0) |
 | certifi, tqdm | MPL-2.0 | yes |
 | typing_extensions | PSF-2.0 | yes |
 | llama.cpp, Strata | MIT, run as separate programs | yes |

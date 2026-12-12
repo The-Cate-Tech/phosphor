@@ -3,7 +3,8 @@
 # Copyright (C) 2026 Dennis Godowsky
 # Publish the version in phosphor/__init__.py: tag it with its CHANGELOG.md entry and push
 # the tag. GitHub then builds the AppImage from that tag and makes the Release
-# (.github/workflows/appimage.yml); watch it under the repository's Actions tab.
+# (.github/workflows/appimage.yml); watch it under the repository's Actions tab. When the
+# build is done, scripts/sign-release.sh signs it (it waits, and asks for the passphrase).
 #
 #   scripts/tag-release.sh          run from your copy of the repository, on main
 #
@@ -23,3 +24,12 @@ notes="$(python3 scripts/release_notes.py "$VERSION")" || die "no CHANGELOG.md e
 printf '%s\n' "$notes" | sed '1s/\*\*//g' | git tag -a "$TAG" -F -
 git push origin "$TAG"
 echo "Pushed $TAG. GitHub is building it: https://github.com/The-Cate-Tech/phosphor/actions"
+# then sign what GitHub builds, here, with the key that never goes there (0.18.13)
+if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/phosphor-release/release.key" ]; then
+    exec scripts/sign-release.sh "$VERSION"
+elif [ -s phosphor/release.pub ]; then
+    echo "This release must be signed, and the release key isn't on this computer: run"
+    echo "scripts/sign-release.sh $VERSION where the key is."
+else
+    echo "Not signed: there's no release key yet (scripts/sign-release.sh --new-key makes one)."
+fi

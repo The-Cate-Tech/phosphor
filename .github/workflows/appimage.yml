@@ -6,10 +6,14 @@
 #   Phosphor-VERSION-x86_64.AppImage         the app: runs on 64-bit Intel/AMD Linux
 #   Phosphor-VERSION-sources.tar             the source of everything inside it (the GPL
 #                                            asks for it beside the binary)
-#   Phosphor-VERSION-x86_64.AppImage.sha256  checksums of both
+#   SHA256SUMS                               checksums of all of them
 #   Phosphor-x86_64.AppImage                 the same file without the version, so
 #                                            /releases/latest/download/Phosphor-x86_64.AppImage
 #                                            is always the newest (the README links it)
+# Phosphor-x86_64.AppImage.minisig, the signature the in-app updater checks, is added a few
+# minutes later from the maintainer's own computer (scripts/sign-release.sh): the key
+# never comes here, so a stolen GitHub account can't sign. A rebuild below makes a new
+# AppImage, which needs signing again (scripts/sign-release.sh VERSION).
 # The phone apps are released from their own repositories since 0.18.6:
 # The-Cate-Tech/phosphor-link and The-Cate-Tech/phosphor-u. The notes link them.
 # The release notes are that version's CHANGELOG.md entry (scripts/release_notes.py),
@@ -62,13 +66,14 @@ jobs:
             echo "| [\`Phosphor-$V-x86_64.AppImage\`]($R/Phosphor-$V-x86_64.AppImage) | **Phosphor**, the desktop app: one file, nothing to install | 64-bit Intel/AMD Linux (Rocky, Fedora, Ubuntu, Mint, Debian, Arch…) |"
             echo "| \`Phosphor-$V-sources.tar\` | the source of everything inside the AppImage, as the GPL asks | |"
             echo "| \`SHA256SUMS\` | checksums of all of the above | |"
+            echo "| \`Phosphor-x86_64.AppImage.minisig\` | its signature (minisign), added a few minutes after the build; Phosphor's update button checks it | |"
             echo
             echo "\`https://github.com/${{ github.repository }}/releases/latest/download/Phosphor-x86_64.AppImage\` is always the newest AppImage."
             echo
             echo "### Desktop: download, check, run"
             echo
             echo '```bash'
-            echo "mkdir -p ~/Applications && cd ~/Applications && curl -fLO $R/Phosphor-$V-x86_64.AppImage && curl -fLO $R/Phosphor-$V-x86_64.AppImage.sha256 && sha256sum -c Phosphor-$V-x86_64.AppImage.sha256 && chmod +x Phosphor-$V-x86_64.AppImage && ./Phosphor-$V-x86_64.AppImage"
+            echo "mkdir -p ~/Applications && cd ~/Applications && curl -fLO $R/Phosphor-$V-x86_64.AppImage && curl -fsSL $R/SHA256SUMS | grep \" Phosphor-$V-x86_64.AppImage\$\" | sha256sum -c - && chmod +x Phosphor-$V-x86_64.AppImage && ./Phosphor-$V-x86_64.AppImage"
             echo '```'
             echo
             echo "On its first start it asks before fetching anything (llama.cpp, the voice, Whisper's model). The full install from source (\`./install.sh\`, with CUDA for Whisper) is in the README."

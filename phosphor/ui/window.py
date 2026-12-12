@@ -18,7 +18,7 @@ from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSplitter,
-    QStackedWidget, QTextBrowser,
+    QStackedWidget, QTextBrowser, QToolButton,
     QVBoxLayout, QWidget,
 )
 
@@ -649,6 +649,8 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.link_label)
         self.statusBar().addPermanentWidget(self.ctx_label)
         self.statusBar().addPermanentWidget(self.stats_label)
+        self.version_btn = self._version_button()
+        self.statusBar().addPermanentWidget(self.version_btn)
         self._update_buttons()
         self._show_model()
         from .simpleview import SimpleView
@@ -2566,6 +2568,191 @@ class MainWindow(QMainWindow):
             "or its engine make is noted here and in "
             f"{llamacpp_home(DATA_DIR / 'network-watch.csv')}. Now ask the model things, "
             "or load the model you want to check. /net stop ends it.")
+
+    # ---------------------------------------------------------------- updates (0.18.13)
+    # The version in the status bar's corner is the update button: small, and quiet until
+    # pressed. Nothing is looked up until it is (or /update): no check on start.
+    def _version_button(self) -> QToolButton:
+        b = QToolButton(objectName="version")
+        b.setText(f"v{__version__}")
+        b.setCursor(Qt.PointingHandCursor)
+        b.setAutoRaise(True)
+        b.setToolTip(f"Phosphor {__version__}. Click to check GitHub for a newer version "
+                     "(only when you click; /update does the same).")
+        b.clicked.connect(self.version_clicked)
+        self._update_state = "idle"  # idle, checking, fresh, downloading, ready
+        self._update_check = None
+        self._update_cancel = False
+        return b
+
+    def _set_version_text(self, text: str, fresh: bool = False, tip: str = "") -> None:
+        b = self.version_btn
+        b.setText(text)
+        if b.property("fresh") != fresh:
+            b.setProperty("fresh", fresh)
+            b.style().unpolish(b)
+            b.style().polish(b)
+        if tip:
+            b.setToolTip(tip)
+
+    def version_clicked(self) -> None:
+        state = self._update_state
+        if state == "fresh":
+            self.offer_update()
+        elif state == "ready":
+            self.offer_restart()
+        elif state == "downloading":
+            self.commands.say("The update is downloading (the corner shows how far). "
+                              "/update cancel stops it.")
+        elif state == "idle":
+            self.check_for_update()
+
+    def check_for_update(self, then_install: bool = False) -> None:
+        from .. import updater
+        if self._update_state in ("checking", "downloading"):
+            return
+        self._update_state = "checking"
+        self._set_version_text("checking…")
+
+        def work() -> None:
+            try:
+                result, error = updater.check(), ""
+            except updater.UpdateError as exc:
+                result, error = None, str(exc)
+            self.bridge.call.emit(lambda: self._checked(result, error, then_install))
+        threading.Thread(target=work, daemon=True, name="update-check").start()
+
+    def _checked(self, result, error: str, then_install: bool) -> None:
+        if error:
+            self._update_state = "idle"
+            self._set_version_text(f"v{__version__}")
+            self.commands.say(f"Couldn't check for an update: {error}.")
+            return
+        self._update_check = result
+        if not result.newer:
+            self._update_state = "idle"
+            self._set_version_text("✓ newest")
+            QTimer.singleShot(4000, self.version_btn,  # dies with the button
+                              lambda: self._update_state == "idle"
+                              and self._set_version_text(f"v{__version__}"))
+            self.commands.say(f"Phosphor {__version__} is the newest version.")
+            return
+        self._update_state = "fresh"
+        self._set_version_text(f"↑ v{result.latest}", fresh=True,
+                               tip=f"Phosphor {result.latest} is out (you have "
+                                   f"{__version__}). Click to update.")
+        if then_install:
+            self.offer_update()
+        else:
+            self.commands.say(f"Phosphor {result.latest} is out (you have {__version__}). "
+                              f"Click ↑ v{result.latest} in the bottom corner, or /update "
+                              "now. What changed: "
+                              f"https://github.com/The-Cate-Tech/phosphor/releases/tag/"
+                              f"v{result.latest}")
+
+    def offer_update(self) -> None:
+        from .. import updater
+        c = self._update_check
+        if c is None:
+            self.check_for_update(then_install=True)
+            return
+        if c.appimage is None:
+            steps = updater.source_hint()
+            self.commands.say(f"Phosphor {c.latest} is out. This copy is installed from the "
+                              "repository, not the AppImage, so git updates it; in a "
+                              f"terminal:\n  {steps}")
+            return
+        box = QMessageBox(self)
+        box.setObjectName("updateBox")
+        box.setWindowTitle("Update Phosphor")
+        box.setIcon(QMessageBox.Question)
+        box.setText(f"Update to Phosphor {c.latest}?")
+        box.setInformativeText(
+            f"Phosphor downloads {updater.ASSET} {c.latest} from GitHub, checks its "
+            "signature, and puts it in place of this one. This version is kept beside it "
+            f"as {c.appimage.name}.old, so you can go back. Your settings, chats and "
+            "models aren't touched. Phosphor restarts when you say so.")
+        ok = box.addButton("Update", QMessageBox.AcceptRole)
+        box.addButton("Not now", QMessageBox.RejectRole)
+        box.setAttribute(Qt.WA_DeleteOnClose, True)
+        box.buttonClicked.connect(lambda button: button is ok and self.start_update())
+        box.open()
+
+    def start_update(self) -> None:
+        from .. import updater
+        c = self._update_check
+        if c is None or c.appimage is None or self._update_state == "downloading":
+            return
+        self._update_state = "downloading"
+        self._update_cancel = False
+        self._set_version_text("↓ 0%", fresh=True)
+        shown = [-1]
+
+        def progress(done: int, total: int) -> None:
+            pct = done * 100 // total if total else -1
+            if pct != shown[0]:
+                shown[0] = pct
+                text = f"↓ {pct}%" if pct >= 0 else f"↓ {done // 1_000_000} MB"
+                self.bridge.call.emit(lambda t=text: self._set_version_text(t, fresh=True))
+
+        def work() -> None:
+            try:
+                how, error = updater.apply(c.latest, c.appimage, progress=progress,
+                                           cancelled=lambda: self._update_cancel), ""
+            except updater.UpdateError as exc:
+                how, error = "", str(exc)
+            except OSError as exc:
+                how, error = "", f"{exc}: nothing was changed"
+            self.bridge.call.emit(lambda: self._updated(how, error))
+        threading.Thread(target=work, daemon=True, name="update").start()
+
+    def cancel_update(self) -> bool:
+        if self._update_state != "downloading":
+            return False
+        self._update_cancel = True
+        return True
+
+    def _updated(self, how: str, error: str) -> None:
+        c = self._update_check
+        if error:
+            self._update_state = "fresh"
+            self._set_version_text(f"↑ v{c.latest}", fresh=True)
+            self.commands.say(f"The update stopped: {error}")
+            return
+        self._update_state = "ready"
+        self._set_version_text("↻ restart", fresh=True,
+                               tip=f"Phosphor {c.latest} is installed; click to restart "
+                                   "into it.")
+        self.commands.say(f"Phosphor {c.latest} is installed ({how}). The old one is "
+                          f"{c.appimage.name}.old. Restart to use it: click ↻ restart in "
+                          "the corner, or quit and start Phosphor again.")
+        self.offer_restart()
+
+    def offer_restart(self) -> None:
+        c = self._update_check
+        box = QMessageBox(self)
+        box.setObjectName("restartBox")
+        box.setWindowTitle("Update Phosphor")
+        box.setIcon(QMessageBox.Information)
+        box.setText(f"Phosphor {c.latest} is ready.")
+        box.setInformativeText("Restart now? The model is unloaded and loaded again.")
+        ok = box.addButton("Restart", QMessageBox.AcceptRole)
+        box.addButton("Later", QMessageBox.RejectRole)
+        box.setAttribute(Qt.WA_DeleteOnClose, True)
+        box.buttonClicked.connect(lambda button: button is ok and self.restart_into_update())
+        box.open()
+
+    def restart_into_update(self) -> None:
+        """Close as usual (so the engine is stopped and everything saved), then __main__
+        starts the new AppImage in this process's place."""
+        from .. import updater
+        c = self._update_check
+        if c is None or c.appimage is None:
+            return
+        updater.RESTART_INTO = c.appimage
+        self.close()
+        if not getattr(self, "_closing", False):  # the close was cancelled
+            updater.RESTART_INTO = None
 
     def _net_tick(self) -> None:
         from .. import netview

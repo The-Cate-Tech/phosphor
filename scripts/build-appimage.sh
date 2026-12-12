@@ -8,7 +8,8 @@
 #
 # What goes in: CPython from python-build-standalone (fetched with uv), Qt's essentials
 # (PySide6-Essentials: Core, GUI, Widgets; not the 300 MB of add-ons Phosphor never
-# uses), faster-whisper, Piper, pyte, numpy, gguf, segno, and Phosphor itself.
+# uses), faster-whisper, Piper, pyte, numpy, gguf, segno, cryptography (update
+# signatures), and Phosphor itself.
 # What doesn't: llama.cpp, the Whisper model and the Piper voice. The AppImage fetches
 # those on its first start (SET UP), so the file stays small and the engine can be
 # updated without a new AppImage. Whisper runs on the processor in the AppImage; the
@@ -59,9 +60,9 @@ say "Phosphor and what it needs"
 export PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1
 "$PYBIN" -m pip install --quiet --no-cache-dir --upgrade pip
 "$PYBIN" -m pip install --quiet --no-cache-dir "PySide6-Essentials>=6.7" "pyte>=0.8.2" \
-    "numpy>=1.26" "faster-whisper>=1.1" "piper-tts>=1.3" "gguf>=0.17" "segno>=1.6"
+    "numpy>=1.26" "faster-whisper>=1.1" "piper-tts>=1.3" "gguf>=0.17" "segno>=1.6" "cryptography>=42"
 "$PYBIN" -m pip install --quiet --no-cache-dir --no-deps "$SRC"
-"$PYBIN" -I -c "import PySide6.QtWidgets, faster_whisper, piper, pyte, gguf, segno, phosphor"
+"$PYBIN" -I -c "import PySide6.QtWidgets, faster_whisper, piper, pyte, gguf, segno, cryptography, phosphor"
 
 say "Trimming"
 LIB="$APPDIR/usr/python/lib/python$PY"
