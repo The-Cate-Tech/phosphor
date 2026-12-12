@@ -32,6 +32,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from .oscompat import LINUX  # page residency and /proc are Linux's; elsewhere: unknown
+
 PAGE = mmap.PAGESIZE
 _PROT_READ, _MAP_SHARED = 0x1, 0x01
 _libc = None
@@ -55,6 +57,8 @@ def _c():
 def resident_in(path: str, ranges: list[tuple[int, int]]) -> list[int] | None:
     """For each (start, length) in the file: how many of its bytes are in the page cache.
     None when it can't be told (not Linux, file gone). Reads nothing from the drive."""
+    if not LINUX:
+        return None
     try:
         lib = _c()
         fd = os.open(path, os.O_RDONLY)
@@ -120,6 +124,8 @@ def measure(layer_ranges: dict, only: set[int] | None = None) -> Residency | Non
     """Page-cache residency of each layer (only those in `only`, when given: the layers
     whose bytes the processor reads; a card's layers are copied to the card and their
     file pages don't matter)."""
+    if not LINUX:
+        return None
     t0 = time.monotonic()
     by_file: dict[str, list[tuple[int, int, int, bool]]] = {}
     for layer, rows in layer_ranges.items():
@@ -146,6 +152,8 @@ def measure(layer_ranges: dict, only: set[int] | None = None) -> Residency | Non
 
 def read_bytes(pid: int | None) -> int | None:
     """What process `pid` has read from storage so far (page-cache hits not counted)."""
+    if not LINUX:
+        return None
     if not pid:
         return None
     try:
@@ -221,10 +229,12 @@ def find_engine(path: str) -> EngineUse | None:
     """The process of yours (not Phosphor itself) that has the model file `path` mapped
     into memory, or else open. Reads /proc only; touches neither the file nor the drive.
     Several: the mapping one wins, then the one that has read the most."""
+    if not LINUX:
+        return None
     if not path:
         return None
     path = os.path.realpath(path)
-    me, uid = os.getpid(), os.getuid()
+    me, uid = os.getpid(), oscompat.uid()
     found: list[EngineUse] = []
     try:
         pids = [int(p) for p in os.listdir("/proc") if p.isdigit()]

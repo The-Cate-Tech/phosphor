@@ -72,7 +72,7 @@ def installed(data_dir: Path | None = None) -> list[Build]:
         cur = None
     out = []
     for d in sorted(root.glob("*/")) if root.is_dir() else []:
-        if d.name == "current" or not (d / "llama-server").exists():
+        if d.name == "current" or not (d / f"llama-server{oscompat.EXE}").exists():
             continue
         m = re.match(r"^([bv][0-9][0-9.]*)-(.+)$", d.name)
         if not m:
@@ -110,7 +110,7 @@ def kept_builds(root: Path | None = None) -> list[KeptBuild]:
     out = []
     for d in root.glob("*/") if root.is_dir() else []:
         m = re.match(r"^([bv][0-9][0-9.]*)-(.+)$", d.name)
-        if not m or not (d / "llama-server").exists():
+        if not m or not (d / f"llama-server{oscompat.EXE}").exists():
             continue
         size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file() and not f.is_symlink())
         out.append(KeptBuild(m.group(1), m.group(2), d, size))

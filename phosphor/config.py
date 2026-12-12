@@ -10,8 +10,10 @@ import tomllib
 from pathlib import Path
 
 # an empty XDG variable means "unset" (the XDG spec), not "the current folder"
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "phosphor"
-DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "phosphor"
+from .oscompat import config_dir, data_dir
+
+CONFIG_DIR = config_dir()  # ~/.config/phosphor; %APPDATA%\\Phosphor on Windows
+DATA_DIR = data_dir()  # ~/.local/share/phosphor; %LOCALAPPDATA%\\Phosphor on Windows
 CONFIG_PATH = CONFIG_DIR / "config.toml"
 
 # Written as plain instructions about the reply, never as a story about the model

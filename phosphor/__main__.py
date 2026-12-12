@@ -65,11 +65,22 @@ def check(cfg: dict) -> int:
         qt_missing = hardware.qt_missing_libraries()
         line(not qt_missing, "Qt on X11", "" if not qt_missing else
              f"needs {', '.join(qt_missing)}: " + hardware.install_hint(*qt_missing))
-    line(rec is not None, "microphone tool", " ".join(rec) if rec else
-         "need pw-cat/parecord/arecord: " + hardware.install_hint("audio"))
-    play = playback_command(22050, cfg["voice"]["playback_cmd"])
-    line(play is not None, "speaker tool", " ".join(play) if play else
-         "need pw-cat/paplay/aplay: " + hardware.install_hint("audio"))
+    from .audio import uses_portaudio
+    if uses_portaudio(cfg["voice"]["record_cmd"]) or uses_portaudio(cfg["voice"]["playback_cmd"]):
+        try:
+            import sounddevice
+            ins = [d for d in sounddevice.query_devices() if d["max_input_channels"] > 0]
+            outs = [d for d in sounddevice.query_devices() if d["max_output_channels"] > 0]
+            line(bool(ins), "microphone", ins[0]["name"] if ins else "no input device found")
+            line(bool(outs), "speakers", outs[0]["name"] if outs else "no output device found")
+        except (ImportError, OSError) as exc:
+            line(False, "audio (PortAudio)", f"not available: {exc}")
+    else:
+        line(rec is not None, "microphone tool", " ".join(rec) if rec else
+             "need pw-cat/parecord/arecord: " + hardware.install_hint("audio"))
+        play = playback_command(22050, cfg["voice"]["playback_cmd"])
+        line(play is not None, "speaker tool", " ".join(play) if play else
+             "need pw-cat/paplay/aplay: " + hardware.install_hint("audio"))
 
     strata = shutil.which("strata") or (os.path.expanduser("~/.local/bin/strata")
                                         if os.path.exists(os.path.expanduser("~/.local/bin/strata"))
