@@ -359,7 +359,7 @@ def test_voice_test_times_the_voice(app, win, monkeypatch):
     win.engine.tts = Quick()
     win._send_text("/voice test")
     assert pump(app, lambda: "2.0 s of speech" in printed(win))
-    assert "faster than speech" in printed(win)
+    assert "faster than speech" in " ".join(printed(win).split())  # however it wraps
 
 
 def test_licence_command_says_what_phosphor_is(app, win):
