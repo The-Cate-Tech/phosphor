@@ -171,7 +171,8 @@ def test_folder_model_runs_on_phosphors_engine(app, win):
     win._send_text("/folder")
     assert pump(app, lambda: "YOUR MODEL FOLDERS" in printed(win))
     flat = "".join(printed(win).split())  # however the screen's width wrapped it
-    assert "Tiny-MoE-A1B-Q4_K_M" in flat and "llama-server:" in flat
+    assert "Tiny-MoE-A1B-Q4_K_M" in flat and "llama-server:" in flat, \
+        (win.term.cols, printed(win)[-1200:])
     prof = next(p for p in win.known_profiles() if p.is_folder)
     prof.device = "gpu:1"
     prof.cpu_moe = 2

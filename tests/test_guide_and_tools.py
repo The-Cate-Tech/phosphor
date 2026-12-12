@@ -109,7 +109,8 @@ def test_compare_two_models_side_by_side_then_back(app, win, monkeypatch, tmp_pa
     win._send_text(f"/compare {a} {b} -- say hello")
     assert pump(app, lambda: not win._comparing and "Which answer is better" in printed(win), 40)
     text = " ".join(printed(win).split())  # however the screen's width wrapped it
-    assert "question: say hello" in text and "tok/s" in text and " │ " in text
+    assert "question: say hello" in text and "tok/s" in text and " │ " in text, \
+        (win.term.cols, printed(win)[-1500:])
     rows = (tmp_path / "compare.csv").read_text().splitlines()
     assert len(rows) == 3 and "Tiny-MoE-A1B-Q4_K_M" in rows[1]
     # back on the model it started with (Strata), the engine stopped
