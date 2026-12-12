@@ -11,7 +11,7 @@ name: Check
 
 on:
   push:
-    branches: [main]
+    branches: [main, "windows-*"]  # windows-*: the Windows port's work in progress
   pull_request:
   workflow_dispatch:
 
@@ -73,3 +73,28 @@ jobs:
           chmod +x dist/*.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --version
           ls -la dist
+
+  windows:
+    # The Windows port (0.19): the same test suite on Windows. Tests of what only Linux has
+    # (the shell's pseudo-terminal, /proc, the install scripts) are marked linux_only.
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Phosphor and pytest
+        run: python -m pip install --quiet . pytest
+
+      - name: The test suite
+        shell: bash
+        run: |
+          git config --global user.name "Phosphor CI"
+          git config --global user.email "noreply@example.invalid"
+          QT_QPA_PLATFORM=offscreen python -m pytest -q -p no:cacheprovider --maxfail=200 -rf 2>&1 | tail -150
+          exit ${PIPESTATUS[0]}

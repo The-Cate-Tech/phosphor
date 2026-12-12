@@ -10,16 +10,20 @@ answered.
 from __future__ import annotations
 
 import errno
-import fcntl
 import os
-import pty
 import select
 import shutil
 import signal
 import struct
 import subprocess
-import termios
 import time
+
+try:  # the shell channel's pseudo-terminal is Linux's; Windows has none (yet)
+    import fcntl
+    import pty
+    import termios
+except ImportError:
+    fcntl = pty = termios = None
 
 import pyte
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSocketNotifier, Qt, QTimer, Signal
@@ -167,7 +171,7 @@ class PtyProcess(QObject):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def terminate(self) -> None:
-        if self.pid:
+        if self.pid and hasattr(os, "killpg"):
             try:
                 os.killpg(self.pid, signal.SIGHUP)
             except ProcessLookupError:
@@ -579,6 +583,10 @@ class CRTTerminal(QWidget):
         self._boot_timer.stop()
         self.term_screen.reset()
         self.show_channel("strata")
+        if pty is None:  # Windows: no pseudo-terminal to run a shell in
+            self.feed_text("CH1's shell (and Strata) run on Linux for now: on Windows this "
+                           "channel shows the engine's log.\n")
+            return
         self.proc.start(command, self.cols, self.rows)
         self.process_started.emit()
         self._full = True

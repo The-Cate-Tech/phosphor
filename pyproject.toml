@@ -34,6 +34,9 @@ dependencies = [
     "gguf>=0.17",            # MIT
     "segno>=1.6",            # BSD-3-Clause; the QR code for pairing a phone
     "cryptography>=42",      # Apache-2.0 or BSD-3-Clause; checks update signatures
+    # Windows only: what Linux does with its own tools (sound, process handling)
+    "sounddevice>=0.5; sys_platform == 'win32'",  # MIT; carries PortAudio (MIT)
+    "psutil>=5.9; sys_platform == 'win32'",       # BSD-3-Clause
 ]
 
 [project.scripts]
