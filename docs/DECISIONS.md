@@ -1329,3 +1329,20 @@ guessed output.
 - **Swap, keep the old one, restart after a normal close.** The engine is stopped and
   everything saved as on any quit; then `__main__` starts the new file in the same process.
 
+## 0.18.14: the manual is handed to the model, not offered as a tool
+
+- **Passages in the instructions, not a tool.** Many small local models call tools poorly,
+  and tools are off for some people. Matching the question against the manual (a word
+  index, no embeddings, no network) and putting the best three passages into that turn's
+  instructions works with every model. A tool would also have put tool instructions into
+  every turn, offline ones included.
+- **Only for questions about Phosphor.** The check errs toward no: the app's name, a real
+  command, a channel, a button's label, or "this app" with a question word. Ordinary
+  questions get nothing added, so they lose no context. Never inside a story.
+- **Not kept.** The passages go with that one question; the conversation keeps only what
+  was said.
+- **New text waits while you read back.** pyte jumps a scrolled screen to the bottom on any
+  output. Holding output until you come back down is cheap; re-scrolling after every
+  letter would cost a full scroll per letter. CH1's held output is capped (2 MB) so a
+  chatty engine log can't grow without end; past that it follows again.
+

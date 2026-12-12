@@ -130,6 +130,8 @@ class VoiceEngine:
         )
         self.speak_replies = bool(v["speak_replies"])
         self.speak_thoughts = bool(v["speak_thoughts"])
+        # questions about Phosphor get the manual's passages (/manual answers off: not)
+        self.manual_help = True
         self.barge_in = bool(v["barge_in"])
         self.max_thought_chars = int(v["max_thought_chars"])
         self.reasoning_effort = s.get("reasoning_effort") or None
@@ -564,6 +566,7 @@ class VoiceEngine:
               "persona": prof.resolved_persona() if prof is not None else "assistant"}
         self.traces.append(tt)
         note = tt["notes"].append
+        question = text  # before any file goes with it: what the manual is matched against
         if self._attachments:
             docs, self._attachments = self._attachments, []
             tt["files"] = [d.name for d in docs]
@@ -574,7 +577,18 @@ class VoiceEngine:
             text = f"{files}\n\n{text}"
         self.history.append({"role": "user", "content": text})
         use_tools = self.tools_enabled and self._tools_supported and bool(self.toolbox.tools)
-        messages = self._messages(self.system_prompt(with_tools=use_tools))
+        # a question about Phosphor itself gets the manual's passages that answer it (0.18.14)
+        from . import manual
+
+        helping = self.manual_help and not self.story_active  # never inside a story
+
+        def system(tools: bool) -> str:
+            return manual.with_manual(self.system_prompt(with_tools=tools), question,
+                                      helping)
+        if helping and manual.about_phosphor(question):
+            note("The question looked like one about Phosphor: the manual's matching "
+                 "passages went with it.")
+        messages = self._messages(system(use_tools))
         self._set_state(THINKING)
         cancel = self._cancel
         speak = self.speak_replies and self.tts is not None
@@ -622,7 +636,7 @@ class VoiceEngine:
             leaked=lambda: self._thinking_leaked(answer_chunker, [], []),
             current=lambda: self._current(turn))
         res = turns.run(self, messages, effort=effort, thinks=thinks, use_tools=use_tools,
-                        rebuild=lambda tools: self._messages(self.system_prompt(with_tools=tools)),
+                        rebuild=lambda tools: self._messages(system(tools)),
                         hooks=hooks, cancel=cancel, note=note, trace_rounds=tt["rounds"])
         messages, tool_msgs, stats = res.messages, res.tool_msgs, res.stats
         round_no, wanted_more = res.rounds, res.wanted_more

@@ -47,4 +47,4 @@ include = ["phosphor*"]
 
 [tool.setuptools.package-data]
 # the fonts /font offers, each with its SIL Open Font License beside it
-phosphor = ["fontfiles/*.ttf", "fontfiles/*.txt", "release.pub"]
+phosphor = ["fontfiles/*.ttf", "fontfiles/*.txt", "release.pub", "manual.md"]

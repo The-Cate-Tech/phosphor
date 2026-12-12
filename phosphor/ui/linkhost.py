@@ -104,6 +104,7 @@ class WindowHost(link.Host):
                 _tools_supported=eng._tools_supported, _stops_supported=eng._stops_supported,
                 _implicit_think=eng._implicit_think, _guard_noted=True,
                 draw=self.draw_picture if can_draw else None, system_prompt=system_prompt,
+                manual_help=getattr(eng, "manual_help", True),
                 tools_prompt=lambda: engine_mod.date_prompt() + " "
                 + engine_mod.tool_prompt(box.tools))
         return self.on_gui(build)

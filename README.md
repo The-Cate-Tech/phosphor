@@ -15,7 +15,7 @@
 
 **Built for newcomers.** `/start` walks a first-timer from nothing to a running, measured model in seven small steps. `/import` brings over the models LM Studio or Alpaca already have, `/get` fetches a starter model that suits the machine (integrated graphics included), and a built-in glossary explains the jargon.
 
-**And for people who want to see underneath.** The full panel is an instrument panel styled after a CRT terminal, Phosphor's signature look: **CH2** is the conversation as a command line, with `/commands` and Tab completion (Phosphor opens here); **CH1** is the engine at work; **CH3 STATS** shows speed, memory, power and every card's PCIe link; **CH4 EXPERTS** shows where a model's experts live and what each costs per token; **CH5 VRAM** shows every megabyte of graphics memory and who holds it; **CH6 PICTURES** draws. Live CPU, RAM and GPU gauges sit underneath.
+**And for people who want to see underneath.** The full panel is an instrument panel styled after a CRT terminal, Phosphor's signature look: **CH2** is the conversation as a command line, with `/commands` and Tab completion (Phosphor opens here); **CH1** is the engine at work; **CH3 STATS** shows speed, memory, power and every card's PCIe link; **CH4 EXPERTS** shows where a model's experts live and what each costs per token; **CH5 VRAM** shows every megabyte of graphics memory and who holds it; **CH6 PICTURES** draws; **CH7 MANUAL** explains everything. Live CPU, RAM and GPU gauges sit underneath.
 
 **Two ways to use it.** Start simple, and open the full panel whenever you want to see what is going on underneath. Switching never unloads the model or loses the conversation.
 
@@ -93,6 +93,8 @@ It carries Whisper small.en, so the mic works from the first start with nothing 
 On its first start it asks where your models are (or uses `~/Phosphor/models` if you have none yet), and offers to add Phosphor to your app menu and a `phosphor` command. Both are unticked until you tick them; `/menu remove` takes them out again.
 
 It carries its own Python and Qt, and the licences and notices of everything inside (`--appimage-extract`, then `usr/share/doc/phosphor`). On its first start it asks once to fetch the engine (llama.cpp: tens of MB for the processor or Vulkan build, up to about 1 GB with NVIDIA's CUDA runtime) and the voice (Kokoro, 326 MB). Whisper small.en is already inside. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
+
+**The manual:** CH7 (Alt+7, or `/manual`) explains what Phosphor is, every button and command, and what the words around models mean, as questions and answers. Ask the model about Phosphor and it answers from the manual. In the Simple view it's under ⚙ → Manual.
 
 **Updating the AppImage:** click the version number in the bottom-right corner (or type `/update`). Phosphor asks GitHub then, and only then; if there's a newer version it turns into `↑ v…`, and a second click asks before it downloads. The new AppImage replaces this one only after its signature and checksum match (the signature is made on the maintainer's own computer, so a stolen GitHub account can't forge one), and the old one is kept as `Phosphor-x86_64.AppImage.old`. Installed from source? `/update` tells you the `git pull` and `./install.sh` instead.
 
