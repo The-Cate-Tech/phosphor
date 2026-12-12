@@ -29,6 +29,9 @@ picks up keep the same licences unless their projects change them, and
 | numpy, with OpenBLAS and libgfortran inside | 2.5.4 | BSD-3-Clause (and 0BSD, MIT, Zlib, CC0 parts); libgfortran: GPL-3.0 with the GCC Runtime Library Exception | https://github.com/numpy/numpy |
 | gguf (from llama.cpp) | 0.19.0 | MIT | https://github.com/ggml-org/llama.cpp |
 | segno | 1.6.6 | BSD-3-Clause | https://github.com/heuer/segno |
+| cryptography (with OpenSSL 3, inside its wheel) | 51.0.1 | Apache-2.0 OR BSD-3-Clause; OpenSSL Apache-2.0 | https://github.com/pyca/cryptography |
+| cffi | 2.1.1 | MIT-0 | https://github.com/python-cffi/cffi |
+| pycparser | 3.12 | BSD-3-Clause | https://github.com/eliben/pycparser |
 | huggingface_hub, hf-xet | 2.4.0, 1.8.0 | Apache-2.0 | https://github.com/huggingface/huggingface_hub |
 | tokenizers | 0.23.3 | Apache-2.0 (text in `licenses/Apache-2.0.txt`) | https://github.com/huggingface/tokenizers |
 | flatbuffers | 25.12.19 | Apache-2.0 (text in `licenses/Apache-2.0.txt`) | https://github.com/google/flatbuffers |

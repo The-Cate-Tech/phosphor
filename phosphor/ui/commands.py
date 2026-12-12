@@ -55,6 +55,7 @@ HELP = """## PHOSPHOR COMMANDS
   /web [on|off]      tools on or off for this model (same as the TOOLS menu's top)
   /net [watch|stop]  what Phosphor and the programs it started are connected to;
                      watch notes every new connection (read here, nothing sent)
+  /update [now]      is a newer Phosphor out? (asks GitHub, only then); now installs it
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory
   /manifest          write SHA256SUMS for your models folder (sha256sum -c reads it)
@@ -135,7 +136,7 @@ Things to try:
 JOURNAL_ARGS = {"/search", "/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
                 "/theme", "/vram", "/bench", "/link", "/get", "/import", "/doctor"}
 
-COMMANDS = ["/help", "/commands", "/chats", "/character", "/story", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
+COMMANDS = ["/help", "/update", "/commands", "/chats", "/character", "/story", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/mtp", "/font", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
@@ -507,6 +508,25 @@ class Commands:
         now = "offered now" if name in box.tools else "not offered now"
         self.say(f"{tool.label or name}: {mode.upper()} ({now}"
                  + (f": {why}" if why else "") + ").")
+
+    def cmd_update(self, arg: str) -> None:
+        """/update: is a newer Phosphor out? (asks GitHub, only now). /update now installs
+        it (the AppImage; a copy from the repository is told the git command). /update
+        cancel stops a download."""
+        word = arg.strip().lower()
+        if word in ("cancel", "stop"):
+            self.say("Stopping the download." if self.win.cancel_update()
+                     else "No update is downloading.")
+            return
+        if word in ("now", "install", "yes"):
+            if self.win._update_state == "fresh":
+                self.win.offer_update()
+            elif self.win._update_state == "ready":
+                self.win.offer_restart()
+            else:
+                self.win.check_for_update(then_install=True)
+            return
+        self.win.check_for_update()
 
     def cmd_net(self, arg: str) -> None:
         """/net: what Phosphor, the programs it started and the engine it talks to are

@@ -385,7 +385,11 @@ QLabel#plate {{
     padding: 2px 6px; background: {css(PANEL_FACE)}; border: 1px solid {css(PANEL_EDGE)};
     border-radius: {radius if flat else 3}px;
 }}
-QLabel#status {{ color: {css(DIM)}; font-size: 11px; }}{_buttons()}
+QLabel#status {{ color: {css(DIM)}; font-size: 11px; }}
+QToolButton#version {{ color: {css(DIM)}; font-size: 11px; border: none; background: transparent;
+    padding: 0px 4px; }}
+QToolButton#version:hover {{ color: {css(HOVER_FG)}; text-decoration: underline; }}
+QToolButton#version[fresh="true"] {{ color: {css(ACCENT)}; }}{_buttons()}
 QPushButton#danger:checked, QPushButton#danger:pressed {{ color: {css(RED)}; }}
 QPushButton#taskButton {{ padding-left: 2px; padding-right: 2px; }}
 QPushButton#glassButton {{

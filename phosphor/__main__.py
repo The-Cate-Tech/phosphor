@@ -447,7 +447,11 @@ def main() -> int:
     win = MainWindow(cfg, load_registry(config.CONFIG_DIR / "plugins"), launch=args.launch)
     win.show()
     win.watch_for_stalls()  # freezes of a second or more go to stalls.log, for /bug
-    return app.exec()
+    code = app.exec()
+    from . import updater
+    if updater.RESTART_INTO is not None and code == 0:
+        updater.restart(updater.RESTART_INTO)  # an update was installed: start it
+    return code
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ dependencies = [
     "piper-tts>=1.3",        # GPL-3.0-or-later; also gives Kokoro its espeak-ng phonemes
     "gguf>=0.17",            # MIT
     "segno>=1.6",            # BSD-3-Clause; the QR code for pairing a phone
+    "cryptography>=42",      # Apache-2.0 or BSD-3-Clause; checks update signatures
 ]
 
 [project.scripts]
@@ -46,4 +47,4 @@ include = ["phosphor*"]
 
 [tool.setuptools.package-data]
 # the fonts /font offers, each with its SIL Open Font License beside it
-phosphor = ["fontfiles/*.ttf", "fontfiles/*.txt"]
+phosphor = ["fontfiles/*.ttf", "fontfiles/*.txt", "release.pub"]

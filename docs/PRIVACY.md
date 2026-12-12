@@ -25,11 +25,17 @@ A model reaches the network in exactly two ways, and Phosphor shows both:
 | Model downloads | `huggingface.co` | `/get`, PICK FOR ME, picture models you choose |
 | Voices and Whisper | `huggingface.co` | `/setup`, `/voice` downloads, the installer; Whisper fetches its model the first time you talk if Phosphor doesn't keep a copy (`/whisper` says which) |
 | llama.cpp updates | `github.com` | `/llama update`, or the daily check if you switched it on (off by default) |
+| Phosphor updates | `github.com`: where `/releases/latest` points, then the release's AppImage, `SHA256SUMS` and signature | you click the version in the status bar's corner, or type `/update`. Never on its own |
 | Phosphor Link | listens on your Tailscale address only | while `/link` is on; it never connects out |
 | SearXNG setup | the container registry Podman uses | `scripts/setup-searxng.sh`, when you run it |
 
-Nothing else. No telemetry, no crash reports, no update checks you didn't switch on, no
+Nothing else. No telemetry, no crash reports, no update checks you didn't ask for, no
 account.
+
+An update is checked before it replaces anything: its signature, made on the maintainer's
+own computer with a key that never goes to GitHub, and its checksum. A stolen GitHub
+account could upload a bad AppImage and a matching checksum, but not a signature. The old
+AppImage is kept beside the new one as `Phosphor-x86_64.AppImage.old`.
 
 ## The notice before the web tools
 

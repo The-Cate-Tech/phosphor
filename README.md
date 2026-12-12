@@ -94,6 +94,8 @@ On its first start it asks where your models are (or uses `~/Phosphor/models` if
 
 It carries its own Python and Qt, and the licences and notices of everything inside (`--appimage-extract`, then `usr/share/doc/phosphor`). On its first start it asks once to fetch the engine (llama.cpp: tens of MB for the processor or Vulkan build, up to about 1 GB with NVIDIA's CUDA runtime) and the voice (Kokoro, 326 MB). Whisper small.en is already inside. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
 
+**Updating the AppImage:** click the version number in the bottom-right corner (or type `/update`). Phosphor asks GitHub then, and only then; if there's a newer version it turns into `↑ v…`, and a second click asks before it downloads. The new AppImage replaces this one only after its signature and checksum match (the signature is made on the maintainer's own computer, so a stolen GitHub account can't forge one), and the old one is kept as `Phosphor-x86_64.AppImage.old`. Installed from source? `/update` tells you the `git pull` and `./install.sh` instead.
+
 **From source, with git** (the full install: Whisper on the graphics card too):
 
 ```bash

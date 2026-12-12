@@ -19,6 +19,32 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 
 Nothing yet.
 
+## 0.18.13 (2026-12-12): an update button
+
+- **The version in the status bar's bottom-right corner is now the update button.** Click it
+  and Phosphor asks GitHub whether a newer version is out: then, and only then. Nothing is
+  checked on start. When there is one, the corner reads `↑ v0.18.14` (in the look's accent
+  colour); a second click says what will happen and asks before downloading. The download
+  shows in the same corner (`↓ 42%`), then `↻ restart`. `/update` does the same from the
+  keyboard, `/update now` goes straight to the question, `/update cancel` stops a download.
+- **Signed releases.** The new AppImage replaces the running one only when its signature
+  and its checksum both match. The checksum alone proves little: `SHA256SUMS` comes from the
+  same GitHub release, so a stolen GitHub account could upload a bad AppImage and a
+  matching checksum. The signature is made on the maintainer's own computer
+  (`scripts/sign-release.sh`, run by `tag-release.sh` once GitHub has built the release)
+  with a key that never goes to GitHub, and checked against the public key Phosphor ships
+  with (`phosphor/release.pub`). The signature also names its version, so an older release
+  can't be passed off as a newer one. It is minisign's format: `minisign -Vm
+  Phosphor-x86_64.AppImage -P <key>` checks a download by hand too.
+- **Nothing is lost if it goes wrong.** The new file downloads beside the old one and is
+  checked there; only then are the two swapped, and the old one stays as
+  `Phosphor-x86_64.AppImage.old`. A failed or cancelled download leaves everything as it
+  was. A copy installed from the repository isn't touched: `/update` gives the `git pull`
+  and `./install.sh` command instead.
+- **The release notes' install command works again.** It downloaded a `.sha256` file the
+  build doesn't make, so it failed; it now checks against `SHA256SUMS`.
+- New dependency: `cryptography` (Apache-2.0 or BSD), for checking signatures.
+
 ## 0.18.12 (2026-12-11): files that go with a model, named for what they are
 
 Found in the reference workstation's own models folder, beside Strata's Qwen 4 files:

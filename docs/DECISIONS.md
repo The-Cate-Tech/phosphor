@@ -1309,3 +1309,23 @@ bug fix, testable here. Making Strata an engine you choose per model is a redesi
 has to read what the real `strata` command prints. That waits for a real Strata, not
 guessed output.
 
+## 0.18.13: updates, signed on the maintainer's computer
+
+- **The version label is the button.** The status bar already had room in its corner, and
+  a version number is something people expect there. No new button on a crowded panel; it
+  only changes colour when there is something to do.
+- **Checked only when asked.** An automatic check on start would be a network request
+  nobody asked for, against the project's own rule. The cost: you learn of an update when
+  you look.
+- **Signatures, not just checksums.** A checksum from the same release as the file guards
+  against a broken download, not against whoever controls the GitHub account. Signing in
+  GitHub Actions with a secret would not help either: anyone who can push a workflow can
+  use the secret. So the key stays on the maintainer's computer, and signing happens there
+  after GitHub's build (`scripts/sign-release.sh`).
+- **minisign's format, Python's `cryptography` to check it.** A format others can check
+  with a well-known tool, without shipping that tool; and no hand-written cryptography.
+  Ed25519 over BLAKE2b-512 of the file, with a signed comment naming the file and version
+  (refusing an old release re-offered as new).
+- **Swap, keep the old one, restart after a normal close.** The engine is stopped and
+  everything saved as on any quit; then `__main__` starts the new file in the same process.
+
