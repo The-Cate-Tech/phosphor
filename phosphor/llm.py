@@ -13,6 +13,7 @@ import ast
 import http.client
 import json
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -87,6 +88,10 @@ class StrataClient:
         try:
             sock = resp.fp.raw._sock  # the socket under http.client's buffered reader
             sock.shutdown(socket.SHUT_RDWR)
+            if sys.platform == "win32":
+                # Windows doesn't wake a read blocked in another thread on shutdown; closing
+                # the socket itself does (a plain close() waits for the reader's file to go)
+                getattr(sock, "_real_close", sock.close)()
         except (AttributeError, OSError, ValueError):
             try:
                 resp.close()

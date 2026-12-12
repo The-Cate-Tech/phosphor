@@ -187,16 +187,17 @@ class WindowHost(link.Host):
         if w._unloaded is not None or not w.server_online():
             cur = None  # UNLOAD keeps the profile for RELOAD, but nothing is in memory
         pics = w.pictures
-        picture_paths = {str(x.path) for x in self.on_gui(pics.picture_models)}
-        drawing_with = str(pics.model) if pics.model is not None else ""
+        # compared as paths, not text: on Windows one may say C:/x and the other C:\\x
+        picture_paths = {Path(x.path) for x in self.on_gui(pics.picture_models)}
+        drawing_with = Path(pics.model) if pics.model is not None else None
         out = []
         for p in self._profiles():
-            if str(p.path) in picture_paths:
+            if p.path and Path(p.path) in picture_paths:
                 # 0.18.1: a picture model is CH6's, not the chat's: "loading" one from the
                 # phone chooses it for 🖼, and the chat model stays where it is
                 out.append({"id": p.name, "object": "model", "owned_by": "phosphor",
                             "engine": "pictures", "kind": "picture",
-                            "loaded": drawing_with == str(p.path),
+                            "loaded": drawing_with == Path(p.path),
                             "size_gb": p.size_gb or None, "params": p.params or None,
                             "quant": p.quant or None, "license": getattr(p, "license", "") or None,
                             "runs": True, "note": "draws pictures (CH6)"})
