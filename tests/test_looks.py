@@ -71,7 +71,7 @@ def test_look_button_and_theme_command_switch_live_and_remember(app, win):
     assert theme.CURRENT == "synthwave" and "Look: SYNTHWAVE" in printed(win)
     win._send_text("/look glass")
     assert theme.CURRENT == "glass"
-    assert "starts the next time Phosphor opens" in printed(win)  # this window is opaque
+    assert "starts the next time Phosphor opens" in " ".join(printed(win).split())  # this window is opaque
     win._send_text("/theme beige")
     assert "No look called 'beige'" in printed(win)
     win._send_text("/theme crt")

@@ -1346,3 +1346,30 @@ guessed output.
   letter would cost a full scroll per letter. CH1's held output is capped (2 MB) so a
   chatty engine log can't grow without end; past that it follows again.
 
+## The Windows port (0.19), stage 1: one layer for what differs
+
+- **`oscompat.py` holds every difference**: folders (%APPDATA% and %LOCALAPPDATA% on
+  Windows), starting a helper in its own process group, stopping it with its children,
+  asking whether a process is alive, reading a program's command line, and what an exit
+  code means. The rest of Phosphor asks it instead of calling Linux's way directly. One
+  reason it matters: `os.kill(pid, 0)`, Linux's harmless "are you alive?", ends the process
+  on Windows.
+- **Sound: Linux keeps its command-line tools; Windows uses PortAudio** (the sounddevice
+  package, whose Windows wheel carries PortAudio). The first plan was to move both systems
+  to Qt's own audio. Measured against the code, that was the wrong trade: Qt's audio wants a
+  Qt event loop on the thread that owns it, and Phosphor's recorder and player are plain
+  threads used outside the window too (the engine, --check, the tests). The Linux path is
+  proven on PipeWire, PulseAudio and ALSA; changing it would only risk it.
+- **psutil on Windows only** (process trees, CPU, RAM, /net's connections). Linux keeps
+  reading /proc, as before, with nothing new to install.
+- **UTF-8 mode on Windows.** Windows reads and writes text in its own code page unless told
+  otherwise; Phosphor's files are UTF-8. Phosphor starts itself in UTF-8 mode there (the
+  .exe will be built in it).
+- **What Windows doesn't get yet says so**: CH1's shell (no pseudo-terminal), Strata (Linux
+  only), and llama.cpp downloads (get-llama.sh is bash; a Python version comes next).
+- **The test suite runs on Windows** (GitHub's windows-2022). Tests of Linux-only things
+  are skipped there by name, with the reason, in tests/conftest.py. Stand-in programs are
+  #! files on Linux and .cmd files on Windows (tests/fakeprog.py), so the engine's start
+  and stop paths run on both. GitHub's Windows machines have no GPU, microphone or speakers:
+  those are tested by hand on a real Windows PC before a Windows release.
+

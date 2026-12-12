@@ -219,7 +219,7 @@ def test_engine_settings_commands_only_for_folder_models(app, win):
     win._send_text("/gpu 1")
     assert "applies to models from your own folder" in printed(win)
     win._send_text("/moe")
-    assert "Strata picks this itself" in printed(win)
+    assert "Strata picks this itself" in " ".join(printed(win).split())
     win._send_text("/context 8k")
     assert "/folder shows your folder models" in printed(win)
 
