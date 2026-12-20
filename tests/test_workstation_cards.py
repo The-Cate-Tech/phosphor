@@ -32,6 +32,7 @@ UNKNOWN = Device("CUDA1", "Some Future Card 32GB", 32768, 32000)
     ("NVIDIA RTX PRO 4500 Blackwell", 896),
     ("NVIDIA RTX PRO 5000 Blackwell", 1344),
     ("NVIDIA RTX PRO 6000 Blackwell Workstation Edition", 1792),
+    ("AMD Radeon AI PRO R9700", 644),
 ])
 def test_workstation_cards_have_their_bandwidth(name, gbs):
     assert learn.gpu_bandwidth(name) == gbs
@@ -99,3 +100,10 @@ def test_resolve_auto_says_it_chose_the_a4500(monkeypatch):
         llamacpp._devices_cache.clear()
     assert got == "CUDA1"
     assert said and "RTX A4500 alone" in said[0]
+
+
+def test_a_4070_ti_super_and_an_r9700_are_as_fast_as_each_other():
+    r9700 = Device("Vulkan1", "AMD Radeon AI PRO R9700", 32624, 32500)
+    assert as_fast(r9700, ADA)
+    chosen, why = choose_auto([ADA, r9700], need_mb=24_000)  # a 32B at Q5, too big for 16 GB
+    assert chosen == "Vulkan1" and "R9700 alone" in why

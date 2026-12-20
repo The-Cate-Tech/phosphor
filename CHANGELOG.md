@@ -38,7 +38,7 @@ test suite passes, on Windows as well as Linux; nothing changes for Linux users.
 an RTX A4500):
 - **Phosphor knows the memory speed of NVIDIA's workstation cards**: the RTX A2000, A4500
   and A5500, the RTX Ada cards (4000, 4000 SFF, 4500, 5000, 6000) and the RTX PRO Blackwell
-  cards (4000, 4000 SFF, 4500, 5000, 6000). Before, an A4500 was an unknown card: ranked
+  cards (4000, 4000 SFF, 4500, 5000, 6000), and AMD's Radeon AI PRO R9700 (32 GB, 644 GB/s). Before, an A4500 was an unknown card: ranked
   last by size alone, and left out of `/fit`'s speed guess. The low-profile SFF cards come
   first in the table, because they share a name with the full card but have narrower
   memory (the RTX PRO 4000 SFF reads at 432 GB/s, the full card at 672).
