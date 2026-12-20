@@ -34,6 +34,22 @@ test suite passes, on Windows as well as Linux; nothing changes for Linux users.
   are compared as paths.
 - GitHub runs the whole test suite on Windows on every push.
 
+**Workstation cards, and two cards of the same speed** (for an RTX 4070 Ti SUPER beside
+an RTX A4500):
+- **Phosphor knows the memory speed of NVIDIA's workstation cards**: the RTX A2000, A4500
+  and A5500, the RTX Ada cards (4000, 4000 SFF, 4500, 5000, 6000) and the RTX PRO Blackwell
+  cards (4000, 4000 SFF, 4500, 5000, 6000). Before, an A4500 was an unknown card: ranked
+  last by size alone, and left out of `/fit`'s speed guess. The low-profile SFF cards come
+  first in the table, because they share a name with the full card but have narrower
+  memory (the RTX PRO 4000 SFF reads at 432 GB/s, the full card at 672).
+- **A model too big for the fastest card runs alone on a card that is as fast, if it fits
+  there.** "Auto" used to try only the fastest card, then split. With a 16 GB 4070 Ti SUPER
+  (672 GB/s) and a 20 GB A4500 (640 GB/s), a 17 GB dense model was split over both; now it
+  runs on the A4500 alone, at the same speed, and the 4070 stays free. "As fast" means
+  within a tenth by memory bandwidth; a slower card is still never used alone, and a card
+  whose speed Phosphor doesn't know never counts as as fast. When two such cards fit, the
+  one with more free memory is picked (usually the one not driving the desktop).
+
 ## 0.18.15 (2026-12-12): Gemma 4's template, and replies of gibberish
 
 From a report on the reference workstation, with a Gemma 4 12B on llama-server:

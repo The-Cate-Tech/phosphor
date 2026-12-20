@@ -370,6 +370,14 @@ BANDWIDTH = [
     ("2070 super", 448), ("2070", 448), ("2060 super", 448), ("2060", 336),
     ("1660 ti", 288), ("1660 super", 336), ("1660", 192), ("1650", 128),
     ("a4000", 448), ("a5000", 768), ("a6000", 768),
+    # NVIDIA workstation cards. The SFF (low-profile) versions share a name with the full
+    # card but have narrower memory, so they come first; "4000 ada" needs both words so
+    # it never matches an RTX PRO 4000 Blackwell
+    ("a2000", 288), ("a4500", 640), ("a5500", 768),
+    ("4000 sff ada", 280), ("4000 ada", 360), ("4500 ada", 432), ("5000 ada", 576),
+    ("6000 ada", 960),
+    ("pro 4000 sff", 432), ("pro 4000", 672), ("pro 4500", 896), ("pro 5000", 1344),
+    ("pro 6000", 1792),
     # AMD Radeon, discrete: the XT/XTX names before the plain ones they contain
     ("9070 xt", 640), ("9070", 640), ("9060 xt", 320), ("7900 xtx", 960), ("7900 xt", 800),
     ("7900 gre", 576), ("7800 xt", 624), ("7700 xt", 432), ("7600 xt", 288), ("7600", 288),

@@ -176,6 +176,23 @@ def fastest_first(devs: list[Device]) -> list[Device]:
     return sorted(devs, key=device_speed, reverse=True)
 
 
+# cards whose memory bandwidth is within this share of each other generate text at the
+# same speed for Phosphor's purposes: the 4070 Ti SUPER (672 GB/s) and the A4500 (640)
+SAME_SPEED = 0.10
+
+
+def as_fast(dev: Device, than: Device) -> bool:
+    """Whether a card generates about as fast as another, by memory bandwidth. A card
+    whose bandwidth Phosphor doesn't know is never called as fast: it can't be told."""
+    from . import learn
+    a, b = learn.gpu_bandwidth(dev.name), learn.gpu_bandwidth(than.name)
+    return bool(a and b) and a >= b * (1 - SAME_SPEED)
+
+
+def _short(dev: Device) -> str:
+    return dev.name.replace("NVIDIA GeForce ", "").replace("NVIDIA ", "")
+
+
 def usable_mb(dev: Device, engine_running: bool = False) -> int:
     """Room for a model on a card. While Phosphor's own llama-server holds a model it is
     about to replace, the card's free memory undercounts, so its size is used instead,
@@ -195,14 +212,27 @@ def choose_auto(devs: list[Device], need_mb: int, engine_running: bool = False
         return "auto", ""
     ranked = fastest_first(devs)
     best = ranked[0]
-    names = " + ".join(d.name.replace("NVIDIA GeForce ", "") for d in ranked)
+    names = " + ".join(_short(d) for d in ranked)
     # a margin: llama.cpp's own buffers, a draft model's or MTP's, the desktop. Run out on
     # the fastest card and --fit puts what is left in system RAM (DDR4 is a fifth of a
     # 3050's speed), so a model near the edge is better split across the cards
     if need_mb > 0 and need_mb * 1.1 <= usable_mb(best, engine_running):
-        return best.id, (f"{best.name.replace('NVIDIA GeForce ', '')} alone: the model "
+        return best.id, (f"{_short(best)} alone: the model "
                          f"(about {need_mb / 1024:.1f} GB with its context) fits on the "
                          "fastest card.")
+    # too big for the fastest card, but it may fit on another card that is as fast (an
+    # RTX 4070 Ti SUPER at 672 GB/s and an RTX A4500 at 640): alone there it runs at the
+    # same speed as split, and the fastest card stays free for something else. A slower
+    # card is never used alone, because a split over the faster one beats it
+    twins = [d for d in ranked[1:]
+             if as_fast(d, best) and need_mb > 0
+             and need_mb * 1.1 <= usable_mb(d, engine_running)]
+    if twins:
+        alone = max(twins, key=lambda d: usable_mb(d, engine_running))
+        return alone.id, (f"{_short(alone)} alone: the model (about {need_mb / 1024:.1f} GB "
+                          f"with its context) is too big for the {_short(best)} but fits "
+                          f"on this card, which is as fast, so the {_short(best)} stays "
+                          "free.")
     why = (f"split across {names}, the fastest first: "
            + (f"the model (about {need_mb / 1024:.1f} GB with its context) is bigger "
               "than the fastest card." if need_mb > 0 else "the model's size is unknown."))
