@@ -1373,3 +1373,26 @@ guessed output.
   and stop paths run on both. GitHub's Windows machines have no GPU, microphone or speakers:
   those are tested by hand on a real Windows PC before a Windows release.
 
+## Unreleased: workstation cards, and cards of the same speed
+
+Planned hardware: an RTX A4500 (20 GB, 640 GB/s) beside the RTX 4070 Ti SUPER (16 GB,
+672 GB/s), to run more than one model at once.
+
+- *The bandwidth table gets the workstation cards* rather than a rule like "unknown cards
+  rank by size". The table is what every other speed guess already uses, and a guess from
+  size alone would have ranked a 20 GB A4000 (448 GB/s) above a 16 GB 4070 Ti SUPER.
+  SFF cards are listed before the full cards they share a name with.
+- *A card within a tenth of the fastest card's bandwidth counts as as fast.* For one
+  model split by layers, each token's time is the sum of each card's bytes over its
+  bandwidth; between 672 and 640 GB/s that sum barely moves however the layers are shared.
+  So a model too big for the fastest card but small enough for its twin runs on the twin
+  alone: no slower, and the other card is left for a second model, Whisper or pictures.
+- *A slower card is never used alone.* Against a split over the fast card, it only loses:
+  the split puts part of every token on the faster memory. The 0.12.5 rule (fastest alone,
+  else split fastest first) stands for every pair that isn't a twin.
+- *Between twins that fit, the one with more free memory.* Considered: asking nvidia-smi
+  which card drives the display. Free memory already counts what the desktop holds, needs
+  no new reading, and works the same on Vulkan and AMD.
+- *Not changed: the split itself.* Fastest first, filled first (0.14.3). Between twins it
+  makes almost no difference which comes first.
+
