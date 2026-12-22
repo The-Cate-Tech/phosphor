@@ -1,0 +1,8 @@
+# Made-up values in the tests, not real keys.
+4233ef748d73cf569fbe8ddb7bbd1af4a6e79cee:tests/test_models.py:generic-api-key:85
+45e28516a7789cef0ea8c8f5473789606a7eb9d4:tests/test_bug.py:generic-api-key:100
+8e0e614650c22e64366a9c0a2bb9818dcdf8bf8f:tests/test_companion_files.py:generic-api-key:44
+8e0e614650c22e64366a9c0a2bb9818dcdf8bf8f:tests/test_companion_files.py:generic-api-key:52
+95518a8ba4436a583769fcf1d043c5137ef73bfe:tests/test_link_chats.py:generic-api-key:124
+f15cdbac89bbfe6b0ea159713b3e42fdf07a9807:tests/mock_lmstudio.py:generic-api-key:14
+f15cdbac89bbfe6b0ea159713b3e42fdf07a9807:tests/test_commands.py:generic-api-key:152
