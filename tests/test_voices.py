@@ -144,7 +144,7 @@ def test_fetch_puts_voice_files_where_the_voice_looks(git_hf):
 # ------------------------------------------------------------------ Kokoro
 
 def test_phonemes_come_out_in_kokoro_s_vocabulary():
-    pytest.importorskip("piper")
+    pytest.importorskip("piper_tts")
     ph = tts_kokoro.phonemize("Hello there! I'm Phosphor, a voice for local AI.")
     assert "ˈ" in ph and "!" in ph and "," in ph and "  " not in ph
     assert all(c in tts_kokoro.VOCAB for c in ph)

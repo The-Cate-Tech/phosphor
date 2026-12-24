@@ -19,7 +19,8 @@ from .audio import playback_command, record_command
 def _fetch_hint(what: str) -> str:
     """How to get what is missing: the AppImage's first-start SET UP (or /setup), or
     install.sh for an install from source."""
-    if os.environ.get("PHOSPHOR_APPIMAGE"):
+    from . import howinstalled
+    if howinstalled.self_contained():  # the RPM and the AppImage fetch it on the first start
         return f"start Phosphor and press SET UP, or /setup ({what})"
     return f"run install.sh again ({what})"
 
@@ -48,7 +49,7 @@ def check(cfg: dict) -> int:
     tts = cfg["tts"]["backend"]
     if tts in ("kokoro", "piper"):
         from . import voices
-        line(importlib.util.find_spec("piper") is not None, "piper-tts",
+        line((importlib.util.find_spec("piper_tts") or importlib.util.find_spec("piper")) is not None, "piper-tts",
              "Piper's voices, and espeak-ng's phonemes for Kokoro")
         ok = voices.ready(cfg, tts)
         lic = voices.licence(cfg, tts)
@@ -460,7 +461,8 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("Phosphor")
-    app.setDesktopFileName("phosphor")
+    # the RPM's menu entry is named after the app ID, so GNOME matches the window to it
+    app.setDesktopFileName(os.environ.get("PHOSPHOR_DESKTOP_ID") or "phosphor")
     from . import journal
     journal.install_hooks()  # errors nothing caught go to crashes.log, for /bug
     win = MainWindow(cfg, load_registry(config.CONFIG_DIR / "plugins"), launch=args.launch)

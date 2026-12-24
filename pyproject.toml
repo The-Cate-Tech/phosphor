@@ -39,6 +39,9 @@ dependencies = [
     "psutil>=5.9; sys_platform == 'win32'",       # BSD-3-Clause
 ]
 
+[project.optional-dependencies]
+dev = ["pytest>=8"]   # make test
+
 [project.scripts]
 phosphor = "phosphor.__main__:main"
 

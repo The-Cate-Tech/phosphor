@@ -37,7 +37,20 @@ The welcome screen asks which you want ("Just chat" is picked to start with). La
 
 ## Get it
 
-Three apps, each in its own repository. Each download link always gives the newest release.
+**Rocky Linux or RHEL 10 (GNOME):** add the Phosphor repository once, then open **Software**
+and search for **Phosphor Local AI**. It updates with the rest of your system.
+
+```bash
+sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm && sudo dnf install phosphor-local-ai
+```
+
+The first time, `dnf` shows the repository's signing key and asks whether to trust it: answer
+`y` if its fingerprint matches [KEY-FINGERPRINT](https://github.com/The-Cate-Tech/phosphor-packages/blob/main/KEY-FINGERPRINT).
+Already using Phosphor from `install.sh`? Run `./install.sh --uninstall` first (your
+settings, chats and models stay), so the old `phosphor` command doesn't shadow the new one.
+How the RPM is built and checked: [docs/PACKAGING.md](docs/PACKAGING.md).
+
+Every other Linux, and the phone apps: three apps, each in its own repository. Each download link always gives the newest release.
 
 | | What it does | Runs on | Download |
 |---|---|---|---|
@@ -76,7 +89,14 @@ mkdir -p ~/Applications && cd ~/Applications && curl -fLO https://github.com/The
 
 ## Install
 
-Three ways, the same Phosphor:
+Four ways, the same Phosphor:
+
+**The RPM, on Rocky Linux and RHEL 10** (the main target): see [Get it](#get-it). One
+package with its own Python and Qt, installed to `/usr/lib64/phosphor-local-ai`, needing only
+BaseOS and AppStream. On its first start it asks once to fetch the engine (llama.cpp) and
+the voice; Whisper's model comes the first time you press TALK. Updates come through
+Software or `sudo dnf upgrade phosphor-local-ai`; remove it with `sudo dnf remove
+phosphor-local-ai` (your settings, chats and models stay).
 
 Phosphor runs on **Linux, on 64-bit Intel and AMD processors** (x86_64): Rocky, Fedora, RHEL, Ubuntu, Mint, Debian, Arch and the rest. Not Windows or macOS.
 
@@ -168,6 +188,8 @@ Options:
 - `./install.sh --llama=vulkan` (or `cuda`, `rocm`, `cpu`, `none`) picks the llama.cpp build yourself. `scripts/get-llama.sh BUILD` switches later; `PHOSPHOR_LLAMA_DRYRUN=1 scripts/get-llama.sh` only says what it would fetch.
 - `./install.sh --starter` also downloads the starter model that suits the machine.
 - `PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh` skips the voice, Whisper and llama.cpp downloads.
+- `./install.sh --uninstall` takes this install out again (the app, its menu entry, icons and
+  command) and keeps your settings, chats and models. Use it before moving to the RPM.
 
 On Bazzite (and other image-based Fedoras) everything still installs in your home folder. If a system tool is missing, the installer tells you the `rpm-ostree install` line instead of trying dnf. Rocky is where Phosphor is built and used every day. The installer also passes in clean Rocky 9, Debian 12, Ubuntu 24.04 and Arch containers; Fedora, Bazzite, CachyOS and Mint on real hardware are next (`docs/HARDWARE.md`).
 

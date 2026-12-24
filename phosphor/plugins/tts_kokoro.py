@@ -52,8 +52,12 @@ def phonemize(text: str, lang: str = "en-us") -> str:
     espeak-ng's English, through the bridge Piper ships."""
     global _espeak_ready
     try:
-        from piper import espeakbridge
-        from piper.phonemize_espeak import ESPEAK_DATA_DIR
+        try:  # piper-tts 1.9 renamed its module; the old name goes in 2.0
+            from piper_tts import espeakbridge
+            from piper_tts.phonemize_espeak import ESPEAK_DATA_DIR
+        except ImportError:
+            from piper import espeakbridge
+            from piper.phonemize_espeak import ESPEAK_DATA_DIR
     except ImportError as exc:  # pragma: no cover - piper-tts is a dependency
         raise RuntimeError("Kokoro needs piper-tts for its phonemes (pip install "
                            "piper-tts)") from exc

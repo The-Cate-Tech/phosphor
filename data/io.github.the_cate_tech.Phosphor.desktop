@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Phosphor Local AI
+GenericName=Local AI Assistant
+Comment=Chat, talk and draw with AI that runs on this computer
+Exec=phosphor
+Icon=io.github.the_cate_tech.Phosphor
+Terminal=false
+Categories=Utility;
+Keywords=AI;LLM;chat;voice;assistant;offline;private;llama;whisper;speech;model;gguf;
+StartupNotify=true
+StartupWMClass=io.github.the_cate_tech.Phosphor

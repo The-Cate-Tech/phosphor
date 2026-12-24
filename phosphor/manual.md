@@ -564,6 +564,18 @@ one only when its signature and checksum match, and the old one is kept as
 `Phosphor-x86_64.AppImage.old`. Installed from source? `/update` gives the `git pull` and
 `./install.sh` command instead. Your settings, chats and models are never touched.
 
+Installed as **Phosphor Local AI** from the Phosphor repository (the RPM on Rocky Linux or
+RHEL)? Then updates come through GNOME Software's Updates, or `sudo dnf upgrade
+phosphor-local-ai`, like your other apps, and the version button says so without asking
+GitHub anything.
+
+### How do I install it on Rocky Linux or RHEL?
+Add the Phosphor repository once (`sudo dnf install
+https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm`), then search Software
+for Phosphor Local AI, or `sudo dnf install phosphor-local-ai`. If you used `install.sh`
+before, run `./install.sh --uninstall` first so the old copy doesn't come first; your
+settings, chats and models stay.
+
 ### Why does it check a signature?
 A checksum from the same place as the download only catches a broken download. The
 signature is made on the maintainer's own computer with a key that never goes to GitHub,

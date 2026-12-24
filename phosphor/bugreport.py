@@ -68,12 +68,8 @@ def looks_like_key(word: str) -> bool:
 
 
 def _how_installed() -> str:
-    if os.environ.get("PHOSPHOR_APPIMAGE"):
-        return "the AppImage"
-    here = Path(__file__).resolve()
-    if ".local/share/phosphor" in str(here) or "site-packages" in str(here):
-        return "installed by install.sh"
-    return "run from the source folder"
+    from . import howinstalled
+    return howinstalled.describe()
 
 
 def _section(title: str, body: str) -> str:

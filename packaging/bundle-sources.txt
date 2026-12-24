@@ -1,0 +1,4 @@
+# name version file sha256 url  (written by scripts/lock-sources.py; don't edit by hand)
+piper-tts 1.9.2 piper_tts-1.9.2.tar.gz cc3504e9e0d2e38e24526830a665a62b50e9e428787f0bf8aecde59f3243593e https://files.pythonhosted.org/packages/00/f2/633a801ee423c0d8c37f7e18ef9499c1b4fd86bd17e67bcfd4c4801a69e4/piper_tts-1.9.2.tar.gz
+pyte 0.8.2 pyte-0.8.2.tar.gz 5af970e843fa96a97149d64e170c984721f20e52227a2f57f0a54207f08f083f https://files.pythonhosted.org/packages/ab/ab/b599762933eba04de7dc5b31ae083112a6c9a9db15b01d3109ad797559d9/pyte-0.8.2.tar.gz
+av 19.1.0 av-19.1.0.tar.gz ad3b5d28670c1fe1ea8d4754f723ed9a05748fc882ff1af41455c9c76e6262b8 https://files.pythonhosted.org/packages/63/8f/2fde0455ca6da60fbb9a6f0e0d6b90f969ebd017207ffe83f4b5991513aa/av-19.1.0.tar.gz

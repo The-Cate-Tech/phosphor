@@ -15,7 +15,31 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
-## Unreleased
+## 0.19.0 (2026-12-24): Phosphor Local AI, in GNOME Software
+
+**An RPM for Rocky Linux and RHEL 10, in the Phosphor repository.** Add the repository once,
+and **Phosphor Local AI** shows up in GNOME Software with its description, screenshots and
+release notes; updates arrive with the rest of the system's.
+```bash
+sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm && sudo dnf install phosphor-local-ai
+```
+- One package, about 200 MB, with its own Python 3.12 and Qt 6.12. It installs on a fresh
+  Rocky 10 from BaseOS and AppStream alone (no EPEL, no CRB) and was tested exactly that way.
+  The command is still `phosphor`; settings, chats and models are where they always were.
+- Built by GitHub in a Rocky 10 container from the tag, installed and started there before the
+  release gets it; the release's `SHA256SUMS` covers it, and the repository signs it.
+- The source of everything inside is `phosphor-0.19.0-vendored.tar` on the release, which also
+  rebuilds the RPM with no network (`rpmbuild -tb`). How it's made and checked:
+  [docs/PACKAGING.md](docs/PACKAGING.md).
+- In the RPM, the update button says updates come through Software or `sudo dnf upgrade`, and
+  asks GitHub nothing; `/menu add` says the menu entry is already there.
+- `./install.sh --uninstall` takes an `install.sh` copy out again (settings, chats and models
+  stay). Do it before moving to the RPM, or the old `phosphor` command comes first and the app
+  grid shows two.
+- A proper desktop entry, metainfo and icons under the app ID `io.github.the_cate_tech.Phosphor`,
+  so GNOME matches the window to its icon.
+- Piper's voices load through `piper_tts`, the module name Piper 1.9 moved to (the old one stops
+  working in Piper 2.0).
 
 **The Windows port, stage 1** (no Windows release yet). Phosphor's code now runs, and its
 test suite passes, on Windows as well as Linux; nothing changes for Linux users.
