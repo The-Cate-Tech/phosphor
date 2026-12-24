@@ -162,6 +162,11 @@ jobs:
           chmod +x dist/*.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --version
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpm
+          path: dist/
+
       - name: Names without the version
         # /releases/latest/download/Phosphor-x86_64.AppImage always gives the newest: the
         # README links it. Same bytes as the versioned file, in SHA256SUMS too.
