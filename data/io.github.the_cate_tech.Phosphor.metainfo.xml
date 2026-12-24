@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (C) 2026 Dennis Godowsky. The listing itself is CC0-1.0, so stores may copy it. -->
+<component type="desktop-application">
+  <id>io.github.the_cate_tech.Phosphor</id>
+  <name>Phosphor Local AI</name>
+  <summary>Chat, talk and draw with offline AI</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.the_cate_tech">
+    <name>Dennis Godowsky (Cate-Tech)</name>
+  </developer>
+  <launchable type="desktop-id">io.github.the_cate_tech.Phosphor.desktop</launchable>
+  <provides>
+    <binary>phosphor</binary>
+  </provides>
+  <description>
+    <p>
+      Phosphor lets you talk to an AI model, type to it, or have it draw pictures, all on your own
+      computer. "Local" means the AI itself runs here, on your processor and graphics card: your
+      words, your voice, your files and the answers never leave this machine, there is no account
+      and nothing to subscribe to, and it keeps working with the internet unplugged.
+    </p>
+    <p>Who it is for:</p>
+    <ul>
+      <li>Anyone who wants an AI assistant without sending their conversations to a company</li>
+      <li>Writers and students: drafts, summaries and study help, with your documents kept private</li>
+      <li>Small businesses with private data that must not go to a cloud service</li>
+      <li>People who prefer to speak: hold one key, talk, and hear the answer read aloud</li>
+      <li>Role-players and storytellers, with character cards and saved stories</li>
+      <li>Tinkerers who want to see exactly how fast each model runs on their hardware</li>
+    </ul>
+    <p>
+      Phosphor helps you pick and download a free model that suits your computer, then runs it with
+      llama.cpp. It shows what your graphics memory is doing, measures speed, and explains why a
+      model is fast or slow. A built-in manual, which the AI can read too, explains every part.
+    </p>
+    <p>
+      Web search and other online tools stay off unless you switch them on, and Phosphor tells you
+      what each one sends before it does. There is no telemetry.
+    </p>
+  </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A conversation on the full panel, with the model's speed after each answer</caption>
+      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor/main/data/screenshots/phosphor-panel.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The Simple view: a plain chat window with a microphone button</caption>
+      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor/main/data/screenshots/phosphor-simple.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Choosing a model: each one is explained in plain words, and Pick for me chooses one that fits this computer</caption>
+      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor/main/data/screenshots/phosphor-picker.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/The-Cate-Tech/phosphor</url>
+  <url type="bugtracker">https://github.com/The-Cate-Tech/phosphor/issues</url>
+  <url type="vcs-browser">https://github.com/The-Cate-Tech/phosphor</url>
+  <url type="help">https://github.com/The-Cate-Tech/phosphor/blob/main/phosphor/manual.md</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#8ff0b5</color>
+    <color type="primary" scheme_preference="dark">#17613c</color>
+  </branding>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>AI</keyword>
+    <keyword>LLM</keyword>
+    <keyword>chat</keyword>
+    <keyword>voice assistant</keyword>
+    <keyword>offline</keyword>
+    <keyword>private</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>voice</control>
+  </recommends>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.19.0" date="2026-12-24">
+      <description>
+        <p>Phosphor comes to the Phosphor repository: install and update it from GNOME Software or dnf on Rocky Linux and RHEL 10.</p>
+        <ul>
+          <li>Listed as Phosphor Local AI; the command is still phosphor</li>
+          <li>Updates come through your software store; the update button says so</li>
+          <li>Groundwork for a Windows version, with no change for Linux</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -16,6 +16,9 @@
 #                                this machine into ~/Phosphor/models
 #   ./install.sh --no-archive    don't keep a copy of the llama.cpp download (and its
 #                                source) in ~/Phosphor/engines: for a small disk
+#   ./install.sh --uninstall     take this install out again (the app, its menu entry, icons
+#                                and command), keeping your settings, chats and models: do this
+#                                before switching to the RPM from the Phosphor repository
 #   PHOSPHOR_SKIP_DOWNLOADS=1 ./install.sh   skip the voice, Whisper and llama.cpp downloads
 #   PHOSPHOR_SEARXNG=yes|no ./install.sh  answer the private-search question ahead of time
 #
@@ -40,6 +43,7 @@ WHISPER="${PHOSPHOR_WHISPER:-small.en}"
 GPU_WHISPER=auto
 LLAMA=auto
 STARTER=0
+UNINSTALL=0
 for arg in "$@"; do
     case "$arg" in
         --gpu-whisper) GPU_WHISPER=1 ;;
@@ -47,10 +51,37 @@ for arg in "$@"; do
         --llama=*) LLAMA="${arg#--llama=}" ;;
         --starter) STARTER=1 ;;
         --no-archive) export PHOSPHOR_LLAMA_NOARCHIVE=1 ;;
-        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+        --uninstall) UNINSTALL=1 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg"; exit 2 ;;
     esac
 done
+
+if [ "$UNINSTALL" = 1 ]; then
+    # Only what this script wrote, and only where it is recognisably ours. Settings
+    # (~/.config/phosphor), chats, benchmarks, models (~/Phosphor) and llama.cpp builds stay.
+    gone=()
+    if [ -f "$BIN/phosphor" ] && grep -q "$VENV/bin/phosphor" "$BIN/phosphor"; then
+        rm -f "$BIN/phosphor"; gone+=("$BIN/phosphor")
+    fi
+    if [ -f "$APPS/phosphor.desktop" ] && grep -q "Exec=$BIN/phosphor" "$APPS/phosphor.desktop"; then
+        rm -f "$APPS/phosphor.desktop"; gone+=("$APPS/phosphor.desktop")
+    fi
+    for icon in "$ICONS/scalable/apps/phosphor.svg" "$ICONS/256x256/apps/phosphor.png" \
+                "$ICONS/48x48/apps/phosphor.png" "$DATA/phosphor.svg"; do
+        [ -f "$icon" ] && { rm -f "$icon"; gone+=("$icon"); }
+    done
+    [ -d "$VENV" ] && { rm -rf "$VENV"; gone+=("$VENV"); }
+    command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "$ICONS" 2>/dev/null || true
+    if [ ${#gone[@]} -eq 0 ]; then
+        echo "Nothing to take out: install.sh's Phosphor isn't on this computer."
+    else
+        printf 'Took out: %s\n' "${gone[@]}"
+        echo "Your settings, chats and models are still there."
+    fi
+    exit 0
+fi
 export HF_HUB_DISABLE_TELEMETRY=1
 
 say() { printf '\n\033[32m==>\033[0m %s\n' "$*"; }

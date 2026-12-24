@@ -9,8 +9,12 @@ from pathlib import Path
 
 class PiperTTS:
     def __init__(self, cfg: dict) -> None:
-        from piper import PiperVoice
-        from piper.config import SynthesisConfig
+        try:  # piper-tts 1.9 renamed its module; the old name goes in 2.0
+            from piper_tts import PiperVoice
+            from piper_tts.config import SynthesisConfig
+        except ImportError:
+            from piper import PiperVoice
+            from piper.config import SynthesisConfig
 
         from .. import voices
 

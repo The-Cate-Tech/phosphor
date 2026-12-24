@@ -1373,3 +1373,51 @@ guessed output.
   and stop paths run on both. GitHub's Windows machines have no GPU, microphone or speakers:
   those are tested by hand on a real Windows PC before a Windows release.
 
+
+## 0.19.0: the RPM
+
+- **Rocky Linux and RHEL 10 with GNOME first, through GNOME Software.** That is where Phosphor
+  is used, and the Phosphor suite has one dnf repository that GNOME Software lists once it's
+  added. An RPM there gets updates the way the rest of the system does, so the user never
+  has to think about Phosphor's own updater. Windows waits until the RPMs across the suite
+  are right.
+- **Listed as "Phosphor Local AI", package `phosphor-local-ai`, command still `phosphor`.** The
+  repository's standards want every app named "Phosphor" plus what it is, so plain
+  "Phosphor" would fail the audit. "Local AI" says the one thing that matters: it runs on
+  this computer. The description explains that, and who it's for, in plain words. The
+  command stays `phosphor` so nothing anyone learnt changes.
+- **One package with its own Python and Qt, not a split into system packages.** PySide6,
+  faster-whisper, CTranslate2, Piper and onnxruntime aren't in BaseOS or AppStream, and the
+  repository requires nothing outside them (EPEL and CRB only as Recommends). Packaging
+  each of those separately would be a distribution's worth of work, and it would need
+  repositories most users don't have. Bundling, as Phosphor Calculator does, works on a
+  fresh install. The price is size (about 200 MB) and that security fixes to the bundled
+  parts come with Phosphor's releases, not the system's: so the bundle is pinned with hashes
+  and relocked each release (`scripts/lock-bundle.sh`).
+- **Only Qt's widgets parts.** The wheel's QML, Quick, SQL drivers and the rest would each add
+  system libraries to the Requires, some from outside AppStream (Oracle's and MySQL's client
+  libraries). Phosphor uses none of them. An allow-list (`KEEP_LIBS`) rather than a
+  deny-list, so a new Qt doesn't bring new dependencies in unnoticed.
+- **Requires listed by soname by hand, measured, not guessed.** The bundled libraries are
+  hidden from rpm's generator so they neither provide nor require anything. The list of
+  what the bundle loads from the system is made with `readelf` on the built bundle and
+  checked by installing each soname in a clean Rocky 10 (docs/PACKAGING.md). espeak-ng is a
+  hard requirement because AppStream has it on 10; the fallback voice should never be missing.
+- **Built by GitHub, in public, from the tag, in a Rocky 10 container,** like the AppImage, and
+  installed and started there before the release has it. The maintainer's computer only
+  signs it for the repository (`phosphor-packages add phosphor`), which is the step a stolen
+  GitHub account can't do.
+- **The RPM's source is its vendored tarball.** It is the spec's `Source0`, it is on every
+  release, and it holds the exact wheels plus the source packages of the GPL and LGPL parts,
+  so the GPL's source requirement is met by the same file that rebuilds the RPM offline.
+- **The update button stays, and says where updates come from.** An RPM user who clicks the
+  version number is told that updates come through Software or `dnf upgrade`; Phosphor asks
+  GitHub nothing (`phosphor/howinstalled.py`). Two updaters fighting over one install would
+  be worse than none.
+- **`install.sh --uninstall`.** A copy from `install.sh` in `~/.local/bin` comes before
+  `/usr/bin` on the PATH and puts a second Phosphor in the app grid, so moving to the RPM
+  needs a clean way out. It removes only what the installer wrote, and only where it can tell
+  the file is its own; settings, chats and models stay.
+- **piper-tts's new module name.** Piper 1.9 renamed `piper` to `piper_tts` (the old name clashed
+  with a mouse tool's package) and drops the alias in 2.0. Phosphor imports `piper_tts` and
+  falls back to `piper` for older installs; the RPM leaves the alias out.

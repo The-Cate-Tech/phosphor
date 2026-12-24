@@ -18,6 +18,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .. import howinstalled
 from .. import oscompat
 from .. import __version__, brand, compare, doctor, firstrun, getmodel, hardware, importer, \
     journal, learn, llamacpp, models, testlog
@@ -880,6 +881,10 @@ class Commands:
                      "Nothing to take out: the AppImage hasn't added itself to this computer.")
             return
         if verb == "add":
+            if app is None and howinstalled.kind() == howinstalled.RPM:
+                self.say("Phosphor Local AI came from the Phosphor repository, so it is already "
+                         "in your app menu and the phosphor command works in any terminal.")
+                return
             if app is None:
                 self.say("Only the AppImage adds itself here. install.sh already made the menu "
                          "entry and the phosphor command; run ./install.sh again to restore "
@@ -1666,7 +1671,7 @@ class Commands:
                 lines.append(f"      {p.name:<40} {p.size_gb:5.1f} GB")
         exe = llamacpp.server_binary(self.win.cfg)
         engine = (f"llama-server: {exe} ({llamacpp.backend_of(exe)} build)" if exe else
-                  ("llama-server: not installed (/setup fetches it)" if os.environ.get("PHOSPHOR_APPIMAGE") else "llama-server: not installed (run install.sh again)"))
+                  ("llama-server: not installed (/setup fetches it)" if howinstalled.self_contained() else "llama-server: not installed (run install.sh again)"))
         self.out("## YOUR MODEL FOLDERS\n" + "\n".join(lines) + "\n  " + engine)
         self.say("To add a model: /get fetches a small free one; /import brings over what "
                  "LM Studio or Alpaca have; or put any .gguf in the folder and /folder scan. "

@@ -40,7 +40,55 @@ permissions:
   contents: write  # to create the Release and upload its files; nothing else
 
 jobs:
+  # The RPM for Rocky Linux and RHEL 10, built in a Rocky 10 container from the same tag, with no
+  # network once its parts are fetched (docs/PACKAGING.md). The release step below puts it, and the
+  # vendored tarball it is built from, beside the AppImage and in the same SHA256SUMS. The Phosphor
+  # repository (`phosphor-packages add phosphor`) takes it from there and signs it.
+  rpm:
+    runs-on: ubuntu-24.04
+    container: rockylinux/rockylinux:10
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Build tools (all from BaseOS and AppStream)
+        run: |
+          dnf install -y -q --setopt=install_weak_deps=False git-core rpm-build python3 python3-pip \
+            curl tar gzip binutils desktop-file-utils libappstream-glib appstream \
+            mesa-libGL mesa-libEGL fontconfig libxkbcommon dbus-libs findutils
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: The vendored tarball (the only step that fetches anything)
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash build-aux/make-dist.sh
+
+      - name: Build the RPM
+        run: |
+          V="${TAG#v}"
+          rpmbuild -tb --define "_topdir $PWD/build/rpm" "dist/phosphor-$V-vendored.tar"
+          mkdir -p out && cp build/rpm/RPMS/x86_64/*.rpm "dist/phosphor-$V-vendored.tar" out/
+          ls -la out
+
+      - name: Install it, start it, take it out again
+        run: |
+          dnf install -y -q out/phosphor-local-ai-*.x86_64.rpm
+          phosphor --version
+          rpm -V phosphor-local-ai
+          appstreamcli validate --no-net /usr/share/metainfo/io.github.the_cate_tech.Phosphor.metainfo.xml
+          dnf remove -y -q phosphor-local-ai
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm
+          path: out/
+          retention-days: 3
+
   appimage:
+    needs: rpm
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
@@ -65,6 +113,8 @@ jobs:
             echo "|---|---|---|"
             echo "| [\`Phosphor-$V-x86_64.AppImage\`]($R/Phosphor-$V-x86_64.AppImage) | **Phosphor**, the desktop app: one file, nothing to install | 64-bit Intel/AMD Linux (Rocky, Fedora, Ubuntu, Mint, Debian, Arch…) |"
             echo "| \`Phosphor-$V-sources.tar\` | the source of everything inside the AppImage, as the GPL asks | |"
+            echo "| \`phosphor-local-ai-$V-1.el10.x86_64.rpm\` | **Phosphor Local AI** as an RPM. Easiest through the Phosphor repository (below), which signs it and brings updates | Rocky Linux and RHEL 10 with GNOME |"
+            echo "| \`phosphor-$V-vendored.tar\` | the RPM's source: Phosphor, the exact parts inside, and the source packages of the GPL and LGPL ones (\`rpmbuild -ta\` rebuilds the RPM from it) | |"
             echo "| \`SHA256SUMS\` | checksums of all of the above | |"
             echo "| \`Phosphor-x86_64.AppImage.minisig\` | its signature (minisign), added a few minutes after the build; Phosphor's update button checks it | |"
             echo
@@ -77,6 +127,14 @@ jobs:
             echo '```'
             echo
             echo "On its first start it asks before fetching anything (llama.cpp, the voice, Whisper's model). The full install from source (\`./install.sh\`, with CUDA for Whisper) is in the README."
+            echo
+            echo "### Rocky Linux and RHEL 10: from GNOME Software"
+            echo
+            echo "Add the Phosphor repository once, then search Software for **Phosphor Local AI** (updates come with your other updates):"
+            echo
+            echo '```bash'
+            echo "sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm && sudo dnf install phosphor-local-ai"
+            echo '```'
             echo
             echo "### On the phone"
             echo
@@ -118,7 +176,7 @@ jobs:
         run: |
           curl -fsSL -o "dist/phosphor-$TAG.tar.gz" \
             "https://github.com/${{ github.repository }}/archive/refs/tags/$TAG.tar.gz"
-          ( cd dist && sha256sum *.AppImage *-sources.tar "phosphor-$TAG.tar.gz" > SHA256SUMS )
+          ( cd dist && sha256sum *.AppImage *-sources.tar *.rpm *-vendored.tar "phosphor-$TAG.tar.gz" > SHA256SUMS )
           rm "dist/phosphor-$TAG.tar.gz"  # GitHub already offers it on the release page
           cat dist/SHA256SUMS
 

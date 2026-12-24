@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from .. import howinstalled
 from .. import __version__, brand, firstrun, gguf_info, hardware, learn, llamacpp, models, placement, \
     testlog
 from .. import bench as benchmark
@@ -1696,7 +1697,7 @@ class MainWindow(QMainWindow):
         needs = self.commands.setup_needs()
 
         def after_welcome() -> None:
-            if needs and os.environ.get("PHOSPHOR_APPIMAGE"):
+            if needs and howinstalled.self_contained():  # the RPM and the AppImage
                 QTimer.singleShot(300, lambda: self.offer_setup(needs))
             elif needs and any(k == "engine" for k, _ in needs):
                 self.term.chat_print("The engine (llama.cpp) isn't here yet: /setup fetches "
@@ -2607,7 +2608,9 @@ class MainWindow(QMainWindow):
         b.setText(f"v{__version__}")
         b.setCursor(Qt.PointingHandCursor)
         b.setAutoRaise(True)
-        b.setToolTip(f"Phosphor {__version__}. Click to check GitHub for a newer version "
+        b.setToolTip(f"Phosphor {__version__}. Updates come through GNOME Software or dnf."
+                     if howinstalled.kind() == howinstalled.RPM else
+                     f"Phosphor {__version__}. Click to check GitHub for a newer version "
                      "(only when you click; /update does the same).")
         b.clicked.connect(self.version_clicked)
         self._update_state = "idle"  # idle, checking, fresh, downloading, ready
@@ -2639,6 +2642,11 @@ class MainWindow(QMainWindow):
 
     def check_for_update(self, then_install: bool = False) -> None:
         from .. import updater
+        if howinstalled.kind() == howinstalled.RPM:
+            # the RPM updates through GNOME Software and dnf, like every other app: nothing
+            # to ask GitHub, and nothing here may replace files dnf owns (0.19)
+            self.commands.say(howinstalled.RPM_UPDATES)
+            return
         if self._update_state in ("checking", "downloading"):
             return
         self._update_state = "checking"
