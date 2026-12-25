@@ -82,6 +82,11 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.19.1" date="2026-12-25">
+      <description>
+        <p>Click the version number in the corner to ask the Phosphor repository whether a newer Phosphor Local AI is ready. If one is, the corner shows it, and clicking again opens GNOME Software's Updates.</p>
+      </description>
+    </release>
     <release version="0.19.0" date="2026-12-24">
       <description>
         <p>Phosphor comes to the Phosphor repository: install and update it from GNOME Software or dnf on Rocky Linux and RHEL 10.</p>

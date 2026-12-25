@@ -566,8 +566,9 @@ one only when its signature and checksum match, and the old one is kept as
 
 Installed as **Phosphor Local AI** from the Phosphor repository (the RPM on Rocky Linux or
 RHEL)? Then updates come through GNOME Software's Updates, or `sudo dnf upgrade
-phosphor-local-ai`, like your other apps, and the version button says so without asking
-GitHub anything.
+phosphor-local-ai`, like your other apps. Clicking the version in the corner asks the Phosphor
+repository (not GitHub) whether a newer one is ready; if it is, the corner shows ↑ and the
+new number, and clicking again opens Software's Updates.
 
 ### How do I install it on Rocky Linux or RHEL?
 Add the Phosphor repository once (`sudo dnf install

@@ -108,3 +108,39 @@ def test_install_sh_uninstall_leaves_a_command_that_isnt_its_own(tmp_path):
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0
     assert (bin_ / "phosphor").exists()
+
+
+def test_rpm_check_reads_dnf(monkeypatch):
+    """The RPM's update button: dnf's answer becomes the corner's (0.19.1)."""
+    import shutil as _sh
+    monkeypatch.setattr(_sh, "which", lambda name: "/usr/bin/" + name)
+    calls = []
+
+    def fake(args, timeout, answers):
+        calls.append(args)
+        return answers.pop(0)
+
+    answers = [(100, "\nphosphor-local-ai.x86_64   0.19.2-1.el10   phosphor\n", "")]
+    monkeypatch.setattr(howinstalled, "_dnf_check", lambda a, t: fake(a, t, answers))
+    assert howinstalled.rpm_newer_version() == "0.19.2"
+    assert "--enablerepo=phosphor" in calls[0]
+
+    answers[:] = [(0, "", "")]
+    assert howinstalled.rpm_newer_version() is None
+
+    # the Phosphor repository under another name: falls back to every enabled repository
+    calls.clear()
+    answers[:] = [(1, "", "Error: Unknown repo: 'phosphor'"), (0, "", "")]
+    assert howinstalled.rpm_newer_version() is None
+    assert len(calls) == 2 and "--enablerepo=phosphor" not in calls[1]
+
+    answers[:] = [(1, "", "x"), (1, "", "Error: Failed to download metadata for repo 'phosphor'")]
+    with pytest.raises(howinstalled.RpmCheckError, match="Failed to download"):
+        howinstalled.rpm_newer_version()
+
+
+def test_rpm_check_without_dnf(monkeypatch):
+    import shutil as _sh
+    monkeypatch.setattr(_sh, "which", lambda name: None)
+    with pytest.raises(howinstalled.RpmCheckError, match="dnf"):
+        howinstalled.rpm_newer_version()

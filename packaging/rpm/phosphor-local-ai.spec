@@ -20,7 +20,7 @@
 %global srcname phosphor
 
 Name:           phosphor-local-ai
-Version:        0.19.0
+Version:        0.19.1
 Release:        1%{?dist}
 Summary:        Chat, talk and draw with offline AI
 # Phosphor is GPL-3.0-or-later. The rest are the bundled parts (THIRD-PARTY.md); every licence text
@@ -158,5 +158,8 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{appid}.metai
 %{_datadir}/icons/hicolor/*/apps/%{appid}.*
 
 %changelog
+* Fri Dec 25 2026 Dennis Godowsky - 0.19.1-1
+- The version button asks the Phosphor repository for a newer version and opens Software's Updates
+
 * Thu Dec 24 2026 Dennis Godowsky - 0.19.0-1
 - First RPM: Phosphor Local AI in the Phosphor repository, for GNOME Software and dnf

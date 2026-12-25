@@ -17,8 +17,11 @@ Then GNOME Software lists **Phosphor Local AI** (search "Phosphor"), or:
 sudo dnf install phosphor-local-ai
 ```
 
-Updates come with the system's other updates. Phosphor's own update button says so and
-asks GitHub for nothing when it's the RPM (`phosphor/howinstalled.py`).
+Updates come with the system's other updates. Phosphor's own update button (the version in
+the corner) asks the Phosphor repository through `dnf check-update`, never GitHub, when it's
+the RPM, so it says exactly what Software will offer; with an update ready, clicking again
+opens Software's Updates (`phosphor/howinstalled.py`). Every app in the suite should do the
+same.
 
 | | |
 |---|---|

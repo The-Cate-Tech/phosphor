@@ -1421,3 +1421,15 @@ guessed output.
 - **piper-tts's new module name.** Piper 1.9 renamed `piper` to `piper_tts` (the old name clashed
   with a mouse tool's package) and drops the alias in 2.0. Phosphor imports `piper_tts` and
   falls back to `piper` for older installs; the RPM leaves the alias out.
+
+## 0.19.1: the RPM's update button asks the repository
+
+- **The check asks dnf, not GitHub.** What GNOME Software will offer is what is in the Phosphor
+  repository, which can be behind a GitHub release (it is signed and added after). Asking the
+  repository means the button and Software never disagree. It runs `dnf check-update` for
+  `phosphor-local-ai` against the Phosphor repository alone (all enabled repositories only if
+  this system calls it something else), only when the person clicks, with `--assumeno` so a
+  key prompt from some other repository can't hang it. No password: checking installs nothing.
+- **Installing stays in Software.** Phosphor opens Software's Updates rather than running dnf
+  itself, because an install needs the administrator password and Software already asks for it
+  properly. `sudo dnf upgrade phosphor-local-ai` is offered when Software isn't there.
