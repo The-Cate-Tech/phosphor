@@ -15,6 +15,15 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
+## 0.19.1 (2026-12-25): updates you can see
+
+- **The RPM's version button checks for updates.** Click the version in the corner and Phosphor
+  asks the Phosphor repository, through dnf, whether a newer Phosphor Local AI is ready. Only
+  that repository is asked, only when you click, and nothing is installed. If one is ready the
+  corner shows ↑ and the new number; clicking again opens GNOME Software's Updates, where it
+  installs like your other apps. No password is needed to check. `/update` does the same.
+- If the check can't reach the repository it says why and gives the `dnf upgrade` line.
+
 ## 0.19.0 (2026-12-24): Phosphor Local AI, in GNOME Software
 
 **An RPM for Rocky Linux and RHEL 10, in the Phosphor repository.** Add the repository once,

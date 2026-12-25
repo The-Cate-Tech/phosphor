@@ -56,7 +56,7 @@ HELP = """## PHOSPHOR COMMANDS
   /web [on|off]      tools on or off for this model (same as the TOOLS menu's top)
   /net [watch|stop]  what Phosphor and the programs it started are connected to;
                      watch notes every new connection (read here, nothing sent)
-  /update [now]      is a newer Phosphor out? (asks GitHub, only then); now installs it
+  /update [now]      is a newer Phosphor out? (asks GitHub, or the Phosphor repository for the RPM, only then)
   /manual [topic]    CH7: what Phosphor is and how every part works; a topic jumps there
   /read FILE         give the model a text, PDF or Word file
   /fit               which of your models fit in graphics memory

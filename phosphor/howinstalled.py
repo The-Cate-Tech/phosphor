@@ -46,4 +46,58 @@ def describe() -> str:
 
 RPM_UPDATES = (f"This Phosphor was installed from the Phosphor repository, so updates come "
                f"through GNOME Software (Updates) or `sudo dnf upgrade {PACKAGE}`, like your "
-               f"other apps.")
+               f"other apps. Clicking the version in the corner asks the repository whether "
+               f"one is ready.")
+
+
+class RpmCheckError(RuntimeError):
+    pass
+
+
+def _dnf_check(args: list[str], timeout: int) -> tuple[int, str, str]:
+    import subprocess
+    p = subprocess.run(["dnf", "-q", "--assumeno", "check-update", *args, PACKAGE],
+                       capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    return p.returncode, p.stdout, p.stderr
+
+
+def rpm_newer_version(timeout: int = 120) -> str | None:
+    """Ask dnf, when the person clicks the version (0.19.1), whether the Phosphor repository has
+    a newer phosphor-local-ai than the one installed. Only the Phosphor repository is asked, so
+    a slow or broken third-party repository can't stall the answer; it falls back to every
+    enabled repository if this system names the repository differently. Returns the new
+    version, or None when this is the newest. Needs no password: dnf reads its own cache and
+    refreshes the Phosphor repository's index, nothing is installed. --assumeno answers any
+    prompt (a new signing key, say) with no instead of hanging."""
+    import shutil
+    import subprocess
+    if not shutil.which("dnf"):
+        raise RpmCheckError("dnf isn't on this system")
+    try:
+        rc, out, err = _dnf_check(["--refresh", "--disablerepo=*", "--enablerepo=phosphor"], timeout)
+        if rc not in (0, 100):
+            rc, out, err = _dnf_check(["--refresh"], timeout)
+    except subprocess.TimeoutExpired:
+        raise RpmCheckError("dnf took too long to answer (is the network up?)") from None
+    if rc == 0:
+        return None
+    if rc == 100:
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0].split(".")[0] == PACKAGE:
+                return parts[1].split(":")[-1].rsplit("-", 1)[0]  # 0.19.1-1.el10 -> 0.19.1
+        return "a newer version"
+    last = (err or out).strip().splitlines()
+    raise RpmCheckError(last[-1] if last else f"dnf stopped (exit {rc})")
+
+
+def open_software_updates() -> bool:
+    """Open GNOME Software on its Updates page; False when it isn't installed."""
+    import shutil
+    import subprocess
+    exe = shutil.which("gnome-software")
+    if not exe:
+        return False
+    subprocess.Popen([exe, "--mode=updates"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return True

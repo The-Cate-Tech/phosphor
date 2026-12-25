@@ -2608,7 +2608,9 @@ class MainWindow(QMainWindow):
         b.setText(f"v{__version__}")
         b.setCursor(Qt.PointingHandCursor)
         b.setAutoRaise(True)
-        b.setToolTip(f"Phosphor {__version__}. Updates come through GNOME Software or dnf."
+        b.setToolTip(f"Phosphor Local AI {__version__}. Click to ask the Phosphor repository "
+                     "for a newer version (only when you click); updates install through "
+                     "GNOME Software."
                      if howinstalled.kind() == howinstalled.RPM else
                      f"Phosphor {__version__}. Click to check GitHub for a newer version "
                      "(only when you click; /update does the same).")
@@ -2642,12 +2644,23 @@ class MainWindow(QMainWindow):
 
     def check_for_update(self, then_install: bool = False) -> None:
         from .. import updater
-        if howinstalled.kind() == howinstalled.RPM:
-            # the RPM updates through GNOME Software and dnf, like every other app: nothing
-            # to ask GitHub, and nothing here may replace files dnf owns (0.19)
-            self.commands.say(howinstalled.RPM_UPDATES)
-            return
         if self._update_state in ("checking", "downloading"):
+            return
+        if howinstalled.kind() == howinstalled.RPM:
+            # The RPM updates through GNOME Software and dnf, like every other app, and
+            # nothing here may replace files dnf owns (0.19). The check asks the Phosphor
+            # repository through dnf, not GitHub, so it says exactly what Software will
+            # offer (0.19.1).
+            self._update_state = "checking"
+            self._set_version_text("checking…")
+
+            def rpm_work() -> None:
+                try:
+                    newer, error = howinstalled.rpm_newer_version(), ""
+                except howinstalled.RpmCheckError as exc:
+                    newer, error = None, str(exc)
+                self.bridge.call.emit(lambda: self._rpm_checked(newer, error, then_install))
+            threading.Thread(target=rpm_work, daemon=True, name="update-check").start()
             return
         self._update_state = "checking"
         self._set_version_text("checking…")
@@ -2688,8 +2701,46 @@ class MainWindow(QMainWindow):
                               f"https://github.com/The-Cate-Tech/phosphor/releases/tag/"
                               f"v{result.latest}")
 
+    def _rpm_checked(self, newer, error: str, then_install: bool) -> None:
+        self._update_state = "idle"
+        if error:
+            self._set_version_text(f"v{__version__}")
+            self.commands.say(f"Couldn't ask the Phosphor repository: {error}. "
+                              f"In a terminal: sudo dnf upgrade {howinstalled.PACKAGE}")
+            return
+        if newer is None:
+            self._set_version_text("✓ newest")
+            QTimer.singleShot(4000, self.version_btn,
+                              lambda: self._update_state == "idle"
+                              and self._set_version_text(f"v{__version__}"))
+            self.commands.say(f"Phosphor Local AI {__version__} is the newest in the "
+                              "Phosphor repository.")
+            return
+        self._update_state = "fresh"
+        self._update_check = None
+        self._rpm_newer = newer
+        self._set_version_text(f"↑ v{newer}", fresh=True,
+                               tip=f"Phosphor Local AI {newer} is ready (you have {__version__}). "
+                                   "Click to open GNOME Software's Updates.")
+        if then_install:
+            self.offer_update()
+        else:
+            self.commands.say(f"Phosphor Local AI {newer} is ready (you have {__version__}). "
+                              f"Click ↑ v{newer} in the corner to open Software's Updates, or "
+                              f"in a terminal: sudo dnf upgrade {howinstalled.PACKAGE}")
+
     def offer_update(self) -> None:
         from .. import updater
+        if howinstalled.kind() == howinstalled.RPM:
+            if self._update_state != "fresh":
+                self.check_for_update(then_install=True)
+            elif howinstalled.open_software_updates():
+                self.commands.say("Opened GNOME Software's Updates: Phosphor Local AI is in the "
+                                  "list. Restart Phosphor after it updates.")
+            else:
+                self.commands.say("GNOME Software isn't installed here. In a terminal: "
+                                  f"sudo dnf upgrade {howinstalled.PACKAGE}")
+            return
         c = self._update_check
         if c is None:
             self.check_for_update(then_install=True)
