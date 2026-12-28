@@ -73,7 +73,8 @@ def program_env(gpus: list, path: Path | None = None, vulkan_ids: dict | None = 
     CUDA: CUDA_VISIBLE_DEVICES by nvidia-smi's index, with CUDA_DEVICE_ORDER=PCI_BUS_ID
     so CUDA counts the cards the same way nvidia-smi does. Vulkan (llama.cpp's and
     stable-diffusion.cpp's ggml): GGML_VK_VISIBLE_DEVICES, when vulkan_ids (gpu index ->
-    Vulkan number, from llama-server's own list) says which number each card has."""
+    Vulkan number, from llama-server's own list) says which number each card has. ROCm:
+    ROCR_VISIBLE_DEVICES by each AMD card's unique id from the kernel (rocm.py)."""
     off = {c["key"] for c in load(path)}
     if not any(_key(g) in off for g in gpus):
         return {}
@@ -85,6 +86,12 @@ def program_env(gpus: list, path: Path | None = None, vulkan_ids: dict | None = 
     if vulkan_ids:
         on = [vulkan_ids[g.index] for g in gpus if _key(g) not in off and g.index in vulkan_ids]
         env["GGML_VK_VISIBLE_DEVICES"] = ",".join(str(n) for n in sorted(on))
+    if any(g.vendor == "amd" for g in gpus):
+        # ROCm (llama.cpp's ROCm build): by each card's own id, read from the kernel (0.19.2)
+        from . import rocm
+        rocr = rocm.visible_devices([g for g in gpus if _key(g) not in off])
+        if rocr is not None:
+            env["ROCR_VISIBLE_DEVICES"] = rocr
     return env
 
 

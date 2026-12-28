@@ -570,6 +570,15 @@ phosphor-local-ai`, like your other apps. Clicking the version in the corner ask
 repository (not GitHub) whether a newer one is ready; if it is, the corner shows ↑ and the
 new number, and clicking again opens Software's Updates.
 
+### Does Phosphor use ROCm on my AMD card?
+Once ROCm is installed, yes. On Rocky Linux and RHEL 10 it comes from EPEL: `sudo dnf
+install epel-release && sudo dnf install --setopt=install_weak_deps=False rocm-hip hipblas
+rocblas` (about 1.4 GB), then `sudo usermod -aG render,video $USER` and log out and in.
+Then `/llama install rocm`. `/gpu rocm` says whether everything is in place and what is
+missing. Until then Phosphor uses Vulkan, which works on every AMD card with nothing to
+install. Cards like the RX 6600 that ROCm's maths library has no kernels for are run on
+their family's kernels automatically.
+
 ### How do I install it on Rocky Linux or RHEL?
 Add the Phosphor repository once (`sudo dnf install
 https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm`), then search Software

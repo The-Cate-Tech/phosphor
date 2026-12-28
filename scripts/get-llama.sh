@@ -7,11 +7,13 @@
 #   scripts/get-llama.sh            pick for this machine (see below)
 #   scripts/get-llama.sh vulkan     any GPU: NVIDIA, AMD, Intel, integrated (small download)
 #   scripts/get-llama.sh cuda       NVIDIA, fastest there (about 600 MB with its runtime)
-#   scripts/get-llama.sh rocm       AMD Radeon with ROCm support (opt-in, see docs/HARDWARE.md)
+#   scripts/get-llama.sh rocm       AMD with ROCm 7 installed (on Rocky/RHEL 10 from EPEL, see
+#                                   docs/HARDWARE.md); without it, says how and uses vulkan
 #   scripts/get-llama.sh cpu        no GPU at all
 #
 # auto: NVIDIA with driver 570 or newer -> cuda (13.4 for driver 580+ and RTX 20 or newer,
-# 12.8 for older cards or drivers); anything else with Vulkan -> vulkan; otherwise cpu.
+# 12.8 for older cards or drivers); an AMD card with ROCm 7's runtime installed -> rocm;
+# anything else with Vulkan -> vulkan; otherwise cpu.
 # If the chosen build will not start here, the CPU build is used.
 #
 # Environment: PHOSPHOR_LLAMA_TAG  which release: a tag like b12017, "latest" (the newest
@@ -127,6 +129,25 @@ pkg_hint() {  # pkg_hint <dnf> <apt> <pacman> <zypper>: the install command for 
     else echo "install $1 with your package manager"; fi
 }
 # ldconfig is in /sbin on Debian, outside a normal user's PATH
+# llama.cpp's ROCm build brings its own code for each AMD chip but loads AMD's runtime
+# from the system: these three (ROCm 7)
+ROCM_LIBS="libamdhip64.so.7 libhipblas.so.3 librocblas.so.5"
+have_rocm() {
+    local cache so
+    cache="$("$(command -v ldconfig || echo /sbin/ldconfig)" -p 2>/dev/null || true)"
+    for so in $ROCM_LIBS; do
+        case "$cache" in *"$so"*) continue ;; esac
+        ls "/opt/rocm/lib/$so" "/usr/lib64/$so" >/dev/null 2>&1 || return 1
+    done
+}
+amd_compute() {  # an AMD GPU that ROCm's kernel driver (amdkfd) can run work on
+    grep -qsE '^gfx_target_version [1-9]' "${PHOSPHOR_SYS:-/sys}"/class/kfd/kfd/topology/nodes/*/properties
+}
+rocm_hint() {
+    echo "    ROCm 7 isn't installed. On Rocky Linux or RHEL 10 it comes from EPEL (about 1.4 GB):"
+    echo "      sudo dnf install epel-release && sudo dnf install --setopt=install_weak_deps=False rocm-hip hipblas rocblas"
+    echo "    then: sudo usermod -aG render,video \$USER   (log out and in), and run this again."
+}
 have_vulkan() { "$(command -v ldconfig || echo /sbin/ldconfig)" -p 2>/dev/null | grep -q 'libvulkan\.so\.1' || ls /usr/lib*/libvulkan.so.1 /usr/lib/*/libvulkan.so.1 >/dev/null 2>&1; }
 
 choose() {
@@ -141,10 +162,19 @@ choose() {
             elif [ "$drv" -ge 570 ] && [ "$ARCH" = x64 ]; then echo cuda-12.8
             else echo "cuda wanted, but the NVIDIA driver is ${drv:-missing} (570+ needed); using vulkan" >&2; echo vulkan
             fi ;;
-        vulkan|rocm|cpu) echo "$WANT" ;;
+        rocm)
+            # say so before a 300 MB download that can't start (a copy for the archive is fine)
+            if have_rocm || [ -n "${PHOSPHOR_LLAMA_ARCHIVE_ONLY:-}" ]; then echo rocm
+            else
+                { echo "rocm wanted, but:"; rocm_hint; } >&2
+                if have_vulkan; then echo "    using vulkan meanwhile" >&2; echo vulkan
+                else echo cpu; fi
+            fi ;;
+        vulkan|cpu) echo "$WANT" ;;
         auto)
             if [ "$drv" -ge 580 ]; then echo cuda-13.5
             elif [ "$drv" -ge 570 ] && [ "$ARCH" = x64 ]; then echo cuda-12.8
+            elif [ "$ARCH" = x64 ] && amd_compute && have_rocm; then echo rocm
             elif have_vulkan; then echo vulkan
             else echo cpu
             fi ;;
@@ -309,6 +339,7 @@ install_build() {  # backend -> 0 if llama-server runs afterwards
         case "$why" in
             *libgomp.so.1*) echo "    it needs OpenMP's library: $(pkg_hint libgomp libgomp1 gcc-libs libgomp1)" ;;
             *libvulkan.so.1*) echo "    it needs the Vulkan loader: $(pkg_hint vulkan-loader libvulkan1 vulkan-icd-loader libvulkan1)" ;;
+            *libamdhip64*|*libhipblas*|*librocblas*) rocm_hint ;;
         esac
         rm -rf "$dest"
         return 1
@@ -382,7 +413,15 @@ done
 devices="$("$ROOT/current/llama-server" --list-devices 2>/dev/null || true)"
 printf '%s\n' "$devices" | sed 's/^/  /'
 if [[ "$(basename "$(readlink -f "$ROOT/current")")" != *-cpu ]] && ! printf '%s' "$devices" | grep -q ': '; then
-    say "this build sees no graphics card, so models will run on the CPU. Check the GPU driver"
-    say "and the Vulkan loader (vulkan-loader / libvulkan1 / vulkan-icd-loader), then run:"
-    say "  $0 $WANT"
+    case "$(basename "$(readlink -f "$ROOT/current")")" in
+        *-rocm)
+            say "the ROCm build sees no AMD card, so models will run on the CPU. Usually this user"
+            say "can't open /dev/kfd: sudo usermod -aG render,video \$USER, then log out and in."
+            say "If /dev/kfd doesn't exist, the amdgpu driver isn't running for this card."
+            say "Phosphor's /gpu rocm checks each of these. Then run: $0 $WANT" ;;
+        *)
+            say "this build sees no graphics card, so models will run on the CPU. Check the GPU driver"
+            say "and the Vulkan loader (vulkan-loader / libvulkan1 / vulkan-icd-loader), then run:"
+            say "  $0 $WANT" ;;
+    esac
 fi

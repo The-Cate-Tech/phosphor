@@ -702,6 +702,7 @@ class Server:
         self.exit_code: int | None = None
         self._lock = threading.Lock()
         self.on_line = None  # optional callback(str) for the CRT
+        self._notes: list[str] = []  # Phosphor's own lines, shown before the engine's first
 
     def start(self) -> None:
         env = dict(os.environ)
@@ -710,6 +711,14 @@ class Server:
         # .exe by itself
         if not oscompat.WINDOWS:
             env["LD_LIBRARY_PATH"] = exe_dir + os.pathsep + env.get("LD_LIBRARY_PATH", "")
+            if backend_of(self.cmd[0]) == "rocm":
+                # cards whose chip rocBLAS has no kernels for run on their family's (0.19.2)
+                from . import rocm
+                extra = rocm.launch_env(env)
+                env.update(extra)
+                for k, v in extra.items():
+                    self._notes.append(f"[phosphor] {k}={v}: this AMD card's chip has no "
+                                       "rocBLAS kernels of its own, so it uses its family's")
         self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, text=True, errors="replace",
                                      env=env, bufsize=1, **oscompat.own_group())
@@ -721,6 +730,17 @@ class Server:
         assert self.proc is not None and self.proc.stdout is not None
         for line in self.proc.stdout:
             line = line.rstrip("\n")
+            # Phosphor's notes (the ROCm override) go out with the engine's first line, by
+            # which time the window is listening; they stay in the log after that
+            notes, self._notes = self._notes, []
+            for note in notes:
+                with self._lock:
+                    self.lines.append(note)
+                if self.on_line is not None:
+                    try:
+                        self.on_line(note)
+                    except Exception:
+                        pass
             with self._lock:
                 self.lines.append(line)
                 if len(self.lines) > LOG_LINES:

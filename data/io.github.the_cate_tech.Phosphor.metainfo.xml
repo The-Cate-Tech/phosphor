@@ -82,6 +82,11 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.19.2" date="2026-12-28">
+      <description>
+        <p>AMD's ROCm on Rocky Linux and RHEL 10: Phosphor checks whether ROCm is ready and says exactly what is missing, switches to the ROCm engine with one command, and runs cards like the RX 6600 that ROCm's maths library has no kernels for.</p>
+      </description>
+    </release>
     <release version="0.19.1" date="2026-12-25">
       <description>
         <p>Click the version number in the corner to ask the Phosphor repository whether a newer Phosphor Local AI is ready. If one is, the corner shows it, and clicking again opens GNOME Software's Updates.</p>

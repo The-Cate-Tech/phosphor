@@ -46,6 +46,7 @@ HELP = """## PHOSPHOR COMMANDS
   /menu [add|remove] Phosphor in your app menu and the phosphor command (AppImage)
   /engines [names]   which engines MODEL shows: phosphor, lmstudio...
   /llama [update]    Phosphor's llama.cpp: which build, update, go back, archive, settings
+  /llama install k   switch the kind of build: rocm, vulkan, cuda, cpu (keeps the release)
   /task [name|off]   chat, write, code, study or story (the buttons under the input)
   /persona [name]    plain, assistant, creative, teacher or coach
   /temp [0-2]        how adventurous the answers are
@@ -69,6 +70,7 @@ HELP = """## PHOSPHOR COMMANDS
   /card [pick]       your last benchmark as a picture (pick: choose the folder)
   /gpu [n|all|cpu]   your graphics cards, or run the folder model on one
   /gpu off|on n      switch a card off for Phosphor (its engine, Strata, Whisper)
+  /gpu rocm          is AMD's ROCm ready here? (runtime, access, kernels for each card)
   /mtp [on|off|1-4]  multi-token prediction: faster answers from models with MTP heads
   /font [screen|ui] name   the screen's or the interface's font; /font size 14
   /context [n]       context size for a folder model (0 = its default)
@@ -246,7 +248,7 @@ class Commands:
             "/theme": list(theme.ORDER),
             "/card": ["pick"],
             "/look": list(theme.ORDER),
-            "/gpu": ["all", "cpu", "auto", "off", "on"] + [str(g.index) for g in self.win.hw.gpus],
+            "/gpu": ["all", "cpu", "auto", "off", "on", "rocm"] + [str(g.index) for g in self.win.hw.gpus],
             "/moe": ["0", "all"],
             "/mtp": ["on", "off", "auto", "1", "2", "3", "4"],
             "/font": ["screen", "ui", "size", "reset"],
@@ -1378,6 +1380,15 @@ class Commands:
         if words and words[0] in ("off", "on"):
             self._gpu_switch(words[0] == "off", words[1:])
             return
+        if a == "rocm":  # is ROCm ready on this machine, and if not, what's missing (0.19.2)
+            from .. import rocm
+            st = rocm.status()
+            self.out("## ROCm (AMD)\n" + "\n".join("  " + ln for ln in st.lines()))
+            exe = llamacpp.server_binary(self.win.cfg)
+            if st.ready and exe and llamacpp.backend_of(exe) != "rocm":
+                self.say("ROCm is ready but the engine is the "
+                         f"{llamacpp.backend_of(exe)} build. /llama install rocm switches.")
+            return
         if not a:
             lines = []
             for g in hw.gpus:
@@ -2337,9 +2348,34 @@ class Commands:
         if verb in ("settings", "window", "builds"):
             self.win.open_engine_settings()
             return
+        if verb == "install" and len(words) > 1:  # another kind of build (0.19.2)
+            kind = words[1].lower()
+            if kind not in ("rocm", "vulkan", "cuda", "cpu", "auto"):
+                self.out("/llama install rocm, vulkan, cuda, cpu or auto.", "error")
+                return
+            if kind == "rocm":
+                from .. import rocm
+                st = rocm.status()
+                if not st.agents:
+                    self.out("No AMD card with ROCm's compute driver here, so the ROCm build "
+                             "would find nothing to run on. /llama install vulkan works on "
+                             "any card.", "error")
+                    return
+                if st.missing:  # say so before a 300 MB download that can't start
+                    self.out("## ROCm isn't installed yet\n" + "\n".join(
+                        "  " + ln for ln in st.lines()) + "\nInstall it, then /llama install "
+                        "rocm again.", "error")
+                    return
+                for ln in st.lines():
+                    if "can't open /dev/kfd" in ln or "no safe stand-in" in ln:
+                        self.say(ln)
+            cur = next((b for b in llamabuilds.installed() if b.current), None)
+            self.llama_job(cur.tag if cur else "pinned", backend=kind)
+            return
         if verb:
             self.out("Use /llama, /llama update, /llama use b12017, /llama use pinned, "
-                     "/llama archive, /llama check on|off|now or /llama settings.", "error")
+                     "/llama install rocm|vulkan|cuda|cpu, /llama archive, /llama check "
+                     "on|off|now or /llama settings.", "error")
             return
         # read off the window's thread: the archive and your models may be on a drive
         # that is asleep, or on a NAS, and the window must not wait for it to wake
@@ -2410,7 +2446,8 @@ class Commands:
             lines.append("  marked     " + ", ".join(f"{n} {k}" for k, n in marks.items()))
         return lines
 
-    def llama_job(self, tag: str, archive_only: bool = False, listener=None) -> bool:
+    def llama_job(self, tag: str, archive_only: bool = False, listener=None,
+                  backend: str | None = None) -> bool:
         """Run get-llama.sh in the background: switch to `tag` (or only archive it). Its
         lines go to CH2 and to `listener` (the settings window)."""
         win = self.win
@@ -2423,7 +2460,7 @@ class Commands:
             return False
         builds = llamabuilds.installed()
         cur = next((b for b in builds if b.current), None)
-        backend = llamabuilds.backend_arg(cur)
+        backend = backend or llamabuilds.backend_arg(cur)
         before = cur.label if cur else ""
         what = "keeping a copy of" if archive_only else "switching to"
         # Swapping the engine under a running model can crash it, and the new build's
@@ -2572,6 +2609,9 @@ class Commands:
                  "last": last, "bench": bench, "battery": battery,
                  "lmstudio_loaded": loaded, "strata_running": strata,
                  "thinks": bool(prof.thinks if prof else False)}
+            if d["backend"] == "rocm":
+                from .. import rocm
+                d["rocm"] = rocm.status()
             findings = doctor.diagnose(d)
             head = (win.current_model_name() or "no model") + (
                 f" on {win.device_label()}" if win.device_label() else "")

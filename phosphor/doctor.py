@@ -90,7 +90,8 @@ def diagnose(d: dict) -> list[Finding]:
     live_gpus (fresh GPU readings), placement (placement.Placement), report (LoadReport),
     n_ctx, backend (cuda|vulkan|rocm|cpu), device (what the user picked), last (the last
     turn's stats), bench (the last bench summary dict), battery (True/False/None),
-    lmstudio_loaded (models LM Studio holds), strata_running, thinks (bool)."""
+    lmstudio_loaded (models LM Studio holds), strata_running, thinks (bool), rocm
+    (rocm.Status, when the ROCm build is in use)."""
     out: list[Finding] = []
     engine = d.get("engine") or ""
     hw = d.get("hw")
@@ -285,6 +286,32 @@ def diagnose(d: dict) -> list[Finding]:
             "Every word needs the whole model read once, so memory speed sets the ceiling. "
             "Small models land well below it because each word also carries a fixed cost "
             "of launching the work; bigger models get closer."))
+    # ---- ROCm (0.19.2): the ROCm build on a machine where ROCm can't run it
+    st = d.get("rocm")
+    if d.get("backend") == "rocm" and st is not None:
+        from . import rocm as _rocm
+        if not st.agents:
+            out.append(Finding("fix", "The ROCm build has no AMD card to run on",
+                               "Everything runs on the processor instead.",
+                               "/llama install vulkan, or /llama install cuda for NVIDIA."))
+        if st.missing:
+            out.append(Finding("fix", "ROCm's runtime isn't installed",
+                               "llama.cpp's ROCm build loads " + ", ".join(st.missing)
+                               + " from the system, and they're missing.",
+                               _rocm.INSTALL_RHEL + "  (or /llama install vulkan)"))
+        if st.kfd is False:
+            out.append(Finding("fix", "This user can't open the AMD card for compute",
+                               "ROCm works through /dev/kfd, which on Rocky Linux and RHEL "
+                               "belongs to the render group.", _rocm.GROUPS_FIX))
+        if st.unsupported:
+            out.append(Finding("fix", "rocBLAS has no kernels for " + ", ".join(st.unsupported),
+                               "That card's chip has neither its own kernels nor a family "
+                               "member's that could stand in.", "/llama install vulkan"))
+        elif st.override:
+            out.append(Finding("ok", f"ROCm runs with HSA_OVERRIDE_GFX_VERSION={st.override}",
+                               "Your card's chip has no rocBLAS kernels of its own in this "
+                               "ROCm, so Phosphor gives it its family's: AMD's own "
+                               "workaround for these cards."))
     if not out:
         out.append(Finding("ok", "Nothing stands out",
                            "Run /bench full for the link, power and temperature too."))

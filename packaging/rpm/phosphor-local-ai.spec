@@ -20,7 +20,7 @@
 %global srcname phosphor
 
 Name:           phosphor-local-ai
-Version:        0.19.1
+Version:        0.19.2
 Release:        1%{?dist}
 Summary:        Chat, talk and draw with offline AI
 # Phosphor is GPL-3.0-or-later. The rest are the bundled parts (THIRD-PARTY.md); every licence text
@@ -158,6 +158,9 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{appid}.metai
 %{_datadir}/icons/hicolor/*/apps/%{appid}.*
 
 %changelog
+* Mon Dec 28 2026 Dennis Godowsky - 0.19.2-1
+- ROCm on Rocky and RHEL 10: /gpu rocm, /llama install rocm, the gfx override
+
 * Fri Dec 25 2026 Dennis Godowsky - 0.19.1-1
 - The version button asks the Phosphor repository for a newer version and opens Software's Updates
 

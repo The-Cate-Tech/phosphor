@@ -1433,3 +1433,23 @@ guessed output.
 - **Installing stays in Software.** Phosphor opens Software's Updates rather than running dnf
   itself, because an install needs the administrator password and Software already asks for it
   properly. `sudo dnf upgrade phosphor-local-ai` is offered when Software isn't there.
+
+## 0.19.2: ROCm on Rocky and RHEL
+
+- **Don't bundle ROCm, check for it.** llama.cpp's ROCm build needs ROCm 7's runtime, which
+  Rocky and RHEL have only in EPEL, at 1.4 GB. Carrying it in the RPM would make the RPM five
+  times bigger for everyone, NVIDIA owners included, and duplicate what EPEL maintains. So
+  ROCm stays opt-in, Vulkan stays the AMD default until ROCm is installed, and Phosphor says
+  exactly what's missing with the commands to add it.
+- **Not even a Recommends.** dnf installs Recommends by default, which would pull 1.4 GB onto
+  every machine that has EPEL, whether or not it has an AMD card.
+- **Read the kernel, not rocminfo.** Each card's chip (gfx1201 and so on) and unique id come
+  from /sys/class/kfd: no ROCm tools, no root, and it works before ROCm is installed, so the
+  check can say what to install.
+- **The gfx override only when it's safe.** HSA_OVERRIDE_GFX_VERSION applies to every AMD card
+  in the process, so Phosphor sets it only when every card needs that one value or already
+  has kernels in that family, and never over one the person set. A chip with no family
+  member to stand in (Polaris) is told to use Vulkan.
+- **Auto picks ROCm only when it's ready.** Installed runtime plus an AMD card; NVIDIA still
+  gets CUDA. Mixed NVIDIA and AMD stays on whichever build was chosen; Vulkan is the one that
+  sees both.

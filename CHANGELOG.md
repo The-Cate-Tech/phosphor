@@ -15,6 +15,25 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
+## 0.19.2 (2026-12-28): ROCm on Rocky and RHEL
+
+- **ROCm that works on Rocky Linux and RHEL 10.** llama.cpp's ROCm build needs AMD's
+  ROCm 7 runtime, which Rocky and RHEL have only in EPEL. Measured on Rocky 10: it loads
+  against EPEL's ROCm 7.2 with nothing missing. `/gpu rocm` says whether ROCm is ready on
+  this machine and exactly what's missing (the runtime, the `render` group for `/dev/kfd`,
+  rocBLAS kernels for each card), with the commands to fix it.
+- **`/llama install rocm`** (or vulkan, cuda, cpu) switches the kind of build and keeps the
+  release. It refuses to download the 300 MB ROCm build when ROCm isn't installed and says
+  how to install it instead; `get-llama.sh rocm` does the same and uses Vulkan meanwhile.
+- **Picked by itself:** with ROCm installed and an AMD card present, a fresh install and
+  `/llama update` choose the ROCm build. NVIDIA still gets CUDA.
+- **Cards rocBLAS has no kernels for** (RX 6600, 6500, 6400 and the RX 5500) run on their
+  family's kernels: Phosphor sets `HSA_OVERRIDE_GFX_VERSION` when it starts the engine,
+  only when every AMD card agrees, never over your own value, and says so on CH1.
+- `/gpu off` hides an AMD card from ROCm too, by its own id. The doctor (`/why`) reports
+  ROCm problems. The hint after installing a ROCm build that sees no card names the real
+  causes (the render group, the amdgpu driver) instead of the Vulkan loader.
+
 ## 0.19.1 (2026-12-25): updates you can see
 
 - **The RPM's version button checks for updates.** Click the version in the corner and Phosphor

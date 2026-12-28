@@ -26,10 +26,10 @@ again switches.
 | NVIDIA RTX 20, GTX 16 (Turing) | 2018–19 | CUDA 13.4 | Turing (compute 7.5) is the oldest CUDA 13 runs on |
 | NVIDIA GTX 10 and older | before 2019 | CUDA 12.8, or Vulkan | CUDA 13 dropped Maxwell, Pascal and Volta; the script picks 12.8 for them (driver 570+) |
 | NVIDIA with a driver older than 570 | | Vulkan | update the driver for CUDA |
-| AMD RX 9000 (RDNA 4) | 2025 | Vulkan | |
-| AMD RX 7000 (RDNA 3) | 2022 | Vulkan; ROCm opt-in | |
-| AMD RX 6000 (RDNA 2) | 2020 | Vulkan | |
-| AMD RX 5000 (RDNA 1) | 2019 | Vulkan | |
+| AMD RX 9000, Radeon AI PRO R9700 (RDNA 4) | 2025 | Vulkan; ROCm once installed | gfx1200/gfx1201: own rocBLAS kernels |
+| AMD RX 7000 (RDNA 3) | 2022 | Vulkan; ROCm once installed | gfx1100–gfx1102: own kernels |
+| AMD RX 6000 (RDNA 2) | 2020 | Vulkan; ROCm once installed | RX 6800/6900 (gfx1030), 6700 (gfx1031): own kernels. RX 6600 (gfx1032), 6400/6500 (gfx1033/1034): Phosphor sets HSA_OVERRIDE_GFX_VERSION=10.3.0 |
+| AMD RX 5000 (RDNA 1) | 2019 | Vulkan; ROCm once installed | RX 5700 (gfx1010): own kernels; RX 5500 (gfx1011/1012): 10.1.0 override or own |
 | AMD integrated: 680M, 780M, 880M/890M, Strix Halo 8060S | 2022–25 | Vulkan | shares system RAM, so it is only as fast as the RAM; the starter models are aimed at these |
 | Intel Arc, Intel integrated | | not supported | the 12th/13th gen iGPU gate below decides whether starter models get listed |
 
@@ -39,10 +39,40 @@ CUDA for generating text, with CUDA ahead on reading long prompts. It needs the 
 loader (`vulkan-loader` on Fedora/Rocky, `libvulkan1` on Mint, `vulkan-icd-loader` on
 Arch); `install.sh` installs it when a card has no other way in.
 
-**ROCm is opt-in** (`./install.sh --llama=rocm`). AMD supports only a short list of
-Radeon cards in ROCm, and the build may need ROCm's runtime installed on the system.
-Check AMD's compatibility list for your exact card first. Vulkan needs none of that,
-which is why it is the default for AMD.
+**ROCm, on Rocky Linux and RHEL 10.** llama.cpp's ROCm build carries its own code for
+every AMD chip from the RX 5000 to the RX 9000, the R9700, the 780M/890M and Strix Halo
+iGPUs and the Instinct cards, but not AMD's runtime: it loads `libamdhip64.so.7`,
+`libhipblas.so.3` and `librocblas.so.5` (ROCm 7) from the system. Rocky's and RHEL's
+BaseOS and AppStream don't have ROCm; EPEL 10 does (ROCm 7.2):
+
+```bash
+sudo dnf install epel-release && sudo dnf install --setopt=install_weak_deps=False rocm-hip hipblas rocblas
+sudo usermod -aG render,video $USER      # then log out and back in
+```
+
+That is about 1.4 GB to download and 2.8 GB installed (90 packages: EPEL's `rocm-hip`
+brings AMD's compiler, git and perl with it). Then `/llama install rocm` in Phosphor, or
+`scripts/get-llama.sh rocm`. Once ROCm is installed and an AMD card is present, a fresh
+install and `/llama update` pick the ROCm build by themselves; NVIDIA beside it still gets
+CUDA. Measured on Rocky 10 (0.19.2): the ROCm build of llama.cpp b12977 loads against
+EPEL's ROCm 7.2 with nothing missing.
+
+`/gpu rocm` says whether ROCm is ready and what's missing: the runtime, permission to open
+`/dev/kfd` (the `render` group on RHEL), and rocBLAS kernels for each card's chip. EPEL's
+rocBLAS has kernels for gfx900, 906, 908, 90a, 942, 950, 1010, 1012, 1030, 1031, 1035,
+1036, 1100–1103, 1150–1153, 1200 and 1201. A chip it lacks runs on its family's first
+chip's kernels when `HSA_OVERRIDE_GFX_VERSION` says so (AMD's own workaround: 10.3.0 for
+the RX 6600, 6500 and 6400); Phosphor sets it when it starts the engine, only when every
+AMD card in the machine agrees on it, and never over a value you set yourself. The doctor
+(`/why`) reports each of these too. A card switched off with `/gpu off` is hidden from
+ROCm by its own id (`ROCR_VISIBLE_DEVICES`).
+
+Vulkan needs none of this and runs on every AMD card from one small download, which is
+why it stays the default until ROCm is installed. ROCm is usually ahead on reading long
+prompts; generating text is close.
+
+**NVIDIA and AMD in one machine:** the CUDA build sees only the NVIDIA cards and the ROCm
+build only the AMD ones. The Vulkan build sees both and can split a model across them.
 
 **CUDA builds are large** (about 600 MB with the CUDA runtime they need). The script
 keeps only the build in use.
@@ -113,7 +143,9 @@ on it (0.15.4, llama.cpp b12977): Qwen4-35B-A3B IQ4_NL split over both cards, al
 on the cards, 62 tok/s; Dolphin 3.0 8B Q4_K_M on the 4070 alone, about 117 tok/s.
 
 **Not in the lab yet**, and needed for the 2019+ claim: an AMD discrete card (RX 6000 or
-7000) for the amdgpu reader with real VRAM and for Vulkan against ROCm; a 12th or 13th
+7000, or an R9700) for the amdgpu reader with real VRAM, ROCm on real hardware (0.19.2
+tested the build, the runtime and every check on Rocky 10 without a card), and Vulkan
+against ROCm; a 12th or 13th
 gen Intel machine for the Intel gate; an RTX 20 or GTX 16 card for the oldest CUDA 13
 generation.
 
