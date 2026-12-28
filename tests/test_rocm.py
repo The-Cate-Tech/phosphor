@@ -123,6 +123,7 @@ def test_rocm_env_from_the_card_switches(monkeypatch, tmp_path):
     assert env["ROCR_VISIBLE_DEVICES"] == "GPU-00000000000000aa"
 
 
+@pytest.mark.skipif(__import__("os").name != "posix", reason="ROCm is Linux; the stand-in is a #! script")
 def test_the_override_reaches_the_engine_and_ch1(monkeypatch, tmp_path):
     """The ROCm build is started with the override, and CH1 is told (0.19.2)."""
     import sys
