@@ -116,7 +116,14 @@ class H(BaseHTTPRequestHandler):
             return
         words = ("A cathode ray tube paints the picture line by line with a beam of electrons "
                  "that sweeps across phosphor dots, which glow as it passes .").split()
-        want = min(int(req.get("max_tokens") or 20), len(words))
+        # FAKE_LLAMA_REPLIES: a JSON file of {question: answer}, for believable pictures
+        script = os.environ.get("FAKE_LLAMA_REPLIES")
+        if script:
+            asked = str((req.get("messages") or [{}])[-1].get("content") or "")
+            for q, a in json.loads(open(script, encoding="utf-8").read()).items():
+                if q in asked:
+                    words = a.split(" ")
+        want = min(int(req.get("max_tokens") or 20), len(words)) if not script else len(words)
         delay = 1.0 / float(os.environ.get("FAKE_LLAMA_TPS", "500"))
         prompt_n = max(1, sum(len(m.get("content") or "") for m in req.get("messages", [])) // 4)
         self.send_response(200)

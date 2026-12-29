@@ -10,7 +10,8 @@ system RAM. The pages, the window and the engine plumbing are the real ones.
 
 QT_QPA_PLATFORM=offscreen python tests/shot_pages.py docs/
 SHOT_LOOK=modern (or glass, synthwave) makes the same pictures in that look, named
-screenshot-chat-modern.png and so on. GLASS is see-through: its pictures are laid over
+screenshot-chat-modern.png and so on. SHOT_LOOK=modern SHOT_STORE=1 makes the three
+pictures of the store page (data/screenshots/) with an everyday conversation in them. GLASS is see-through: its pictures are laid over
 a made-up desktop so the effect shows.
 """
 
@@ -29,6 +30,27 @@ os.environ["FAKE_LLAMA_PP"] = "910"
 tmp = Path(tempfile.mkdtemp())
 os.environ["XDG_DATA_HOME"] = str(tmp / "data")
 LOOK = os.environ.get("SHOT_LOOK", "crt")
+STORE = bool(os.environ.get("SHOT_STORE"))
+# the store page's conversation (the answers are written by hand, like the readings below)
+ASK_1 = "My landlord wants 60 days notice, but my lease says 30. Which one counts?"
+ASK_2 = "Write that as a short, polite email."
+if STORE:
+    import json
+    (tmp / "replies.json").write_text(json.dumps({
+        ASK_1: "Usually the signed lease. If it says 30 days, a later request for 60 doesn't "
+               "change it unless you both agreed in writing.\n\n"
+               "Two things to check first:\n"
+               "1. Whether you signed a renewal or an addendum with a new notice period.\n"
+               "2. Your state's minimum notice, which can override a shorter one.\n\n"
+               "I can't look at local law from here, so confirm the second one with a "
+               "tenant help line.",
+        ASK_2: "Subject: Notice period for my apartment\n\n"
+               "Hello,\n\n"
+               "Thank you for your message. My lease asks for 30 days' notice, so I plan to "
+               "follow that. If there is a newer agreement that I missed, could you send me a "
+               "copy?\n\n"
+               "Thank you,\nSam"}))
+    os.environ["FAKE_LLAMA_REPLIES"] = str(tmp / "replies.json")
 (tmp / "data" / "phosphor").mkdir(parents=True)
 (tmp / "data" / "phosphor" / "look.json").write_text('{"theme": "%s"}' % LOOK)
 
@@ -44,13 +66,22 @@ out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 GB = 1024 ** 3
 
 
+STORE_NAMES = {"screenshot-chat.png": "phosphor-panel.png",
+               "screenshot-simple.png": "phosphor-simple.png",
+               "screenshot-picker.png": "phosphor-picker.png"}
+
+
 def named(file: str) -> Path:
+    if STORE:
+        return out / STORE_NAMES[file]
     stem, dot, ext = file.rpartition(".")
     return out / (file if LOOK == "crt" else f"{stem}-{LOOK}.{ext}")
 
 
 def snap(widget, file: str) -> None:
     """Save a picture of a window; a see-through one is laid over a made-up desktop."""
+    if STORE and file not in STORE_NAMES:
+        return
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap, QRadialGradient
     pm = widget.grab()
@@ -198,8 +229,17 @@ snap(win, "screenshot.png")
 win.term.show_channel("chat")
 win.term.clear_chat_screen()
 win.simple.clear()
-win._send_text("why does a CRT glow green?")
-pump(lambda: win._stats["answers"] == 2, 20)
+if STORE:
+    win.log.clear()
+    win.engine.forget() if hasattr(win.engine, "forget") else None
+    win.guide.set_off(True)
+    win._send_text(ASK_1)
+    pump(lambda: win._stats["answers"] == 2, 30)
+    win._send_text(ASK_2)
+    pump(lambda: win._stats["answers"] == 3, 30)
+else:
+    win._send_text("why does a CRT glow green?")
+    pump(lambda: win._stats["answers"] == 2, 20)
 pump(lambda: False, 1.5)
 snap(win, "screenshot-chat.png")
 
@@ -223,7 +263,7 @@ snap(win, "screenshot-commands.png")
 from phosphor.ui import card as card_mod  # noqa: E402
 card_mod.card_dir = lambda: tmp / "cards"
 win._send_text("/card")
-if win.last_card:
+if win.last_card and not STORE:
     import shutil
     shutil.copy(win.last_card, named("card-example.png"))
     print("saved", named("card-example.png"))
@@ -242,6 +282,8 @@ mine = [p for p in win.known_profiles() if p.is_folder] + [
             thinks=True).with_style("plain"),
     Profile(name="ollama/qwen3-8b", source="folder", kind="llamacpp", size_gb=5.2,
             path=str(folder / "ollama/qwen3-8b/qwen3-8b.gguf")).with_style("plain")]
+if STORE:  # describe the full layout, not the tiny stand-in file
+    mine[0].note = info.summary()
 dlg = picker_mod.ModelPicker(cfg, win.engine.profile, win, hw=HW,
                              discover=lambda: mine + lm, state_path=tmp / "picker.json")
 dlg.resize(1100, 680)
