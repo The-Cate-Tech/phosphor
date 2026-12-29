@@ -1453,3 +1453,24 @@ guessed output.
 - **Auto picks ROCm only when it's ready.** Installed runtime plus an AMD card; NVIDIA still
   gets CUDA. Mixed NVIDIA and AMD stays on whichever build was chosen; Vulkan is the one that
   sees both.
+
+## 0.19.3: checked downloads
+
+An outside review of the RPM's first run pointed out that llama.cpp was the one program
+Phosphor downloaded and ran on HTTPS alone (the picture engine was already pinned).
+
+- **Pinned checksums live in get-llama.sh itself.** It is the one file every install method
+  ships, and in the RPM it is covered by the repository's signature. A mismatch stops; there
+  is no switch to go on anyway, because the person who'd use it is the one being attacked.
+- **Other releases use GitHub's published digest, and fail closed.** It comes from the same
+  place as the file, so it can't catch a release tampered with at the source; docs/PACKAGING.md
+  says so. Refusing when GitHub doesn't answer costs nothing: the working build stays.
+- **Archive files are checked on every use**, against the pinned checksum when there is one.
+  SHA256SUMS beside the files catches damage, not someone who can rewrite both.
+- **No separate tar member checks.** GNU tar already refuses `..` and strips absolute paths,
+  and a file that passes its checksum is the one we chose; one that doesn't is never opened.
+- **An unchecked model is kept but not used.** Failing the lookup used to be reported as
+  "none published". Asking again after the download almost always answers, and if not, the
+  next try only has to check.
+- **A package's own get-llama.sh wins** over one in the data folder. The old order dated from
+  when install.sh was the only installer.

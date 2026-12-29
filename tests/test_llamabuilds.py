@@ -164,11 +164,17 @@ def _fake_github(tmp_path, tags=("b12017", "b12611")):
     (bin_ / "curl").write_text(f"""#!/usr/bin/env bash
 out=""; url=""; w=""
 while [ $# -gt 0 ]; do
-  case "$1" in -o) out="$2"; shift ;; -w) w="$2"; shift ;; --retry|--max-time) shift ;; -*) ;; *) url="$1" ;; esac
+  case "$1" in -o) out="$2"; shift ;; -w) w="$2"; shift ;; --retry|--max-time|--proto) shift ;; -*) ;; *) url="$1" ;; esac
   shift
 done
 [ -f "{tmp_path}/no-network" ] && exit 6
 if [ -n "$w" ]; then echo https://github.com/ggml-org/llama.cpp/releases/tag/{tags[-1]}; exit 0; fi
+case "$url" in https://api.github.com/*)  # the checksums GitHub publishes (0.19.3)
+  for a in {rel}/*.tar.gz; do
+    echo "\\"name\\": \\"$(basename "$a")\\","
+    echo "\\"digest\\": \\"sha256:$(sha256sum "$a" | cut -d' ' -f1)\\""
+  done; exit 0 ;;
+esac
 f="{rel}/$(basename "$url")"
 [ -f "$f" ] || exit 22
 cp "$f" "$out"

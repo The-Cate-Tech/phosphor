@@ -395,7 +395,7 @@ How it matches the machine: a model that fits in graphics memory with room to ta
 
 ### Checksums: `/manifest` and `/verify`
 
-Every download through Phosphor (`/get`, PICK FOR ME, `phosphor --get-model`) is checked against Hugging Face's SHA-256 as it arrives; a file that doesn't match is deleted, not kept. It is then added to `SHA256SUMS` in your models folder, in the format `sha256sum` reads, so you can check them without Phosphor:
+Every download through Phosphor (`/get`, PICK FOR ME, `phosphor --get-model`) is checked against Hugging Face's SHA-256 as it arrives; a file that doesn't match is deleted, not kept, and one whose checksum can't be fetched isn't used until it can. It is then added to `SHA256SUMS` in your models folder, in the format `sha256sum` reads, so you can check them without Phosphor:
 
 ```bash
 cd ~/Phosphor/models && sha256sum -c SHA256SUMS
@@ -430,7 +430,7 @@ In the app: `/import` shows the dry run, `/import move` (or `link`, `copy`) does
 Everything Phosphor needs to run a model lives on your own drives, and keeps working with no internet:
 
 - **Your models** are plain `.gguf` files in `~/Phosphor/models`. Each one is complete in itself: the weights, the tokenizer and the chat template.
-- **Your engine archive** is `~/Phosphor/engines`. Every llama.cpp release Phosphor downloads is kept there exactly as published, with the source code of the same release and checksums (`sha256sum -c SHA256SUMS`). Nothing in it is ever deleted by Phosphor.
+- **Your engine archive** is `~/Phosphor/engines`. Every llama.cpp release Phosphor downloads is kept there exactly as published, with the source code of the same release and checksums (`sha256sum -c SHA256SUMS`). Every file is checked again each time it is used. Nothing in it is ever deleted by Phosphor; a damaged file is set aside as `.bad`.
   - `/llama use b12017` switches to an archived release with no internet.
   - If the prebuilt files ever stop working on your system, `README.txt` in the archive gives the three commands that build `llama-server` from the kept source.
   - `/llama archive` keeps a copy of the build you have now. Builds installed before 0.10 aren't in the archive until you do this.

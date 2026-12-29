@@ -20,7 +20,7 @@
 %global srcname phosphor
 
 Name:           phosphor-local-ai
-Version:        0.19.2
+Version:        0.19.3
 Release:        1%{?dist}
 Summary:        Chat, talk and draw with offline AI
 # Phosphor is GPL-3.0-or-later. The rest are the bundled parts (THIRD-PARTY.md); every licence text
@@ -128,7 +128,8 @@ students, small businesses with private data, people who would rather speak than
 and role-players, and tinkerers who want to see how fast each model runs on their hardware.
 
 Phosphor picks and downloads a free model that suits the computer and runs it with llama.cpp,
-fetched on the first start. Web search and other online tools stay off unless you switch them on.
+fetched on the first start and checked before it runs. Before web search and other online tools
+are first used, Phosphor says what each one sends and asks whether to keep them on.
 There is no telemetry.
 
 %prep
@@ -158,6 +159,9 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{appid}.metai
 %{_datadir}/icons/hicolor/*/apps/%{appid}.*
 
 %changelog
+* Tue Dec 29 2026 Dennis Godowsky - 0.19.3-1
+- Checked downloads: the engine against shipped checksums, the archive on every use
+
 * Mon Dec 28 2026 Dennis Godowsky - 0.19.2-1
 - ROCm on Rocky and RHEL 10: /gpu rocm, /llama install rocm, the gfx override
 

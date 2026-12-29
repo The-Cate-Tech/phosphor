@@ -482,7 +482,7 @@ def plan_for(model: Path, arch: str, folders: list[Path], hint: str = "") -> Pla
 def download_part(part: Part, folders: list[Path], progress=None, cancel=None) -> Path:
     from . import getmodel
     return getmodel.download(part, parts_folder(folders), progress=progress, cancel=cancel,
-                             local_name=part.local_name)
+                             local_name=part.local_name, require=True)
 
 
 # ------------------------------------------------------------------ ComfyUI-packed files

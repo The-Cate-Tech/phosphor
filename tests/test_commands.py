@@ -302,3 +302,10 @@ def test_appimage_finds_its_own_get_llama(monkeypatch, tmp_path):
     (share / "get-llama.sh").write_text('PINNED="b12017"\n')
     monkeypatch.setenv("PHOSPHOR_SHARE", str(share))
     assert llamabuilds.script_path(tmp_path / "empty-data") == share / "get-llama.sh"
+    # a copy an old install.sh left behind doesn't win over the package's own (0.19.3)
+    old = tmp_path / "old-data"
+    old.mkdir()
+    (old / "get-llama.sh").write_text('PINNED="b12017"\n')
+    assert llamabuilds.script_path(old) == share / "get-llama.sh"
+    monkeypatch.delenv("PHOSPHOR_SHARE")
+    assert llamabuilds.script_path(old) == old / "get-llama.sh"

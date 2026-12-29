@@ -77,14 +77,18 @@ def pick_for(ram_gb: float, vram_gb: float) -> Starter:
 
 def download(starter, folder: Path, progress: Callable[[int, int], None] | None = None,
              timeout: float = 60.0, cancel=None, verify: bool = True,
-             report: dict | None = None, local_name: str | None = None) -> Path:
+             report: dict | None = None, local_name: str | None = None,
+             require: bool = False) -> Path:
     """Fetch the file into `folder`, resuming a partial download, and check it against
     Hugging Face's SHA-256 as it arrives. Returns the path; `report` (if given) gets
     sha256 and verified. Raises OSError (network, disk, a checksum that doesn't match)
     with a readable message. Works for starters, catalog entries and voice files alike
     (`local_name` saves under another name than the repo's). A small file Hugging Face
     keeps in git rather than LFS has no SHA-256 there: its git object id is checked
-    instead."""
+    instead. When the checksum can't be fetched it is asked for again at the end, and if
+    that fails too the file isn't used: the part is kept, so trying again only checks it
+    (0.19.3). `require` also refuses a file Hugging Face publishes no checksum for (voices
+    and picture parts, which all have one)."""
     import hashlib
 
     from . import sums
@@ -92,15 +96,17 @@ def download(starter, folder: Path, progress: Callable[[int, int], None] | None 
     dest = folder / (local_name or starter.filename)
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(dest.suffix + ".part")
-    expected = None
+    expected, lookup = None, None
+
+    def ask() -> str | None:
+        return (sums.remote_sha256(starter.repo, starter.filename, timeout=timeout)
+                or sums.remote_git_oid(starter.repo, starter.filename, timeout=timeout))
+
     if verify:
         try:
-            expected = sums.remote_sha256(starter.repo, starter.filename, timeout=timeout)
-            if expected is None:
-                expected = sums.remote_git_oid(starter.repo, starter.filename,
-                                               timeout=timeout)
+            expected = ask()
         except OSError:
-            expected = None  # the download itself will say what's wrong
+            lookup = ask  # the download itself will say what's wrong; _finish asks again
     have = part.stat().st_size if part.exists() else 0
     h = hashlib.sha256()
     headers = {"User-Agent": USER_AGENT}
@@ -111,7 +117,8 @@ def download(starter, folder: Path, progress: Callable[[int, int], None] | None 
         resp = urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as exc:
         if exc.code == 416 and have:  # the part is already complete
-            return _finish(starter, part, dest, _hash_part(part, h), expected, report)
+            return _finish(starter, part, dest, _hash_part(part, h), expected, report,
+                           lookup, require)
         raise OSError(f"Hugging Face answered HTTP {exc.code} for {starter.filename}") from exc
     except urllib.error.URLError as exc:
         raise OSError(f"could not reach Hugging Face: {exc.reason}") from exc
@@ -138,7 +145,7 @@ def download(starter, folder: Path, progress: Callable[[int, int], None] | None 
                 if progress is not None and (now - last > 0.5 or done == total):
                     last = now
                     progress(done, total)
-    return _finish(starter, part, dest, h, expected, report)
+    return _finish(starter, part, dest, h, expected, report, lookup, require)
 
 
 def _hash_part(part: Path, h):
@@ -149,8 +156,19 @@ def _hash_part(part: Path, h):
 
 
 def _finish(starter, part: Path, dest: Path, h, expected: str | None,
-            report: dict | None) -> Path:
+            report: dict | None, lookup=None, require: bool = False) -> Path:
     from . import sums
+    name = Path(starter.filename).name
+    if lookup is not None:  # the checksum couldn't be fetched before the download
+        try:
+            expected = lookup()
+        except OSError as exc:
+            raise OSError(f"{name} is downloaded, but its checksum couldn't be fetched from "
+                          f"Hugging Face ({exc}), so it isn't used yet. Try again: the "
+                          "download is kept and only needs checking") from exc
+    if require and not expected:
+        raise OSError(f"Hugging Face publishes no checksum for {name}, so it can't be "
+                      "checked and isn't used")
     sha = h.hexdigest()
     got = sha
     if expected and expected.startswith("git:"):
@@ -167,6 +185,12 @@ def _finish(starter, part: Path, dest: Path, h, expected: str | None,
     if report is not None:
         report.update(sha256=sha, verified=bool(expected))
     return dest
+
+
+def check_text(report: dict) -> str:
+    """What was checked about a finished download, in words."""
+    return ("its checksum matches Hugging Face's" if report.get("verified") else
+            "NOT checked: Hugging Face publishes no checksum for it")
 
 
 def describe(s: Starter) -> str:

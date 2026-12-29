@@ -64,6 +64,7 @@ def test_install_sh_uninstall_takes_out_only_its_own(tmp_path):
     venv = data / "venv"
     (venv / "bin").mkdir(parents=True)
     (venv / "bin/phosphor").write_text("#!/bin/sh\n")
+    (data / "get-llama.sh").write_text("#!/bin/sh\n")
     keep = [home / ".config/phosphor/config.toml", data / "bench.jsonl",
             home / "Phosphor/models/a.gguf"]
     for f in keep:
@@ -87,6 +88,7 @@ def test_install_sh_uninstall_takes_out_only_its_own(tmp_path):
     assert not (bin_ / "phosphor").exists()
     assert not (apps / "phosphor.desktop").exists()
     assert not icon.exists() and not venv.exists()
+    assert not (data / "get-llama.sh").exists()  # it would go stale (0.19.3)
     assert other.exists()
     for f in keep:
         assert f.read_text() == "mine"

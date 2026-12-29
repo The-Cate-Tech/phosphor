@@ -258,13 +258,14 @@ def ready(cfg: dict, backend: str | None = None) -> bool:
 
 
 def fetch(files: list[VoiceFile], progress=None, cancel=None) -> list[Path]:
-    """Download the files, each checked against Hugging Face's checksum."""
+    """Download the files, each checked against Hugging Face's checksum; one that can't be
+    checked raises OSError instead of being used."""
     from . import getmodel
     out = []
     for f in files:
         dest = VOICES_DIR / f.local
         out.append(getmodel.download(f, dest.parent, progress, cancel=cancel,
-                                     local_name=dest.name))
+                                     local_name=dest.name, require=True))
     return out
 
 

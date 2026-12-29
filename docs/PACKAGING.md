@@ -111,7 +111,28 @@ That downloads the RPM, checks it against the release's `SHA256SUMS`, audits it 
 the store standards, signs it with the maintainer's key, uploads it to phosphor-packages'
 releases and rebuilds the index GNOME Software reads.
 
+## What is trusted, and when
+
+| Step | What vouches for it |
+|---|---|
+| Adding the repository, the first time | HTTPS to `github.io`, and you comparing the key's fingerprint. The repository, the key and KEY-FINGERPRINT all sit in one GitHub account, so someone holding that account could show a matching set. This one step is trust on first use |
+| Every install and update after that | the signing key you accepted: `dnf` refuses packages and an index it didn't sign. The key isn't on GitHub |
+| Python, Qt and every package inside the RPM | SHA-256 pinned in this repository, checked when it's built |
+| llama.cpp, the tested release | SHA-256 inside the RPM (`pinned_sums` in `get-llama.sh`), checked before anything is opened |
+| llama.cpp, a release you choose | the SHA-256 GitHub publishes: it catches a damaged or swapped download, not a release its own project had tampered with |
+| CH6's picture engine | SHA-256 pinned in `phosphor/pictures.py` |
+| Models and voices | Hugging Face's SHA-256 |
+| Whisper's model | HTTPS and faster-whisper's own downloader; Phosphor doesn't check it itself yet |
+
 ## Updating what's inside
+
+A new llama.cpp: change `PINNED` in `scripts/get-llama.sh`, then
+
+```bash
+scripts/pin-llama.sh          # downloads every file it can choose (2.7 GB) and writes their checksums
+```
+
+A test fails until that's done. Everything in the bundle:
 
 ```bash
 bash scripts/lock-bundle.sh   # newest versions of everything, with hashes; also relocks the source packages

@@ -672,8 +672,10 @@ class ModelPicker(QDialog):
 
         def run():
             try:
-                path = getmodel.download(s, folder, progress)
-                self._found.emit(("progress", f"Saved {path.name}. Scanning..."))
+                report: dict = {}
+                path = getmodel.download(s, folder, progress, report=report)
+                self._found.emit(("progress", f"Saved {path.name} "
+                                  f"({getmodel.check_text(report)}). Scanning..."))
                 self._found.emit(("rescan", None))
             except OSError as exc:
                 self._found.emit(("progress", f"Download failed: {exc}. GET STARTER resumes it."))

@@ -169,3 +169,40 @@ def test_a_download_can_be_stopped_and_resumed(hf, tmp_path):
 def test_get_finds_catalog_models_too():
     assert getmodel.by_key("gpt-oss-20b").repo == "ggml-org/gpt-oss-20b-GGUF"
     assert getmodel.by_key("Qwen3.5-9B-Q4_K_M.gguf").key == "qwen3.5-9b"
+
+
+def test_a_checksum_that_cant_be_fetched_is_asked_for_again(hf, tmp_path, monkeypatch):
+    """0.19.3: a failed lookup used to be reported as 'none published' and the file used."""
+    real, calls = sums.remote_sha256, []
+
+    def flaky(*a, **k):
+        calls.append(a)
+        if len(calls) == 1:
+            raise OSError("timed out")
+        return real(*a, **k)
+    monkeypatch.setattr(sums, "remote_sha256", flaky)
+    report = {}
+    getmodel.download(catalog.by_key("qwen3.5-2b"), tmp_path, report=report)
+    assert report["verified"] and len(calls) == 2
+
+
+def test_a_file_that_couldnt_be_checked_isnt_used_but_is_kept(hf, tmp_path, monkeypatch):
+    e = catalog.by_key("qwen3.5-2b")
+
+    def down(*a, **k):
+        raise OSError("timed out")
+    with monkeypatch.context() as m:
+        m.setattr(sums, "remote_sha256", down)
+        with pytest.raises(OSError, match="couldn't be fetched"):
+            getmodel.download(e, tmp_path)
+    assert not (tmp_path / e.filename).exists()
+    assert (tmp_path / (e.filename + ".part")).read_bytes() == BLOB
+    report = {}  # trying again only has to check it
+    getmodel.download(e, tmp_path, report=report)
+    assert report["verified"] and (tmp_path / e.filename).read_bytes() == BLOB
+
+
+def test_voices_and_parts_need_a_published_checksum(server, tmp_path):
+    with pytest.raises(OSError, match="publishes no checksum"):
+        getmodel.download(getmodel.STARTERS[0], tmp_path, require=True)
+    assert not (tmp_path / getmodel.STARTERS[0].filename).exists()

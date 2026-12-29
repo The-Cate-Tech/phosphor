@@ -68,7 +68,7 @@ if [ "$UNINSTALL" = 1 ]; then
         rm -f "$APPS/phosphor.desktop"; gone+=("$APPS/phosphor.desktop")
     fi
     for icon in "$ICONS/scalable/apps/phosphor.svg" "$ICONS/256x256/apps/phosphor.png" \
-                "$ICONS/48x48/apps/phosphor.png" "$DATA/phosphor.svg"; do
+                "$ICONS/48x48/apps/phosphor.png" "$DATA/phosphor.svg" "$DATA/get-llama.sh"; do
         [ -f "$icon" ] && { rm -f "$icon"; gone+=("$icon"); }
     done
     [ -d "$VENV" ] && { rm -rf "$VENV"; gone+=("$VENV"); }

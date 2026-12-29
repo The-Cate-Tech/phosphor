@@ -49,11 +49,32 @@ ROOT="$DATA/llama.cpp"
 CHOSEN="$ROOT/chosen-tag"
 
 say() { printf '  %s\n' "$*"; }
+# HTTPS only, through every redirect
+curl_s() { curl --proto '=https' --tlsv1.2 "$@"; }
+
+# SHA-256 of every file of the PINNED release this script can choose. They ship with
+# Phosphor (signed, in the RPM), so a file changed at the source is refused before
+# anything in it runs. Written by scripts/pin-llama.sh; never edited by hand.
+pinned_sums() {
+    cat <<'SUMS'
+59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b  llama-b12977-bin-ubuntu-x64.tar.gz
+0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a  llama-b12977-bin-ubuntu-vulkan-x64.tar.gz
+5ceb725790715a57e3dce0f4098bb46e8794fcc7cebb1d8af828d033d6a5f911  llama-b12977-bin-ubuntu-rocm-10.0-x64.tar.gz
+2681e4e0c6ce86cd6ff90130b830a8afbeeb8da66ecb31003c22fd9b3e12b043  llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz
+3be25df1d65371c4d7bba014ed12b8c4f2fcc557c3df2202b781503b6b876ba2  cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz
+894a5a682bf6dd95782b2f3225da8eb042ec99dc1d934b0d6d8ac1088a2b9ef9  llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz
+55bdcd57443b431f9397a7256dc9d292ceb9b001e452405be0d72662bc948964  cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz
+529eec8ca95e3efda5bfe0adc5d9b14ea034dfeb43d6916028f75e74aa071b8d  llama-b12977-bin-ubuntu-arm64.tar.gz
+de471cf4f19b56cf41e08ea224ab821977a5d04073e493719e1b37fea0148611  llama-b12977-bin-ubuntu-vulkan-arm64.tar.gz
+add44c88a3ba71f6738f7d8532786d1281a93606410e6e1cd53dd219828e0ca1  llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz
+30ce779518936d77631f76c507dfe944074b3b1e3018e900c4252377e1378853  cudart-llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz
+SUMS
+}
 
 latest_tag() {  # the newest release, from where github.com/.../releases/latest redirects
     local url=""
     if command -v curl >/dev/null; then
-        url="$(curl -fsSIL -o /dev/null -w '%{url_effective}' --max-time 30 \
+        url="$(curl_s -fsSIL -o /dev/null -w '%{url_effective}' --max-time 30 \
             https://github.com/ggml-org/llama.cpp/releases/latest)" || return 1
     else
         url="$(wget -q -S --spider --max-redirect=5 --timeout=30 \
@@ -69,7 +90,7 @@ latest_tag() {  # the newest release, from where github.com/.../releases/latest 
 build_of_version() {  # v1.1.0 -> b12774: a versioned release names the build that has the files
     local t=""
     if command -v curl >/dev/null; then
-        t="$(curl -fsL --max-time 30 "https://github.com/ggml-org/llama.cpp/releases/download/$1/nightly-tag.txt" 2>/dev/null)"
+        t="$(curl_s -fsL --max-time 30 "https://github.com/ggml-org/llama.cpp/releases/download/$1/nightly-tag.txt" 2>/dev/null)"
     else
         t="$(wget -qO- --timeout=30 "https://github.com/ggml-org/llama.cpp/releases/download/$1/nightly-tag.txt" 2>/dev/null)"
     fi
@@ -128,7 +149,6 @@ pkg_hint() {  # pkg_hint <dnf> <apt> <pacman> <zypper>: the install command for 
     elif command -v zypper >/dev/null; then echo "sudo zypper install $4"
     else echo "install $1 with your package manager"; fi
 }
-# ldconfig is in /sbin on Debian, outside a normal user's PATH
 # llama.cpp's ROCm build brings its own code for each AMD chip but loads AMD's runtime
 # from the system: these three (ROCm 7)
 ROCM_LIBS="libamdhip64.so.7 libhipblas.so.3 librocblas.so.5"
@@ -148,6 +168,7 @@ rocm_hint() {
     echo "      sudo dnf install epel-release && sudo dnf install --setopt=install_weak_deps=False rocm-hip hipblas rocblas"
     echo "    then: sudo usermod -aG render,video \$USER   (log out and in), and run this again."
 }
+# ldconfig is in /sbin on Debian, outside a normal user's PATH
 have_vulkan() { "$(command -v ldconfig || echo /sbin/ldconfig)" -p 2>/dev/null | grep -q 'libvulkan\.so\.1' || ls /usr/lib*/libvulkan.so.1 /usr/lib/*/libvulkan.so.1 >/dev/null 2>&1; }
 
 choose() {
@@ -196,7 +217,7 @@ remote_has() {  # is this file in the release? (your archive, else a HEAD reques
     [ -s "$ARCHIVE/$TAG/$1" ] && return 0
     [ -n "$OFFLINE" ] && return 1
     if command -v curl >/dev/null; then
-        curl -fsIL --max-time 20 -o /dev/null "$url"
+        curl_s -fsIL --max-time 20 -o /dev/null "$url"
     else
         wget -q --spider --timeout=20 "$url"
     fi
@@ -216,11 +237,46 @@ cuda_label() {  # cuda-13.5 -> the CUDA 13 build this release really carries
 
 fetch() {  # url dest
     if command -v curl >/dev/null; then
-        curl -fL --retry 3 --progress-bar -o "$2" "$1"
+        curl_s -fL --retry 3 --progress-bar -o "$2" "$1"
     else
         # a progress bar on a terminal; in a log (the app, a pipe), no thousand lines of dots
         if [ -t 2 ]; then wget -q --show-progress -O "$2" "$1"; else wget -q -O "$2" "$1"; fi
     fi
+}
+
+sum_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+
+published_sum() {  # file name -> the SHA-256 GitHub publishes for it; 'none' when the release
+    # is there but has no checksum for it (before mid-2025); fails when GitHub can't be asked
+    local json sum
+    if command -v curl >/dev/null; then
+        json="$(curl_s -fsSL --retry 2 --max-time 30 "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$TAG")" || return 1
+    else
+        json="$(wget -qO- --timeout=30 "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$TAG")" || return 1
+    fi
+    # one "key": value a line, whichever way the answer is laid out; an asset's name
+    # comes before its digest
+    sum="$(printf '%s' "$json" | tr ',{}' '\n\n\n' | awk -v want="$1" '
+        match($0, /"name": *"[^"]*"/)   { v = substr($0, RSTART, RLENGTH); sub(/^"name": *"/, "", v); sub(/"$/, "", v); name = v }
+        match($0, /"digest": *"sha256:[0-9a-f]+"/) && name == want {
+            v = substr($0, RSTART, RLENGTH); sub(/.*sha256:/, "", v); sub(/"$/, "", v); print v; exit }')"
+    if [[ "$sum" =~ ^[0-9a-f]{64}$ ]]; then echo "$sum"; else echo none; fi
+}
+
+check() {  # file, release file name, expected sum, where the sum is from
+    local got
+    got="$(sum_of "$1")"
+    [ -n "$got" ] && [ "$got" = "$3" ] && return 0
+    say "$2 does NOT match its checksum, so it was not opened."
+    say "  expected $3 ($4)"
+    say "  got      ${got:-nothing}"
+    return 1
+}
+
+record_sum() {  # folder, file name, sum: one line a file, the newest
+    local f="$1/SHA256SUMS"
+    { grep -vF "  $2" "$f" 2>/dev/null || true; echo "$3  $2"; } > "$f.new" 2>/dev/null \
+        && mv "$f.new" "$f" || rm -f "$f.new"
 }
 
 keep() {  # file name -> copy into the archive (with its checksum), once
@@ -229,22 +285,59 @@ keep() {  # file name -> copy into the archive (with its checksum), once
     [ -s "$dir/$name" ] && return 0
     mkdir -p "$dir" || return 0
     cp "$src" "$dir/$name.part" && mv "$dir/$name.part" "$dir/$name" || return 0
-    (cd "$dir" && sha256sum "$name" >> SHA256SUMS) 2>/dev/null || true
+    record_sum "$dir" "$name" "$(sum_of "$src")"
     archive_readme
 }
 
-fetch_kept() {  # release file name, dest -> from the archive if it is there, else download (and keep)
-    local name="$1" dest="$2" kept="$ARCHIVE/$TAG/$1"
+fetch_kept() {  # release file name, dest -> a checked copy: from the archive, else a download
+    # What it's checked against, before anything in it is opened or run:
+    #  - the pinned release: the checksums above, that came with Phosphor
+    #  - any other release: the one GitHub publishes for the file. GitHub not answering
+    #    stops here; a release too old to have one goes on, and says so
+    #  - from the archive: the pinned checksum, else the one written when it was kept
+    local name="$1" dest="$2" kept="$ARCHIVE/$TAG/$1" want="" from=""
+    want="$(pinned_sums | awk -v n="$name" '$2 == n {print $1}')"
+    [ -n "$want" ] && from="came with Phosphor"
+    if [ -z "$want" ] && [ "$TAG" = "$PINNED" ]; then
+        say "Phosphor has no checksum for $name, so it won't be used. Please report this."
+        return 1
+    fi
     if [ -s "$kept" ]; then
-        say "from your archive: $name"
-        cp "$kept" "$dest"
-        return 0
+        local kwant="$want" kfrom="$from"
+        if [ -z "$kwant" ]; then
+            kwant="$(awk -v n="$name" '$2 == n {s=$1} END {print s}' "$ARCHIVE/$TAG/SHA256SUMS" 2>/dev/null || true)"
+            kfrom="written in SHA256SUMS when it was kept"
+        fi
+        cp "$kept" "$dest" || return 1
+        if [ -z "$kwant" ]; then
+            say "from your archive: $name (it has no checksum in SHA256SUMS there, so it can't be checked)"
+            return 0
+        elif check "$dest" "$name" "$kwant" "$kfrom"; then
+            say "from your archive: $name (checksum matches)"
+            return 0
+        fi
+        rm -f "$dest"
+        say "the damaged or changed file: $kept"
+        [ -n "$OFFLINE" ] && { say "offline, so there is nothing to replace it with"; return 1; }
+        mv "$kept" "$kept.bad" 2>/dev/null && say "set aside as $name.bad; downloading a fresh copy"
     fi
     if [ -n "$OFFLINE" ]; then
         say "not in your archive: $name (and offline)"
         return 1
     fi
+    if [ -z "$want" ]; then
+        want="$(published_sum "$name")" || {
+            say "GitHub didn't give the checksum of $name, so it was not downloaded. Try again in a while."
+            return 1; }
+        from="published by GitHub"
+    fi
     fetch "$BASE/$name" "$dest" || return 1
+    if [ "$want" = none ]; then
+        say "NOT CHECKED: llama.cpp $TAG is too old to have published checksums. Only HTTPS vouches for it."
+    else
+        check "$dest" "$name" "$want" "$from" || { rm -f "$dest"; return 1; }
+        say "checksum matches ($from)"
+    fi
     keep "$dest" "$name"
 }
 
@@ -257,7 +350,7 @@ keep_source() {  # the source code of this release, for building it yourself one
     say "keeping the source code of $TAG in your archive"
     if fetch "https://github.com/ggml-org/llama.cpp/archive/refs/tags/$TAG.tar.gz" "$dir/$name.part"; then
         mv "$dir/$name.part" "$dir/$name"
-        (cd "$dir" && sha256sum "$name" >> SHA256SUMS) 2>/dev/null || true
+        record_sum "$dir" "$name" "$(sum_of "$dir/$name")"
         archive_readme
     else
         rm -f "$dir/$name.part"
@@ -280,12 +373,14 @@ folder per release (b12774/, b12977/ ...):
   cudart-llama-<tag>-...tar.gz               the CUDA runtime it needs (CUDA builds only)
   llama.cpp-<tag>-source.tar.gz              the source code of the same release
   SHA256SUMS                                 checksums: sha256sum -c SHA256SUMS
+  *.bad                                      a file that no longer matched; safe to delete
 
 With this folder and ~/Phosphor/models you can run local AI with no internet at all.
 Copy both to another drive or your NAS now and then.
 
 Going back to a release in here (works offline):   /llama use <tag>   (in Phosphor)
-Install from here without the internet:            PHOSPHOR_LLAMA_OFFLINE=1 ~/.local/share/phosphor/get-llama.sh
+Install from here without the internet:            PHOSPHOR_LLAMA_OFFLINE=1 and get-llama.sh, which is in
+  /usr/lib64/phosphor-local-ai/share (the RPM) or ~/.local/share/phosphor (install.sh)
 
 If the prebuilt files ever stop working on your system, build llama-server from the
 source in here (needs cmake, a C++ compiler; for NVIDIA the CUDA toolkit, for other GPUs

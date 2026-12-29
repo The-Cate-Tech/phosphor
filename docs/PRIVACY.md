@@ -24,7 +24,7 @@ A model reaches the network in exactly two ways, and Phosphor shows both:
 | Read web pages | the site of the link the model picks | the model opens a page (TOOLS on) |
 | Model downloads | `huggingface.co` | `/get`, PICK FOR ME, picture models you choose |
 | Voices and Whisper | `huggingface.co` | `/setup`, `/voice` downloads, the installer; Whisper fetches its model the first time you talk if Phosphor doesn't keep a copy (`/whisper` says which) |
-| llama.cpp updates | `github.com` | `/llama update`, or the daily check if you switched it on (off by default) |
+| llama.cpp updates | `github.com`; `api.github.com` for the checksum of the release you asked for | `/llama update`, or the daily check if you switched it on (off by default) |
 | Phosphor updates | `github.com`: where `/releases/latest` points, then the release's AppImage, `SHA256SUMS` and signature | you click the version in the status bar's corner, or type `/update`. Never on its own |
 | Phosphor Link | listens on your Tailscale address only | while `/link` is on; it never connects out |
 | SearXNG setup | the container registry Podman uses | `scripts/setup-searxng.sh`, when you run it |

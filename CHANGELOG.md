@@ -15,6 +15,27 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
+## 0.19.3 (2026-12-29): checked downloads
+
+- **The engine is checked before it runs.** The SHA-256 of every llama.cpp file Phosphor can
+  choose from its tested release now ships inside Phosphor. A download that doesn't match is
+  refused before anything in it is opened. Before this, only HTTPS vouched for it.
+- **Other llama.cpp releases** (`/llama update`, `/llama use`) are checked against the
+  checksum GitHub publishes. If GitHub can't be asked, nothing is downloaded and the build you
+  have stays. A release too old to have one still installs, and says NOT CHECKED.
+- **Your engine archive is checked every time it's used.** A damaged file is named, set aside
+  as `.bad` and downloaded again; offline, it's refused.
+- Engine downloads with curl stay on HTTPS through every redirect.
+- **Models and voices:** when Hugging Face's checksum couldn't be fetched, the file was used
+  anyway, and for voices, picture parts and GET STARTER nothing said so. Now the checksum is
+  asked for again after the download; if that fails too, the file is kept but not used until
+  it can be checked. Voices and picture parts are never used unchecked.
+- **The RPM and AppImage use their own engine installer.** They preferred a `get-llama.sh`
+  that an older `install.sh` had left in `~/.local/share/phosphor`, so moving to the RPM could
+  leave you on the old one, without 0.19.2's ROCm support. `--uninstall` now removes it too.
+- The store text said web tools are off until switched on. They ask before their first use;
+  it now says that.
+
 ## 0.19.2 (2026-12-28): ROCm on Rocky and RHEL
 
 - **ROCm that works on Rocky Linux and RHEL 10.** llama.cpp's ROCm build needs AMD's

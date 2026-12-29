@@ -35,8 +35,8 @@
       model is fast or slow. A built-in manual, which the AI can read too, explains every part.
     </p>
     <p>
-      Web search and other online tools stay off unless you switch them on, and Phosphor tells you
-      what each one sends before it does. There is no telemetry.
+      Before web search and other online tools are first used, Phosphor says what each one sends
+      and asks whether to keep them on. Any of them can be switched off. There is no telemetry.
     </p>
   </description>
   <screenshots>
@@ -82,6 +82,11 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.19.3" date="2026-12-29">
+      <description>
+        <p>Safer downloads. The AI engine is checked against checksums that come with Phosphor before anything in it runs, files in your engine archive are checked every time, and voices and picture models that can't be checked aren't used. Phosphor installed from Software now always uses its own up-to-date engine installer.</p>
+      </description>
+    </release>
     <release version="0.19.2" date="2026-12-28">
       <description>
         <p>AMD's ROCm on Rocky Linux and RHEL 10: Phosphor checks whether ROCm is ready and says exactly what is missing, switches to the ROCm engine with one command, and runs cards like the RX 6600 that ROCm's maths library has no kernels for.</p>

@@ -38,10 +38,13 @@ class Build:
 
 
 def script_path(data_dir: Path | None = None) -> Path | None:
-    """The installer's copy of get-llama.sh, else the one in a source checkout."""
-    share = os.environ.get("PHOSPHOR_SHARE")  # the AppImage's own copy
-    for p in ((data_dir or DATA_DIR) / "get-llama.sh",
-              *([Path(share) / "get-llama.sh"] if share else []),
+    """The get-llama.sh that belongs to this Phosphor: the RPM's or AppImage's own, else
+    the installer's copy, else the one in a source checkout. Its own comes first (0.19.3):
+    a copy install.sh left in the data folder is older, pins an older llama.cpp and
+    doesn't have this version's checksums."""
+    share = os.environ.get("PHOSPHOR_SHARE")
+    for p in (*([Path(share) / "get-llama.sh"] if share else []),
+              (data_dir or DATA_DIR) / "get-llama.sh",
               Path(__file__).resolve().parents[1] / "scripts" / "get-llama.sh"):
         if p.is_file():
             return p
