@@ -80,6 +80,9 @@ def run(host, messages: list[dict], *, effort: str, thinks: bool, use_tools: boo
     prof = host.profile
     guarded = prof is not None and prof.kind != "strata"
     out = Result(messages=messages)
+    begin = getattr(host.toolbox, "begin_turn", None)
+    if begin is not None:  # a new turn: an app the user said no to may be asked again
+        begin()
     answer_parts: list[str] = []
     round_text: list[str] = []
     stats: dict = {}

@@ -82,6 +82,16 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.20.0" date="2026-12-30">
+      <description>
+        <p>Phosphor Local AI now works with the other Phosphor apps, and has characters to talk to.</p>
+        <ul>
+          <li>Link Phosphor Doctor, Rewind, Disk, Share or Shield under TOOLS and ask "what's wrong with my PC?". A warning comes first, and an app never changes or sends anything without your yes in its own window</li>
+          <li>The manual shows the guide of every Phosphor app you have installed, and answers "which app does that?"</li>
+          <li>A new channel, CH8 CAST: pick a dog, an owl, a sea captain or a monk who keeps bees, each with a little moving face, and talk</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.19.3" date="2026-12-29">
       <description>
         <p>Safer downloads. The AI engine is checked against checksums that come with Phosphor before anything in it runs, files in your engine archive are checked every time, and voices and picture models that can't be checked aren't used. Phosphor installed from Software now always uses its own up-to-date engine installer.</p>

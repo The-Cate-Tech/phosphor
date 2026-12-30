@@ -144,7 +144,7 @@ def test_ch7_shows_the_manual_and_manual_jumps(win):
     assert pump(a, lambda: "How do I update Phosphor?" in t.screen.display[0])
     # the end of a long manual is still there, and the start (no scrollback lost)
     t.scroll_lines(10**7)
-    assert any("Base" in ln for ln in t.screen.display)
+    assert any("Android apps" in ln for ln in t.screen.display)
     t.scroll_lines(-10**7)
     assert "THE PHOSPHOR MANUAL" in t.screen.display[0]
     win.commands.handle("/manual zzqqxx")

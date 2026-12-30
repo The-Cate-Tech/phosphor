@@ -64,7 +64,8 @@ class WindowHost(link.Host):
                     "thinking": link_chats.thinking_support(
                         getattr(w.engine.client, "think_switch", ""), prof),
                     "tools": [{"name": t.name, "label": t.label}
-                              for t in w.engine.toolbox.tools.values()]
+                              for t in w.engine.toolbox.tools.values()
+                              if t.group != "app"]  # apps are for the desktop only
                     if w.engine.tools_enabled else [],
                     "pictures": w._local_picture_queue() is not None}
         st = self.on_gui(read)
@@ -83,7 +84,10 @@ class WindowHost(link.Host):
             if not w.server_online():
                 return None
             box = Toolbox(w.cfg, getattr(eng.registry, "tools", None))
-            box.modes.update(eng.toolbox.modes)  # the desktop's ON/OFF/AUTO, as set now
+            # the desktop's ON/OFF/AUTO, as set now. The other Phosphor apps aren't in
+            # this toolbox at all: they ask in a window on the computer, and the
+            # person at the phone can't see it (docs/APPS.md)
+            box.modes.update({n: m for n, m in eng.toolbox.modes.items() if n in box.all})
             prof = eng.profile
             settings = dict(eng.settings)
             can_draw = w._local_picture_queue() is not None

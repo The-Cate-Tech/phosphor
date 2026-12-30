@@ -9,13 +9,15 @@
 - **Chat and voice**, with the model's thinking shown apart from its answer, and a thinking level you choose.
 - **Pictures and short videos** from picture models in your own folder (Z-Image, Qwen Image, Wan 2.2), using stable-diffusion.cpp.
 - **Characters and stories**: role-play, co-writing and screenplays, saved as Markdown or Fountain.
+- **A cast to talk to**: CH8 has twelve characters with little moving faces (a dog, an owl, a sea captain, a monk who keeps bees…). Pick one and chat; it's your own model in their voice.
+- **The other Phosphor apps**: link Phosphor Doctor, Rewind, Disk, Shield or Share and ask "what's wrong with my PC?". An app never changes or sends anything without your yes in its own window.
 - **Your own files**: `/read` lets a model read them without them leaving the machine.
 - **Knowing your hardware**: `/fit` says which models your graphics card can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, and `/compare` puts two models' answers side by side.
 - **Your phone**: [Phosphor Link](https://github.com/The-Cate-Tech/phosphor-link) chats with these models from anywhere on your Tailscale network; [Phosphor U](https://github.com/The-Cate-Tech/phosphor-u) runs small models on the phone itself.
 
 **Built for newcomers.** `/start` walks a first-timer from nothing to a running, measured model in seven small steps. `/import` brings over the models LM Studio or Alpaca already have, `/get` fetches a starter model that suits the machine (integrated graphics included), and a built-in glossary explains the jargon.
 
-**And for people who want to see underneath.** The full panel is an instrument panel styled after a CRT terminal, Phosphor's signature look: **CH2** is the conversation as a command line, with `/commands` and Tab completion (Phosphor opens here); **CH1** is the engine at work; **CH3 STATS** shows speed, memory, power and every card's PCIe link; **CH4 EXPERTS** shows where a model's experts live and what each costs per token; **CH5 VRAM** shows every megabyte of graphics memory and who holds it; **CH6 PICTURES** draws; **CH7 MANUAL** explains everything. Live CPU, RAM and GPU gauges sit underneath.
+**And for people who want to see underneath.** The full panel is an instrument panel styled after a CRT terminal, Phosphor's signature look: **CH2** is the conversation as a command line, with `/commands` and Tab completion (Phosphor opens here); **CH1** is the engine at work; **CH3 STATS** shows speed, memory, power and every card's PCIe link; **CH4 EXPERTS** shows where a model's experts live and what each costs per token; **CH5 VRAM** shows every megabyte of graphics memory and who holds it; **CH6 PICTURES** draws; **CH7 MANUAL** explains everything, the other Phosphor apps included; **CH8 CAST** is the characters. Live CPU, RAM and GPU gauges sit underneath.
 
 **Two ways to use it.** Start simple, and open the full panel whenever you want to see what is going on underneath. Switching never unloads the model or loses the conversation.
 
@@ -114,7 +116,7 @@ On its first start it asks where your models are (or uses `~/Phosphor/models` if
 
 It carries its own Python and Qt, and the licences and notices of everything inside (`--appimage-extract`, then `usr/share/doc/phosphor`). On its first start it asks once to fetch the engine (llama.cpp: tens of MB for the processor or Vulkan build, up to about 1 GB with NVIDIA's CUDA runtime) and the voice (Kokoro, 326 MB). Whisper small.en is already inside. Whisper runs on the processor in the AppImage. For Whisper on the graphics card, use the installer instead. `scripts/build-appimage.sh` builds the AppImage from source.
 
-**The manual:** CH7 (Alt+7, or `/manual`) explains what Phosphor is, every button and command, and what the words around models mean, as questions and answers. Ask the model about Phosphor and it answers from the manual. In the Simple view it's under ⚙ → Manual.
+**The manual:** CH7 (Alt+7, or `/manual`) explains what Phosphor is, every button and command, and what the words around models mean, as questions and answers. Ask the model about Phosphor and it answers from the manual. Since 0.20.0 it also shows the guide of each other Phosphor app you have installed, and lists the whole set of apps, so "how do I scan a document?" gets a real answer. In the Simple view it's under ⚙ → Manual.
 
 **Updating the AppImage:** click the version number in the bottom-right corner (or type `/update`). Phosphor asks GitHub then, and only then; if there's a newer version it turns into `↑ v…`, and a second click asks before it downloads. The new AppImage replaces this one only after its signature and checksum match (the signature is made on the maintainer's own computer, so a stolen GitHub account can't forge one), and the old one is kept as `Phosphor-x86_64.AppImage.old`. Installed from source? `/update` tells you the `git pull` and `./install.sh` instead.
 
@@ -217,9 +219,9 @@ Gauges show load, memory, temperature and power for every NVIDIA and AMD card. O
 
 Strata itself needs NVIDIA driver 580+ for its CUDA 13 build. `--check` warns if the driver is older.
 
-## The six CRT channels
+## The eight CRT channels
 
-Switch with the buttons on the bezel or **Alt+1** to **Alt+6**. A blinking amber light on the bezel means a hidden channel has something new.
+Switch with the buttons on the bezel or **Alt+1** to **Alt+8**. A blinking amber light on the bezel means a hidden channel has something new.
 
 - **CH1 ENGINE** shows the engine at work: llama-server's log while Phosphor loads a model from your folder, Strata's monitor when you pick Strata under MODEL, or a bash prompt from **$ SHELL**. Click it and type; your keys go straight to the program.
 - **CH2 CHAT** is the conversation laid out like a terminal session:
@@ -254,8 +256,10 @@ The right end of that line shows what the AI is doing (thinking…, searching…
 - **CH4 EXPERTS** shows where the current model's bytes live (below).
 - **CH5 VRAM** (`/vram`) is a task manager for graphics memory (below).
 - **CH6 PICTURES** (▣ PICTURES / VIDEO) draws with a picture or video model from your folder, and shows what you made inside the glass, videos playing (below).
+- **CH7 MANUAL** (`/manual`) is the manual, and after it the guide of every other Phosphor app installed on this PC.
+- **CH8 CAST** (`/cast`) is twelve characters to pick and talk to (below).
 
-The three pages are text: select and copy them like anything else, or `/copy stats`. Nothing on them runs while they are hidden. PgUp/PgDn scroll a long page, R redraws.
+The pages are text: select and copy them like anything else, or `/copy stats`. Nothing on them runs while they are hidden. PgUp/PgDn scroll a long page, R redraws.
 
 When you ask something, the CRT jumps to CH2 on its own (`ui.crt_follow`). Press Alt+1 to watch Strata's tok/s while it answers. The teletype speeds up when the model gets ahead of it, so it never lags behind the voice.
 
@@ -671,6 +675,19 @@ The **⚒ TOOLS** button (beside SPEAK) sets what the model may use. Each tool i
 
 **What they send, said before they're used.** The web tools are the one part of Phosphor that sends anything off your computer, so the first time they could be used, Phosphor shows what each one sends and to whom, and asks: **Keep them on** or **Turn them off**. The same notice comes up when you switch on a web tool you haven't been told about. In short: the search words the model writes go to DuckDuckGo (or your own SearXNG), a topic to Wikipedia, the document it opens to vatican.va (vatican.va never sees your question: its lists are matched on this computer), and a page the model picks sees your internet address. Every lookup is shown in the conversation as it happens.
 
+### The other Phosphor apps (0.20.0)
+
+**⚒ TOOLS → Phosphor apps on this PC** (or `/apps`) lists the installed Phosphor apps a model can use: today [Doctor](https://github.com/The-Cate-Tech/phosphor-doctor) (what's wrong with the PC), [Rewind](https://github.com/The-Cate-Tech/phosphor-rewind) (what updates changed, how the backup stands), [Disk](https://github.com/The-Cate-Tech/phosphor-disk) (how the drives are doing), [Shield](https://github.com/The-Cate-Tech/phosphor-shield) (how safe the PC is) and [Share](https://github.com/The-Cate-Tech/phosphor-share) (send files to your own devices).
+
+An app is off until you do two things: link it here, after a warning that says what the model can read and what it can ask for, and allow it in the app itself (`phosphor-doctor link on`, or its settings). Then:
+
+- **A model makes mistakes, so an app never acts on a model's word.** It shows you what it's about to do in its own window and does it only after your yes there. Read that window every time.
+- **After a no, the model can't ask through that app again** in the same answer.
+- **What an app answers is data**, cut to size and handed to the model marked as such. If the model runs on another computer, it's sent there with the conversation; Phosphor names that computer in the warning and won't offer an app linked for local models to a remote one.
+- **Phone chats never get these tools.**
+
+`/send` (and **SEND TO A DEVICE…** on CH6) opens Phosphor Share with a picture or file ready; you send it there. How it all works, and what is checked before a file is trusted: [docs/APPS.md](docs/APPS.md).
+
 ### What is Phosphor connected to? `/net`
 
 `/net` lists what Phosphor, every program it started (llama-server, the picture engine, Strata, the audio tools) and the engine it talks to (LM Studio's process) are connected to right now, and whether each connection stays on this computer, goes to your home network or Tailscale, or leaves for the internet. It reads this computer's own tables (`/proc`): nothing is sent, and no address is looked up.
@@ -729,6 +746,14 @@ The row under the input, **CHAT · WRITE · CODE · STUDY · STORY**, sets the j
 | STORY | fiction, role-play, games, told out loud | 1.0 | none |
 
 The task carries over when you switch models; press it again (or `/task off`) for the model's own personality and settings. `/persona` and `/temp` are still there for fine control.
+
+### The cast: CH8 (0.20.0)
+
+**CH8 CAST** (Alt+8, or `/cast`; in the Simple view, the face at the top left) is twelve characters to talk to, six animals and six people: Biscuit the dog, Miso the cat, Professor Hoot the owl, Pip the penguin, Fern the frog, Rusty the fox, Brother Anselm (a monk who keeps bees), Captain Marisol, Gus the tinkerer, Nana Jo, Astra the astronaut and Wren the park ranger. Each is drawn from plain shapes, and bobs, blinks and moves its mouth while the model answers.
+
+Click one, or move with the arrows and press Enter. You're back on CH2 and they say hello. It's the model you have loaded, playing a character: a real question still gets a real answer, the tools and the manual stay available, and they say they're a character played by an AI model if you ask. `/cast hoot` picks by name, `/cast list` says what each is good for, **PUT AWAY** or `/cast off` gives the model its own voice back. `cast_motion = false` under `[ui]` keeps the faces still.
+
+They are Phosphor's own characters: nobody from a book, a film or a game, no real person, and no clergy of any faith. A card of your own can use the same style: choose the **chat** mode in **🎭 CHARACTER**.
 
 ### Characters and stories (0.18.0)
 
@@ -849,6 +874,8 @@ Tested in a Linux sandbox (`python -m pytest`, about 600 tests, plus offscreen s
 
 - 0.14: the picture engine against a stand-in `sd-server` that speaks stable-diffusion.cpp's job API (a picture and a video end to end, the request body, progress, the saved file and its settings), the real `sd-server` (CPU build of the pinned release) accepting Phosphor's exact command line, the engine download (checksum, unpacking, a damaged file refused), finding parts by name and offering the missing ones (yes and no), which family a file is, the card choice with a card switched off, CH6 in a real offscreen window (drawing, settings, browsing, deleting), the GPU buttons, the grouped panel, a GGUF header with a quant type newer than gguf-py (Q2_0), and the engine window opened from the model picker
 
+- 0.20.0: the connector against a stand-in app (20 cases: what is offered before and after linking, arguments that try to reach a shell, a tool that hangs, HUSH, a long answer, a model on another computer, files that aren't a package's), and against the real Phosphor Doctor 0.2.0, Rewind 0.1.0, Disk 0.1.0, Share 0.1.0 and Shield 0.1.0 installed from their packages on Rocky Linux 10.3, as an ordinary user with the owner checks on: every tool that only looks, Shield's explain and fix with a real finding, and every app switched off. The guides with Share's real one. CH8: every face at three sizes, still and moving, the picker's keys and mouse at five sizes, and the whole flow in a real (offscreen) window in both views. A sweep of 42 commands with 17 odd arguments each in both views, every page at 40 sizes, and every look, view and channel at four window sizes raised nothing.
+
 **Not tested**, because the sandbox has no sound hardware, GPU or real web access:
 
 - **A real picture or video from a real model.** Z-Image, Qwen Image 2.1 and Wan never ran here; the first Enter on CH6 on your machine is the real test. Wan video is marked *untested* on CH6 until it has run once
@@ -867,6 +894,7 @@ Tested in a Linux sandbox (`python -m pytest`, about 600 tests, plus offscreen s
 - PDF reading with a real `pdftotext`
 - Whisper on a GPU
 - the real hardware gauges on your machines
+- 0.20.0: no model ran, so whether a small model uses an app's tools well, keeps a character's voice, or answers rightly from a guide is not measured. No desktop either: a yes and a no in Doctor's, Shield's and Share's own windows weren't clicked (without a desktop the apps answer with the command to type, which was tested). Not seen on a real screen: the moving faces, the warning window under GNOME, and the bezel at your window size
 
 The first run on each machine is the real test. `phosphor --check` is the place to start.
 

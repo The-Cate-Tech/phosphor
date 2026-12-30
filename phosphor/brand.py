@@ -9,6 +9,8 @@ from __future__ import annotations
 from . import __version__
 
 AUTHOR = "Cate-Tech"
+APP = "Phosphor Local AI"  # the name in the software store and on the window's bars
+MAKER = "By Dennis Godowsky, a.k.a. Cate-Tech"
 _links: list[str] = []
 
 
@@ -23,6 +25,13 @@ def configure(cfg: dict | None) -> None:
 
 def links() -> list[str]:
     return list(_links)
+
+
+def credit(version: str | None = None, with_version: bool = True) -> str:
+    """The line for a window's bar: 'Phosphor Local AI 0.20.0 · By Dennis Godowsky, a.k.a.
+    Cate-Tech' (asked for on 2026-12-23: small, and out of the way)."""
+    head = f"{APP} {version or __version__}" if with_version else APP
+    return f"{head} · {MAKER}"
 
 
 def name(version: str | None = None) -> str:

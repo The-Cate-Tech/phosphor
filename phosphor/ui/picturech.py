@@ -86,7 +86,14 @@ class PictureChannel(QObject):
         self.folder_btn.setToolTip("Open the folder where every picture and video is kept. "
                                    "(Ctrl+F)")
         self.folder_btn.clicked.connect(lambda: self._open(self.folder()))
-        for b in (self.save_btn, self.folder_btn):
+        # 0.20.0: hand the shown picture to Phosphor Share, where it's installed. Nothing
+        # is sent from here: Share opens with the file ready and the person chooses
+        self.send_btn = QPushButton("SEND TO A DEVICE…", self.term, objectName="glassButton")
+        self.send_btn.setToolTip("Open Phosphor Share with this picture or video ready. You "
+                                 "choose the device and press Send there. (/send)")
+        self.send_btn.clicked.connect(self.send_shown)
+        self._share_here = None  # looked up when CH6 first shows
+        for b in (self.save_btn, self.folder_btn, self.send_btn):
             b.setCursor(Qt.PointingHandCursor)
             b.setFocusPolicy(Qt.NoFocus)  # typing stays on the CRT's command line
             b.hide()
@@ -103,14 +110,36 @@ class PictureChannel(QObject):
         on = self.term.channel == "pictures"
         area = self.term.picture_rect()
         x = int(area.right())
-        for b in (self.folder_btn, self.save_btn):
-            b.adjustSize()
-            x -= b.width()
-            b.move(x, int(area.top()) + 2)
-            x -= 6
-            b.setVisible(on)
+        if on and self._share_here is None:
+            from .. import apps
+            self._share_here = apps.share_installed()
+        for b in (self.folder_btn, self.save_btn, self.send_btn):
+            shown = on and (b is not self.send_btn or bool(self._share_here))
+            if shown:
+                b.adjustSize()
+                x -= b.width()
+                b.move(x, int(area.top()) + 2)
+                x -= 6
+            b.setVisible(shown)
             b.raise_()
         self.save_btn.setEnabled(self.shown is not None and self.shown.exists())
+
+    def send_shown(self) -> bool:
+        """Hand the shown picture or video to Phosphor Share (which sends nothing by
+        itself). True when Share was opened."""
+        from .. import apps
+        src = self.shown
+        if src is None or not src.exists():
+            self.say("Nothing to send: draw something, or ← → to show one.")
+            return False
+        try:
+            apps.hand_to_share([src])
+        except apps.AppError as exc:
+            self.say(f"Could not hand it to Phosphor Share: {exc}.")
+            return False
+        self.say(f"Phosphor Share is open with {src.name} ready. Choose the device and press "
+                 "Send there; nothing has been sent yet.")
+        return True
 
     def save_as(self) -> Path | None:
         """A copy of the shown picture or video (and its settings file) where you choose."""

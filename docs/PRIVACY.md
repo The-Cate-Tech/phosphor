@@ -32,6 +32,25 @@ A model reaches the network in exactly two ways, and Phosphor shows both:
 Nothing else. No telemetry, no crash reports, no update checks you didn't ask for, no
 account.
 
+## The other Phosphor apps (0.20.0)
+
+Linking an app under ⚒ TOOLS adds no connection of its own: Phosphor Local AI starts the
+app's program on this computer and reads its answer. Three things to know:
+
+- **What an app answers becomes part of the conversation.** Doctor, Shield and Disk take
+  names, addresses and serial numbers out of their answers first; Rewind lists packages and
+  settings files; Share lists the nicknames of devices you trust. If the model runs on this
+  computer, none of it leaves. If it runs on another computer, it is sent there with the
+  conversation: the warning names that computer, and an app linked for models here isn't
+  offered to a model there until you link it again.
+- **Phosphor Share is the one app that sends something off the computer**, to a device you
+  chose, after your yes in Share's own window. Local AI itself sends nothing; `/send` only
+  opens Share with a file ready.
+- **Which apps are linked** is kept in `~/.local/share/phosphor/apps.json`. Phone chats
+  through Phosphor Link never get these tools.
+
+An app's guide on CH7 is a file its package installed. Reading it sends nothing.
+
 An update is checked before it replaces anything: its signature, made on the maintainer's
 own computer with a key that never goes to GitHub, and its checksum. A stolen GitHub
 account could upload a bad AppImage and a matching checksum, but not a signature. The old

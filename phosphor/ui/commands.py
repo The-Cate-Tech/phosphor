@@ -52,6 +52,8 @@ HELP = """## PHOSPHOR COMMANDS
   /temp [0-2]        how adventurous the answers are
   /think [level]     none, low, medium or high (Strata)
   /tools [name mode] what the model may use: auto, on or off, each or all
+  /apps [link|unlink name]  the other Phosphor apps the model may use (Doctor, Share...)
+  /send [file]       hand the last picture (or a file) to Phosphor Share; you send it there
   /image [prompt]    draw a picture (your picture model, else your image server); alone: open the last one
   /search [engine]   where web searches go: duckduckgo, or searxng (your own, on this computer)
   /web [on|off]      tools on or off for this model (same as the TOOLS menu's top)
@@ -90,6 +92,7 @@ HELP = """## PHOSPHOR COMMANDS
   /chats [N]         the phone app's chats (kept on this computer); a number shows one
   /character [name]  role-play, co-writing, screenplays: the library, or use one (off)
   /story save|load|remember   save the story as one file, continue one, update its memory
+  /cast [name|off]   CH8: pick a character to talk to (a dog, an owl, a sea captain...)
   /remote [add CODE] use another Phosphor's models (a bigger computer's) through its link
   /about             who made Phosphor, and where to find them
   /theme [name]      how Phosphor looks: crt, modern, glass or synthwave (LOOK button)
@@ -97,8 +100,8 @@ HELP = """## PHOSPHOR COMMANDS
   /tokens            the last reply split into the tokens it streamed as
   /forget            clear the model's memory of this chat
   /clear             clear this screen (Ctrl+L)
-Alt+1..7 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS,
-CH4 EXPERTS, CH5 VRAM, CH6 PICTURES and CH7 MANUAL. Tab completes. Up and Down recall.
+Alt+1..8 or the bezel buttons switch CH1 ENGINE, CH2 CHAT, CH3 STATS,
+CH4 EXPERTS, CH5 VRAM, CH6 PICTURES, CH7 MANUAL and CH8 CAST. Tab completes. Up and Down recall.
 Ctrl+C stops an answer. Drag to select, Ctrl+Shift+C copies, right-click for more. The
 mouse wheel scrolls (spin it to go faster, Shift for pages), so do the bar on the right
 and Shift+PgUp/PgDn; Shift+Home and Shift+End go to the oldest and newest lines."""
@@ -141,7 +144,7 @@ Things to try:
 JOURNAL_ARGS = {"/search", "/llama", "/engines", "/unload", "/reload", "/menu", "/voice", "/setup",
                 "/theme", "/vram", "/bench", "/link", "/get", "/import", "/doctor"}
 
-COMMANDS = ["/help", "/manual", "/update", "/net", "/commands", "/chats", "/character", "/story", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
+COMMANDS = ["/help", "/manual", "/apps", "/cast", "/send", "/update", "/net", "/commands", "/chats", "/character", "/story", "/search", "/tour", "/model", "/models", "/persona", "/temp", "/think", "/web",
             "/read", "/fit", "/bench", "/decode", "/explain", "/system", "/stats", "/save",
             "/forget", "/clear", "/copy", "/raw", "/tokens", "/gpu", "/mtp", "/font", "/context", "/moe",
             "/folder", "/get", "/experts", "/testlog", "/start", "/import", "/engines", "/llama",
@@ -231,6 +234,9 @@ class Commands:
             "/persona": list(models.STYLES),
             "/character": ["off", "list"] + [c.name for c in _story_library()],
             "/story": ["save", "screenplay", "load", "remember"],
+            "/apps": ["find"] + [f"{verb} {a.short.lower()}" for verb in ("link", "unlink")
+                                 for a in self.win.app_links.apps],
+            "/cast": ["off", "list"] + _cast_names(),
             "/task": list(models.TASKS) + ["off"],
             "/pick": list(models.TASKS),
             "/verify": ["online"],
@@ -680,16 +686,112 @@ class Commands:
         lines = [f"## TOOLS: {box.summary() if on else 'OFF'}"
                  + ("" if on else "   (off for this model: /tools auto)")]
         for name, tool in box.all.items():
+            if tool.group == "app":
+                continue
             ok, why = box.ready(name)
             mode = box.modes.get(name, "auto")
             mark = "*" if name in box.tools and on else " "
             lines.append(f"  {mark} {tool.label or name:<19}{mode.upper():<6}{why}")
+        linked = [a for a in self.win.app_links.apps if self.win.app_links.linked(a)]
+        if self.win.app_links.apps:
+            lines.append("  Phosphor apps: " + (", ".join(a.short for a in linked) + " linked"
+                                               if linked else "none linked") + ". /apps")
         lines += ["", "* = offered to the model now. AUTO offers a tool when it can work: the "
                   "web ones", "while this computer is online, pictures while an image server "
                   "answers.", "  $ /tools image on        always offer pictures",
                   "  $ /tools web off         no web search", "  $ /tools off             "
                   "no tools at all for this model",
                   f"Pictures go to {llamacpp_home(images.folder(self.win.cfg))}"]
+        self.out("\n".join(lines))
+
+    def cmd_send(self, arg: str) -> None:
+        """/send: open Phosphor Share with the picture shown on CH6 (or the last one made)
+        ready to send. /send FILE hands over that file. Nothing is sent from here."""
+        from pathlib import Path
+        from .. import apps
+        win = self.win
+        word = arg.strip()
+        if word:
+            path = Path(word).expanduser()
+            if not path.is_file():
+                self.out(f"There is no file {path}.", "error")
+                return
+        else:
+            shown = win.pictures.shown
+            last = getattr(win.last_picture, "path", None)
+            path = shown if shown is not None and shown.exists() else \
+                Path(last) if last and Path(last).exists() else None
+            if path is None:
+                self.out("Nothing to send yet: /send FILE, or draw a picture first (/image).",
+                         "error")
+                return
+        try:
+            apps.hand_to_share([path])
+        except apps.AppError as exc:
+            self.out(f"Could not hand it to Phosphor Share: {exc}.", "error")
+            return
+        self.say(f"Phosphor Share is open with {path.name} ready. Choose the device and press "
+                 "Send there; nothing has been sent yet.")
+
+    def cmd_apps(self, arg: str) -> None:
+        """/apps: the other Phosphor apps the model can use. /apps link NAME (after a
+        warning), /apps unlink NAME, /apps find (look again)."""
+        win = self.win
+        links = win.app_links
+        words = arg.lower().split()
+        if words == ["find"]:
+            def found() -> None:
+                n = len(links.apps)
+                self.say(f"{n} Phosphor app{'s' if n != 1 else ''} on this PC that a model "
+                         "can use" + (": " + ", ".join(a.short for a in links.apps) if n else
+                                      ". Doctor, Rewind, Disk, Shield and Share can be: /manual apps")
+                         + ".")
+            win.refresh_apps(found)
+            return
+        if len(words) == 2 and words[0] in ("link", "unlink"):
+            app = links.find(words[1])
+            if app is None:
+                self.out(f"No Phosphor app '{words[1]}' that a model can use on this PC. "
+                         "/apps lists them.", "error")
+            elif words[0] == "link":
+                win.link_app(app)
+            elif not links.linked(app):
+                self.out(f"{app.name} isn't linked.", "note")
+            else:
+                win.unlink_app(app)
+            return
+        if words:
+            self.out("Usage: /apps, /apps link NAME, /apps unlink NAME, /apps find", "error")
+            return
+        lines = ["## PHOSPHOR APPS THE MODEL CAN USE"]
+        if not links.apps:
+            lines += ["  None on this PC. Phosphor Doctor, Rewind, Disk, Shield and Share can be",
+                      "  used this way once installed (GNOME Software, or sudo dnf install",
+                      "  phosphor-doctor). /apps find looks again; /manual apps says more."]
+        for app in links.apps:
+            linked = links.linked(app)
+            ok, why = links.usable(app) if linked else (False, "")
+            state = ("can't be used: " + app.problem if not app.tools else
+                     "LINKED" if ok else f"LINKED, not offered ({why})" if linked else "not linked")
+            lines.append(f"  {app.short:<10}{state}")
+            if app.about:
+                lines.append(f"            {app.about}")
+            for t in app.tools:
+                asks = "  (asks you first, in the app)" if t["name"] in app.asks_user else ""
+                lines.append(f"            {app.prefix}_{t['name']}{asks}")
+            if linked and app.switch_on:
+                lines.append(f"            also allow it in the app:  {app.switch_on}")
+        for line in links.skipped:
+            lines.append(f"  left out: {line}")
+        host = win.model_host()
+        lines += ["", "A model makes mistakes. An app never changes or sends anything without",
+                  "your yes in its own window: read what it shows, every time.",
+                  "  $ /apps link doctor      read the warning, then decide",
+                  "  $ /apps unlink doctor"]
+        if host:
+            lines.append(f"The model runs on {host}: what a linked app answers is sent there.")
+        if links.apps and not win.engine.tools_enabled:
+            lines.append("Tools are off for this model: /tools on.")
         self.out("\n".join(lines))
 
     def _progress_printer(self):
@@ -1876,6 +1978,34 @@ class Commands:
             return
         self.win.use_character(card)
 
+    def cmd_cast(self, arg: str) -> None:
+        """/cast: CH8, the cast. /cast NAME talks with one, /cast off puts them away,
+        /cast list names them."""
+        from .. import cast
+        win = self.win
+        word = arg.strip()
+        if not word:
+            win.cast.open()
+            return
+        if word.lower() in ("off", "none", "away"):
+            if win.cast.member() is None:
+                self.out("Nobody from the cast is in use.", "note")
+            else:
+                win.clear_character()
+            return
+        if word.lower() == "list":
+            self.out("## THE CAST: /cast NAME\n" + "\n".join(
+                f"  {m.name:<17}{m.line}. Good for {m.good_for}." for m in cast.CAST))
+            return
+        member = cast.find(word)
+        if member is None:
+            self.out(f"Nobody called '{word}' in the cast. /cast list names them; /cast "
+                     "shows them.", "error")
+            return
+        win.cast.use(member)
+        if win.term.channel == "cast":
+            win.term.show_channel("chat")
+
     def cmd_story(self, arg: str) -> None:
         """/story save [file] | screenplay [file] | load FILE | remember"""
         from pathlib import Path
@@ -2823,6 +2953,11 @@ class Commands:
             self.out("Nothing to save yet.", "note")
             return
         self.say(f"Saved to {path}")
+
+
+def _cast_names() -> list[str]:
+    from .. import cast
+    return [m.name for m in cast.CAST]
 
 
 def _story_library():

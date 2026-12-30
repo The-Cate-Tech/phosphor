@@ -386,6 +386,7 @@ QLabel#plate {{
     border-radius: {radius if flat else 3}px;
 }}
 QLabel#status {{ color: {css(DIM)}; font-size: 11px; }}
+QLabel#credit {{ color: {css(DIM)}; font-size: 11px; padding: 0 4px; }}
 QToolButton#version {{ color: {css(DIM)}; font-size: 11px; border: none; background: transparent;
     padding: 0px 4px; }}
 QToolButton#version:hover {{ color: {css(HOVER_FG)}; text-decoration: underline; }}

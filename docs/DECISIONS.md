@@ -1474,3 +1474,89 @@ Phosphor downloaded and ran on HTTPS alone (the picture engine was already pinne
   next try only has to check.
 - **A package's own get-llama.sh wins** over one in the data folder. The old order dated from
   when install.sh was the only installer.
+
+## 0.20.0: the other Phosphor apps, the guides, and the cast
+
+Dennis set this as the very next update on 2026-12-29 and 2026-12-30: the model can use the
+other apps, it knows how they work, and every link carries a proper warning. The cast came
+on 2026-12-30: "another channel where you get to pick from characters to talk to", as
+"super basic animations of a variety of animals and people", no one who looks like clergy
+("a monk would be fine"), "fun and inviting".
+
+**Apps as tools**
+
+- **Two switches, both the person's.** Linking in Local AI doesn't allow anything inside the
+  app, and Local AI never runs an app's `link on`. A model that could switch on its own
+  access would make the warning decoration.
+- **A window, not a line of small print**, with no as the default button. Dennis asked for a
+  popup; Enter on a warning must not be a yes.
+- **Root's files only.** The tools file decides which program runs when a model asks. If an
+  ordinary program could drop one in a folder Local AI reads, any app or script the person
+  ran once could hand the model a tool. So: owned by root, writable by nobody else, the
+  folder too, and the program in /usr/bin or /usr/libexec. No per-user tools folder.
+- **A link is to a program, not to a name.** apps.json stores the `call` command; a tools file
+  that later names another program has to be linked again.
+- **Phosphor checks every argument itself.** Tools whose parameters aren't plain values (or
+  lists of them) aren't offered. The apps check too; this is the second lock, and it lets
+  the model read a clear sentence instead of an app's parse error.
+- **A clean environment.** The RPM and the AppImage start Phosphor with their own library
+  paths. Passed on, those break a Rust or GTK app, or worse, load Phosphor's Qt into it.
+- **"Don't ask again" is read from the app's own words.** The contract has no field for a
+  refusal, and the five apps all say it this way. A cap of three questions a turn holds even
+  if an app words it differently. A field in the contract would be better; noted for format 2.
+- **An app's tools aren't AUTO / ON / OFF tools.** They follow the link and where the model
+  runs. ON can't force one past a model on another computer.
+- **Not on the phone.** Phosphor Link chats get their own toolbox without these. The person
+  at the phone can't see or answer a window on the PC, and a question nobody sees would
+  hold the answer for twenty minutes.
+- **A remote model needs its own yes.** What Doctor or Share answers leaves the PC with the
+  conversation. The link records which computers were named in the warning.
+- **Long answers lose whole items.** Half a finding reads as a finding with different
+  meaning. The roadmap asked for this after Doctor's scans ran past 2500 characters.
+
+**Guides**
+
+- **Guides are read where the apps install them**, on every use, so the text is as new as the
+  app and an app that isn't installed isn't explained as if it were. Root's files only,
+  because these texts reach the model as reference.
+- **Looking up, not fine-tuning.** It's right the day an app changes and works with every
+  model. The data set script is for measuring that, first.
+- **The list of all apps ships inside Local AI**, one line each, written with the plain verb
+  ("scan a document", "edit video") so a plain question finds it. It says the app may still
+  need installing.
+- **When does a question get an excerpt?** It names Phosphor (as before), or most of its own
+  words are found in one guide entry or one app's line. It matches words, not meanings:
+  "photos off my phone" doesn't find "files from my phone". Erring toward no keeps room in a
+  small model's context; fourteen unrelated questions are in the tests to keep it that way.
+
+**The cast**
+
+- **A channel with text under it.** CH8 is a page like CH3 to CH7 (the cast as a list, which
+  `/copy` and a screen reader get), with the picker drawn over the glass.
+- **Drawn from shapes, in code.** No picture files, so nothing to license, nothing to scale
+  badly, and the look can't drift from a set of downloaded assets. Each face is 20 to 40
+  lines of circles and curves.
+- **All Phosphor's own.** No character from a book, film or game, and no real person.
+- **No clergy of any faith; a monk who keeps bees.** Also no uniforms of real services, no
+  flags (Astra never says which agency she flies for), nothing political.
+- **Characters are honest about what they are.** Each is "a character played by an AI model
+  on the user's own computer", says so when asked, and never claims to be a real person or
+  someone from the user's life (Nana Jo is not your grandmother).
+- **The answer comes first.** The chat mode tells the model that a real question gets the
+  correct answer in the character's voice, never a vague one for the sake of the voice. Fern
+  says who could really help instead of playing doctor; Wren never guesses whether a
+  mushroom is safe.
+- **A chat, not a story.** CHAT's settings, no story sampling, and the date, the tools and
+  the manual stay, unlike a role-play card.
+- **The conversation is kept** when you pick someone, as with any card. In an empty one they
+  say hello.
+- **Small movements, only while visible**: about twelve frames a second, a timer that stops
+  when the face is hidden, and `cast_motion = false` for none.
+
+**Not built, and why**
+
+- **Hand-offs to apps that have no connector yet** (Notes, Date, Film, Doc-Docs). Each needs
+  its own side first; they're on the roadmap in the order those sides are ready.
+- **The roadmap's "done when"** (a 4B model answers twenty how-to questions from three apps'
+  guides) needs a real model and three guides. One guide exists, and no model ran here.
+

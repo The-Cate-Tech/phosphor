@@ -20,7 +20,7 @@
 %global srcname phosphor
 
 Name:           phosphor-local-ai
-Version:        0.19.3
+Version:        0.20.0
 Release:        1%{?dist}
 Summary:        Chat, talk and draw with offline AI
 # Phosphor is GPL-3.0-or-later. The rest are the bundled parts (THIRD-PARTY.md); every licence text
@@ -159,6 +159,9 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{appid}.metai
 %{_datadir}/icons/hicolor/*/apps/%{appid}.*
 
 %changelog
+* Wed Dec 30 2026 Dennis Godowsky - 0.20.0-1
+- The model can use other Phosphor apps once linked; CH7 shows their guides; CH8 CAST
+
 * Tue Dec 29 2026 Dennis Godowsky - 0.19.3-1
 - Checked downloads: the engine against shipped checksums, the archive on every use
 

@@ -227,7 +227,8 @@ def key_to_bytes(key: int, text: str, modifiers) -> bytes | None:
 # ------------------------------------------------------------------ widget
 
 CHANNEL_KEYS = {Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats", Qt.Key_4: "experts",
-                Qt.Key_5: "vram", Qt.Key_6: "pictures", Qt.Key_7: "manual"}
+                Qt.Key_5: "vram", Qt.Key_6: "pictures", Qt.Key_7: "manual",
+                Qt.Key_8: "cast"}
 
 _BLOCKS = {  # block elements drawn as exact rectangles so bars line up
     "█": (0, 0, 1, 1), "▀": (0, 0, 1, .5), "▄": (0, .5, 1, .5), "▌": (0, 0, .5, 1),
@@ -283,8 +284,8 @@ BOOT_TEXT = [
 
 CHANNELS = [("strata", "CH1 ENGINE"), ("chat", "CH2 CHAT"), ("stats", "CH3 STATS"),
             ("experts", "CH4 EXPERTS"), ("vram", "CH5 VRAM"), ("pictures", "CH6 PICTURES"),
-            ("manual", "CH7 MANUAL")]
-PAGES = ("stats", "experts", "vram", "pictures", "manual")  # drawn from data by the window
+            ("manual", "CH7 MANUAL"), ("cast", "CH8 CAST")]
+PAGES = ("stats", "experts", "vram", "pictures", "manual", "cast")  # drawn from data by the window
 PIC_TEXT_ROWS = 8  # CH6: the bottom rows are text (info and the prompt), the rest is the picture
 
 
@@ -943,18 +944,30 @@ class CRTTerminal(QWidget):
         self.update()
         super().focusOutEvent(event)
 
+    BTN_PAD, BTN_GAP = 18, 4  # eight buttons: a little tighter than seven were
+
     def _channel_buttons(self) -> list[tuple[str, str, QRectF]]:
+        """The bezel's buttons: (channel, label, where). With eight channels the full
+        labels need about 630 pixels; on a narrower screen they shorten to CH1..CH8 (each
+        channel's own heading still says which it is)."""
         h = self.height()
         if not hasattr(self, "_btn_widths"):
             small = QFont(self.font_)
             small.setPointSize(7)
             small.setBold(True)
             fm = QFontMetricsF(small)
-            self._btn_widths = [22 + fm.horizontalAdvance(label) for _, label in CHANNELS]
+            self._btn_widths = [self.BTN_PAD + fm.horizontalAdvance(label)
+                                for _, label in CHANNELS]
+            self._btn_short = [self.BTN_PAD + fm.horizontalAdvance(label.split(" ")[0])
+                               for _, label in CHANNELS]
+        full = 40 + sum(self._btn_widths) + self.BTN_GAP * (len(CHANNELS) - 1)
+        short = full > self.width() - 64  # the lamp is at the right
         out, x = [], 40.0
-        for (name, label), width in zip(CHANNELS, self._btn_widths):
-            out.append((name, label, QRectF(x, h - 27, width, 18)))
-            x += width + 6
+        for (name, label), wide, narrow in zip(CHANNELS, self._btn_widths, self._btn_short):
+            width = narrow if short else wide
+            out.append((name, label.split(" ")[0] if short else label,
+                        QRectF(x, h - 27, width, 18)))
+            x += width + self.BTN_GAP
         return out
 
     def _update_buttons(self) -> None:
@@ -1251,7 +1264,7 @@ class CRTTerminal(QWidget):
                       self.BAR_W, max(1.0, self.screen.lines * self.ch))
 
     def _bar_shown(self) -> bool:
-        if self.channel == "pictures":
+        if self.channel in ("pictures", "cast"):  # the glass shows a picture, or the cast
             return False
         above, shown, total = self._scroll_span()
         return total > shown
@@ -1728,12 +1741,18 @@ class CRTTerminal(QWidget):
         badge = QFont(self.font_)
         badge.setPointSize(8)
         badge.setBold(True)
-        badge.setLetterSpacing(QFont.AbsoluteSpacing, 3 if style in ("crt", "neon") else 2)
-        p.setFont(badge)
-        # the badge sits centred in the room between the channel buttons and the lamp
-        left = self._channel_buttons()[-1][2].right() + 16
-        p.drawText(QRectF(left, h - 26, max(10.0, w - 60 - left), 20), Qt.AlignCenter,
-                   "P H O S P H O R" if style in ("crt", "neon") else "PHOSPHOR")
+        # the badge sits centred in the room between the channel buttons and the lamp:
+        # spaced out where the look has it and it fits, plain where it doesn't, and left
+        # out when there's no room at all (the channel buttons matter more)
+        left = self._channel_buttons()[-1][2].right() + 14
+        room = w - 58 - left
+        choices = ([("P H O S P H O R", 3)] if style in ("crt", "neon") else []) + [("PHOSPHOR", 2)]
+        for words, spacing in choices:
+            badge.setLetterSpacing(QFont.AbsoluteSpacing, spacing)
+            if QFontMetricsF(badge).horizontalAdvance(words) <= room:
+                p.setFont(badge)
+                p.drawText(QRectF(left, h - 26, room, 20), Qt.AlignCenter, words)
+                break
         p.end()
 
         # what sits on the glass: scanlines, vignette, a little shine, the rim
@@ -1817,7 +1836,7 @@ class CRTTerminal(QWidget):
             p.setBrush(led)
             p.drawEllipse(QPointF(rect.left() + 9, rect.center().y()), 3, 3)
             p.setPen(theme.color(theme.ACCENT if active else theme.BADGE))
-            p.drawText(rect.adjusted(16, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft, label)
+            p.drawText(rect.adjusted(15, 0, -2, 0), Qt.AlignVCenter | Qt.AlignLeft, label)
 
         lamp = theme.color(theme.GREEN if self.proc.running else
                            (theme.AMBER if self._boot_timer.isActive() else theme.LAMP_OFF))

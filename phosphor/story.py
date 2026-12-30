@@ -26,10 +26,12 @@ the rails, and to load again when the model's memory (its context) runs short.
     **Marcus Hale:** ...
     **Ana Ruiz:** ...
 
-Three modes, because they ask different things of a model:
+Four modes, because they ask different things of a model:
   role-play    it plays the character, and never writes your lines or your actions
   co-write     prose; you are the author and direct it
   screenplay   standard screenplay format; you direct
+  chat         an ordinary conversation in the character's voice: no scene, no narration,
+               and real questions still get real answers (CH8 CAST)
 """
 
 from __future__ import annotations
@@ -42,7 +44,8 @@ from pathlib import Path
 
 from .config import DATA_DIR
 
-MODES = {"roleplay": "role-play", "cowrite": "co-write", "screenplay": "screenplay"}
+MODES = {"roleplay": "role-play", "cowrite": "co-write", "screenplay": "screenplay",
+         "friend": "chat"}  # chat (0.20.0): CH8's cast, and cards of your own in that style
 SECTIONS = (  # (field, heading) in the order they are written
     ("who", "Who they are"),
     ("voice", "How they talk"),
@@ -385,6 +388,18 @@ def system_prompt(card: Card) -> str:
                 f"directions; when they write in brackets, it is a direction to you, not part "
                 f"of the story. Write a few paragraphs at a time and stop where the author "
                 f"can steer. No notes or commentary.")
+    elif card.mode == "friend":
+        head = (f"You are {name}, a character the user chose to talk with. Have an ordinary "
+                f"conversation as {name}, in the first person and in {name}'s own voice. "
+                f"Plain spoken sentences only: no narration, no stage directions, no "
+                f"actions between asterisks. Keep a reply to a few sentences unless the "
+                f"user asks for more. Be warm and good-humoured, and suitable for every "
+                f"age. When the user asks a real question, the correct and useful answer "
+                f"comes first; {name}'s voice is how you say it, never a reason to be "
+                f"vague or wrong, and you say so when you don't know. {name} is a "
+                f"character played by an AI model on the user's own computer: say that "
+                f"plainly if you are asked, and never claim to be a real person, or "
+                f"someone from the user's own life.")
     else:
         player = f"{you}, played by the user" if you else "the user's character"
         head = (f"This is a role-play. You are {name}. Write only what {name} says and "
@@ -423,6 +438,8 @@ def system_prompt(card: Card) -> str:
 
 def guard_names(card: Card | None) -> tuple[str, ...]:
     """Names whose lines the model must never write: in role-play, the one you play."""
+    if card is not None and card.mode == "friend":
+        return ()
     if card is None or card.mode != "roleplay" or not card.you_name.strip():
         return ()
     return (card.you_name.strip(),)

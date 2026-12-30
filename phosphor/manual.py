@@ -23,6 +23,13 @@ from functools import lru_cache
 from pathlib import Path
 
 SOURCE = Path(__file__).with_name("manual.md")
+# Since 0.20.0: every Phosphor app can install its own guide here, in the manual's layout
+# (## a section, ### a question, an answer that stands alone). CH7 shows the guides of the
+# apps on this PC after Phosphor's own sections, and the model gets their passages too.
+GUIDES_DIR = Path("/usr/share/phosphor/guides")
+MAX_GUIDE = 128 << 10
+MAX_GUIDES = 48
+APPS_SECTION = "22."  # "The other Phosphor apps": one line each, installed or not
 
 
 @dataclass
@@ -31,6 +38,7 @@ class Entry:
     section: str  # "6. Models: what the words mean"
     question: str  # "What is quantization (Q4_K_M, Q8_0…)?" ('' for a section's own text)
     body: str
+    source: str = ""  # the app whose guide this is from ('' for Phosphor's own manual)
 
     @property
     def number(self) -> str:
@@ -38,6 +46,8 @@ class Entry:
 
     def text(self) -> str:
         head = f"{self.section} › {self.question}" if self.question else self.section
+        if self.source:
+            head = f"[from the guide of {self.source}] {head}"
         return f"{head}\n{self.body}".strip()
 
 
@@ -92,16 +102,21 @@ def text() -> str:
 
 @lru_cache(maxsize=1)
 def entries() -> list[Entry]:
+    """Phosphor's own manual, as questions and answers."""
+    return _parse(text())
+
+
+def _parse(markdown: str, source: str = "") -> list[Entry]:
     out: list[Entry] = []
     section, question, body = "", "", []
 
     def close() -> None:
         b = "\n".join(body).strip()
         if section and (b or question):
-            out.append(Entry(section, question, b))
+            out.append(Entry(section, question, b, source))
 
     fence = False
-    for line in text().splitlines():
+    for line in markdown.splitlines():
         if line.startswith("```"):
             fence = not fence
         if not fence and line.startswith("## "):
@@ -126,6 +141,87 @@ def sections() -> list[str]:
     return seen
 
 
+# ---------------------------------------------------------------- the other apps' guides
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_CONTROL = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _guide_files() -> tuple:
+    """(path, changed, size) of every guide a package installed, in name order. Read on
+    every use, so a guide is as new as its app: a list of a small folder costs nothing."""
+    from . import apps
+    try:
+        paths = sorted(p for p in GUIDES_DIR.iterdir() if p.suffix == ".md")
+    except OSError:
+        return ()
+    out = []
+    for path in paths[:MAX_GUIDES]:
+        ok, _why = apps.trusted(path)  # root's files only: these texts reach the model
+        if not ok:
+            continue
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        if 0 < st.st_size <= MAX_GUIDE:
+            out.append((str(path), st.st_mtime_ns, st.st_size))
+    return tuple(out)
+
+
+@lru_cache(maxsize=2)
+def _guides(files: tuple) -> tuple:
+    """((app name, markdown), ...) for these files."""
+    out = []
+    for path, _changed, _size in files:
+        try:
+            raw = Path(path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        raw = _CONTROL.sub("", _COMMENT.sub("", raw))
+        title = next((ln[2:].strip() for ln in raw.splitlines() if ln.startswith("# ")), "")
+        name = title or Path(path).stem.replace("-", " ").title()
+        out.append((name[:60], raw))
+    return tuple(out)
+
+
+def guides() -> list[tuple[str, str]]:
+    """The guides of the Phosphor apps installed on this PC: (app name, markdown)."""
+    return list(_guides(_guide_files()))
+
+
+@lru_cache(maxsize=2)
+def _guide_entries(files: tuple) -> tuple:
+    out: list[Entry] = []
+    for name, markdown in _guides(files):
+        out += _parse(markdown, name)
+    return tuple(out)
+
+
+def guide_entries() -> list[Entry]:
+    return list(_guide_entries(_guide_files()))
+
+
+def all_entries() -> list[Entry]:
+    return entries() + guide_entries()
+
+
+def full_text() -> str:
+    """The manual and, after it, the guide of every Phosphor app on this PC."""
+    found = guides()
+    if not found:
+        return text()
+    return text().rstrip() + "\n\n" + "\n\n".join(md.strip() for _n, md in found) + "\n"
+
+
+def guide_sections() -> list[tuple[str, str]]:
+    """(app name, section) of the installed guides, in order."""
+    seen: list[tuple[str, str]] = []
+    for e in guide_entries():
+        if (e.source, e.section) not in seen:
+            seen.append((e.source, e.section))
+    return seen
+
+
 # ---------------------------------------------------------------- finding passages
 _WORD = re.compile(r"/?[a-z0-9][a-z0-9_+.-]*")
 _STOP = set("""a an and are as at be but by can do does doing for from get got has have how
@@ -146,11 +242,15 @@ def _words(s: str) -> list[str]:
     return out
 
 
-@lru_cache(maxsize=1)
 def _index():
+    return _index_of(_guide_files())
+
+
+@lru_cache(maxsize=2)
+def _index_of(files: tuple):
     import math
     docs = []
-    for e in entries():
+    for e in entries() + list(_guide_entries(files)):
         title = _words(e.section + " " + e.question)
         body = _words(e.body)
         docs.append((e, title, body))
@@ -168,18 +268,26 @@ def _index():
 _LISTS = ("18.", "19.", "20.", "21.")
 
 
-def find(query: str, n: int = 3) -> list[Entry]:
-    """The entries that best answer `query`, best first."""
+def _about_apps(e: Entry) -> bool:
+    return bool(e.source) or e.section.startswith(APPS_SECTION)
+
+
+def find(query: str, n: int = 3, apps_only: bool = False) -> list[Entry]:
+    """The entries that best answer `query`, best first. `apps_only`: look only in the
+    other apps' guides and the list of apps."""
     # "phosphor" is on every page: it says the question is about the app, not which part
     words = [w for w in _words(query) if w != "phosphor"]
     named = "phosphor" in _words(query)  # …but a tie goes to the entry about the app itself
     if named and not words:  # "what is phosphor?": the entries about it, in order
-        return [e for e in entries() if "phosphor" in _words(e.question)][:n]
+        return [e for e in entries() if "phosphor" in _words(e.question)
+                and not e.section.startswith(APPS_SECTION)][:n]
     if not words:
         return []
     docs, idf = _index()
     scored = []
     for e, title, body in docs:
+        if apps_only and not _about_apps(e):
+            continue
         score = 0.0
         for w in set(words):
             if w not in idf:
@@ -201,10 +309,10 @@ def find(query: str, n: int = 3) -> list[Entry]:
     return [e for _s, e in scored[:n]]
 
 
-def passages(query: str, limit: int = 2400, n: int = 3) -> str:
+def passages(query: str, limit: int = 2400, n: int = 3, apps_only: bool = False) -> str:
     """The best entries for `query` as one block of text, at most `limit` characters."""
     out, used = [], 0
-    for e in find(query, n):
+    for e in find(query, n, apps_only):
         t = e.text()
         if used and used + len(t) > limit:
             break
@@ -250,6 +358,35 @@ def about_phosphor(question: str) -> bool:
     return bool(_APP.search(q) and _ASKING.search(q))
 
 
+def about_an_app(question: str) -> bool:
+    """Does this look like a how-to question that one of the Phosphor apps answers, though
+    it names neither Phosphor nor the app ("how do I scan a document?")? Only the apps'
+    guides and the list of apps are looked at, and most of the question's own words have
+    to be found in one entry: an excerpt beside an unrelated question costs room. It
+    matches words, not meanings: "photos off my phone" doesn't find "files from my
+    phone"."""
+    q = question.strip()
+    if not q or len(q) > 400 or not _ASKING.search(q):
+        return False
+    words = set(_words(q))
+    if not 2 <= len(words) <= 14:
+        return False
+    docs, idf = _index()
+    top = max(idf.values(), default=1.0)
+    total = sum(idf.get(w, top) for w in words)
+    for e, title, body in docs:
+        if not _about_apps(e):
+            continue
+        in_title = words & set(title)
+        hit = in_title | (words & set(body))
+        # a guide's question names what it's about; an app's one line in the list of apps
+        # is all there is, so there the words may all be in the line
+        if ((in_title or not e.source) and len(hit) >= 2
+                and sum(idf[w] for w in hit) >= 0.6 * total):
+            return True
+    return False
+
+
 INTRO = ("Reference for this question: it seems to be about Phosphor, the app this "
          "conversation runs in. Below are the parts of Phosphor's manual that best match it. "
          "If the question is about Phosphor, answer from them in your own words, name the "
@@ -257,15 +394,31 @@ INTRO = ("Reference for this question: it seems to be about Phosphor, the app th
          "it instead of guessing. If the question isn't about Phosphor, ignore them.")
 
 
+INTRO_APPS = ("Reference for this question: the user's PC has a set of apps called Phosphor, "
+              "and one of them may do what is asked. Below is what Phosphor's manual says "
+              "about the ones that match. If one fits, say which app does it and answer "
+              "from the passage, with buttons and commands exactly as written there; an app "
+              "the passage only lists by name may still need installing. Answer the "
+              "question in general as well if that helps. If none fits, ignore them.")
+
+
 def for_question(question: str, limit: int = 2400) -> str:
     """What to add to the instructions for this one question, or '' when it isn't about
     Phosphor (or nothing in the manual matches)."""
-    if not about_phosphor(question):
+    named = about_phosphor(question)
+    if not (named or about_an_app(question)):
         return ""
-    found = passages(question, limit=limit)
+    found = passages(question, limit=limit, n=3 if named else 2, apps_only=not named)
     if not found:
         return ""
-    return f"{INTRO}\n<phosphor_manual>\n{found}\n</phosphor_manual>"
+    if not named:
+        return f"{INTRO_APPS}\n<phosphor_manual>\n{found}\n</phosphor_manual>"
+    intro = INTRO
+    if "[from the guide of " in found:
+        intro += (" A passage marked as from the guide of another Phosphor app is about "
+                  "that app, which is installed on this PC: name the app when you answer "
+                  "from it.")
+    return f"{intro}\n<phosphor_manual>\n{found}\n</phosphor_manual>"
 
 
 def with_manual(system: str, question: str, enabled: bool = True) -> str:
@@ -290,6 +443,12 @@ def topic_line(query: str) -> int | None:
                 or q == s.lower().split(". ", 1)[-1]:
             target = ("section", s)
             break
+    if target is None:  # an app's name: the start of its guide
+        short = q.removeprefix("phosphor").strip()
+        for app, section in guide_sections():
+            if short and short == app.lower().removeprefix("phosphor").strip():
+                target = ("section", section)
+                break
     if target is None:
         best = find(query, 1)
         if not best:
@@ -327,6 +486,15 @@ def render(cols: int, rows: int = 0) -> str:
     for s in sections():
         for ln in textwrap.wrap(s, width - 2, subsequent_indent="    ") or [""]:
             lines.append(f"  {V}{ln}{RESET}")
+    extra = guide_sections()
+    if extra:
+        lines.append("")
+        lines.append(f"{H}THE PHOSPHOR APPS ON THIS PC{RESET}")
+        wrap("Each app brings its own guide. /manual and the app's name jumps to it "
+             "(/manual share).", "  ", "  ")
+        for _app, s in extra:
+            for ln in textwrap.wrap(s, width - 2, subsequent_indent="    ") or [""]:
+                lines.append(f"  {V}{ln}{RESET}")
     lines.append("")
 
     current = ""
@@ -340,7 +508,7 @@ def render(cols: int, rows: int = 0) -> str:
                 lines.append(V + ln + RESET)
             paragraph.clear()
 
-    for raw in text().splitlines():
+    for raw in full_text().splitlines():
         if raw.startswith("```"):
             flush()
             fence = not fence

@@ -202,6 +202,12 @@ class SimpleView(QWidget):
                                  "benchmarks. The model and the conversation stay as they are.")
         self.full_btn.setCursor(Qt.PointingHandCursor)
         self.full_btn.clicked.connect(lambda: win.set_view("full"))
+        # a face: the character you're talking with, or "pick one" (CH8's cast, 0.20.0)
+        self.cast_face = win.cast.portrait(38, self)
+        self.cast_face.setToolTip("Talk to a character: a dog, an owl, a sea captain, a "
+                                  "monk who keeps bees… (/cast)")
+        self.cast_face.setAccessibleName("Talk to a character")
+        bar.addWidget(self.cast_face)
         bar.addWidget(self.model_btn, 1)
         for b in (self.mic_btn, self.pic_btn, self.gear_btn):
             b.setFixedWidth(44)
@@ -241,6 +247,10 @@ class SimpleView(QWidget):
         row.addWidget(self.input, 1)
         row.addWidget(self.send_btn)
         col.addLayout(row)
+        from .. import brand
+        self.credit = QLabel(brand.credit(), objectName="simpleCredit")
+        self.credit.setAlignment(Qt.AlignCenter)
+        col.addWidget(self.credit)
 
         win.term.mirrors.append(self.receive)
         win.model_btn.label_changed.connect(self._model_label)
@@ -455,7 +465,13 @@ class SimpleView(QWidget):
         menu.addMenu(tools)
         menu.addSeparator()
         ch = win.character
-        menu.addAction(f"Character: {ch.name}…" if ch else "Character…", win.open_characters)
+        member = win.cast.member()
+        menu.addAction(f"Talking with {member.name}: pick someone else…" if member else
+                       "Talk to a character…", win.cast.open)
+        if member is not None:
+            menu.addAction(f"Put {member.name} away", win.clear_character)
+        menu.addAction(f"Character: {ch.name}…" if ch and member is None else
+                       "Character cards (stories)…", win.open_characters)
         if ch is not None:
             menu.addAction("Save the story…", lambda: win.commands.cmd_story("save"))
             if ch.mode == "screenplay":
@@ -503,6 +519,7 @@ class SimpleView(QWidget):
             #bubble_media {{ background: {face}; border-radius: 12px; }}
             #bubble_media QLabel#caption {{ color: {t.DIM}; font-size: 9pt; }}
             #simpleStatus {{ color: {t.AMBER}; font-family: {t.UI_FONT}; font-size: 9pt; }}
+            #simpleCredit {{ color: {t.DIM}; font-family: {t.UI_FONT}; font-size: 8pt; }}
             #simpleInput {{ padding: 8px 10px; font-size: 11pt; border-radius: 8px; }}
             #simpleMic, #simplePic, #simpleGear {{ font-size: 14pt; padding: 2px; }}
         """)

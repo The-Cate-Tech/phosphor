@@ -191,6 +191,36 @@ def ask_run_bench(parent) -> bool:
     return answer == QMessageBox.Yes
 
 
+def app_link_dialog(parent, app, remote: str, done) -> None:
+    """Before a Phosphor app is linked: models make mistakes, the app never acts without a
+    yes in its own window, look each time (apps.warning_text). Not modal. done("link"),
+    done("no") or done("manual") when a button is pressed; nothing if the box is closed."""
+    from .. import apps as apps_mod
+    box = QMessageBox(parent)
+    box.setObjectName("appLinkWarning")
+    title = apps_mod.WARNING_TITLE.format(name=app.name)
+    box.setWindowTitle(title)
+    box.setIcon(QMessageBox.Warning)
+    box.setText(title)
+    box.setInformativeText(apps_mod.warning_text(app, remote))
+    link = box.addButton(f"Link {app.short}", QMessageBox.AcceptRole)
+    manual = box.addButton("Open the manual", QMessageBox.HelpRole)
+    no = box.addButton("Not now", QMessageBox.RejectRole)
+    box.setDefaultButton(no)  # Enter on a warning must not be a yes
+    box.setEscapeButton(no)
+    box.setAttribute(Qt.WA_DeleteOnClose, True)
+
+    def answered(button) -> None:
+        if button is link:
+            done("link")
+        elif button is manual:
+            done("manual")
+        elif button is no:
+            done("no")
+    box.buttonClicked.connect(answered)
+    box.open()
+
+
 def web_notice_dialog(parent, names: list[str], yes: str, no: str, done) -> None:
     """What the web tools send, before they are used. Not modal: the window keeps
     working, and done(True) or done(False) comes when a button is pressed (nothing, if
@@ -263,6 +293,10 @@ class MainWindow(QMainWindow):
         self.engine = VoiceEngine(cfg, registry, cb, client=self.client)
         self.engine.toolbox.on_picture = b.picture.emit
         self.engine.toolbox.local_pictures = self._local_picture_queue
+        from .. import apps as apps_mod  # the other Phosphor apps as tools (0.20.0)
+        self.app_links = apps_mod.Links()
+        self.app_links.where = self.model_host
+        self.engine.toolbox.turn_hooks.append(self.app_links.begin_turn)
         self._queued_pictures: list[str] = []  # asked for by the model, drawn after its turn
         self._reload_after_picture = None  # the chat model CH6 set aside for a chat picture
         self.task = saved_task()  # CHAT, WRITE... or None: the model's own settings
@@ -377,6 +411,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(2000 if animate else 300, self._greet)
         # what the web tools send, once, before they are first used (0.18.10)
         QTimer.singleShot(3500 if animate else 800, self._startup_web_notice)
+        QTimer.singleShot(1200, self.refresh_apps)
         # load the voice and Whisper in the background now, so the first time you
         # talk nothing has to wait (set stt.preload = false to load Whisper on demand)
         self.engine.load_models(need_stt=bool(cfg["stt"].get("preload", True)),
@@ -436,6 +471,9 @@ class MainWindow(QMainWindow):
         self.term.page_render = {"stats": self._render_stats, "experts": self._render_experts,
                                  "vram": self._render_vram, "pictures": self.pictures.render,
                                  "manual": self._render_manual}
+        from .castch import CastChannel  # CH8: characters to talk to (0.20.0)
+        self.cast = CastChannel(self)
+        self.term.page_render["cast"] = self.cast.render
         self._vram_cards: list = []
         self._vram_busy = False
         self.term.channel_changed.connect(self._on_channel)
@@ -502,6 +540,21 @@ class MainWindow(QMainWindow):
         self.character_btn.clicked.connect(lambda _on: self.open_characters())
         tasks.addWidget(self.character_btn)
         col.addLayout(tasks)
+        # who you're talking with, when it's one of CH8's cast: their face, moving
+        self.cast_strip = QFrame(objectName="castStrip")
+        strip = QHBoxLayout(self.cast_strip)
+        strip.setContentsMargins(0, 0, 0, 0)
+        strip.setSpacing(8)
+        strip.addWidget(self.cast.portrait(46, self.cast_strip))
+        self.cast_label = QLabel("", objectName="castLabel")
+        self.cast_label.setWordWrap(True)
+        strip.addWidget(self.cast_label, 1)
+        away = QPushButton("PUT AWAY", objectName="taskButton")
+        away.setToolTip("The model as itself again. The conversation stays. /cast off")
+        away.clicked.connect(lambda: self.clear_character())
+        strip.addWidget(away)
+        self.cast_strip.hide()
+        col.addWidget(self.cast_strip)
 
         self.shell_btn = QPushButton("$ SHELL")
         self.shell_btn.setToolTip("A terminal on CH1 (Alt+1).")
@@ -651,6 +704,12 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.link_label)
         self.statusBar().addPermanentWidget(self.ctx_label)
         self.statusBar().addPermanentWidget(self.stats_label)
+        # the software's name and who made it, small, beside the version (which is a
+        # button); it gives way first when the window is narrow
+        from .. import brand
+        self.credit_label = QLabel(brand.credit(with_version=False), objectName="credit")
+        self.credit_label.setToolTip(brand.credit())
+        self.statusBar().addPermanentWidget(self.credit_label)
         self.version_btn = self._version_button()
         self.statusBar().addPermanentWidget(self.version_btn)
         self._update_buttons()
@@ -2038,10 +2097,11 @@ class MainWindow(QMainWindow):
         et = event.type()
         if (et == QEvent.KeyPress and event.modifiers() & Qt.AltModifier
                 and event.key() in (Qt.Key_1, Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_5,
-                                    Qt.Key_6, Qt.Key_7)):
+                                    Qt.Key_6, Qt.Key_7, Qt.Key_8)):
             self.term.show_channel({Qt.Key_1: "strata", Qt.Key_2: "chat", Qt.Key_3: "stats",
                                     Qt.Key_4: "experts", Qt.Key_5: "vram",
-                                    Qt.Key_6: "pictures", Qt.Key_7: "manual"}[event.key()])
+                                    Qt.Key_6: "pictures", Qt.Key_7: "manual",
+                                    Qt.Key_8: "cast"}[event.key()])
             return True
         if et in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_F9:
             if not event.isAutoRepeat():
@@ -2303,10 +2363,13 @@ class MainWindow(QMainWindow):
     def use_character(self, card, say: bool = True, opening: bool = True) -> None:
         """Talk with a character card: its instructions replace the personality, the
         STORY task's sampling applies, and the turn guard learns the name you play. The
-        conversation is kept (NEW STORY in the dialog starts clean)."""
-        from .. import story
+        conversation is kept (NEW STORY in the dialog starts clean). A card in the chat
+        mode (CH8's cast) is an ordinary conversation: CHAT's settings, and the date,
+        the tools and the manual stay available."""
+        from .. import cast, story
         self.character = card
-        t = models.TASKS["story"]
+        friend = card.mode == "friend"
+        t = models.TASKS["chat" if friend else "story"]
         self._applying_character = True
         try:
             self.task = None
@@ -2316,25 +2379,34 @@ class MainWindow(QMainWindow):
         finally:
             self._applying_character = False
         self.engine.update_settings(system_prompt=story.system_prompt(card),
-                                    temperature=t["temperature"], top_p=t["top_p"],
-                                    max_tokens=t["max_tokens"],
-                                    sampler=models.story_sampler(self.engine_name()))
+                                    temperature=0.8 if friend else t["temperature"],
+                                    top_p=t["top_p"], max_tokens=t["max_tokens"],
+                                    sampler=None if friend else
+                                    models.story_sampler(self.engine_name()))
         self.engine.guard_names = story.guard_names(card)
-        self.engine.story_active = True
+        self.engine.story_active = not friend
         prof = self.engine.profile
         if prof is None or prof.reasoning:
             self.engine.reasoning_effort = t["effort"]
             self._show_effort()
+        member = cast.member_of(card)
         try:
-            (DATA_DIR / "character.json").write_text(json.dumps({"slug": card.slug}))
+            (DATA_DIR / "character.json").write_text(json.dumps(
+                {"slug": card.slug, **({"cast": member.id} if member else {})}))
         except OSError:
             pass
         self._show_character()
         if say:
-            self._note(f"Character: {card.name} ({story.MODES[card.mode]}"
-                       + (f", you play {card.you_name}" if card.you_name and
-                          card.mode == "roleplay" else "") + "). /system shows what the "
-                       "model is told; CHARACTER edits it.", theme.DIM)
+            if member is not None:
+                self._note(f"Talking with {card.name}, {member.line[0].lower()}"
+                           f"{member.line[1:]}: a character played by the model you have "
+                           "loaded. /cast off gives the model back its own voice.",
+                           theme.DIM)
+            else:
+                self._note(f"Character: {card.name} ({story.MODES[card.mode]}"
+                           + (f", you play {card.you_name}" if card.you_name and
+                              card.mode == "roleplay" else "") + "). /system shows what the "
+                           "model is told; CHARACTER edits it.", theme.DIM)
         if opening and card.opening.strip() and not self.engine.history:
             self.engine.history.append({"role": "assistant", "content": card.opening.strip()})
             self.session.append(("ai", card.opening.strip()))
@@ -2361,15 +2433,25 @@ class MainWindow(QMainWindow):
 
     def _restore_character(self) -> None:
         from .. import story
+        from .. import cast
         try:
-            slug = json.loads((DATA_DIR / "character.json").read_text()).get("slug", "")
+            saved = json.loads((DATA_DIR / "character.json").read_text())
+            slug, member = saved.get("slug", ""), cast.BY_ID.get(saved.get("cast", ""))
         except (OSError, ValueError, AttributeError):
             return
-        card = story.find(slug) if slug else None
+        card = member.card() if member is not None else story.find(slug) if slug else None
         if card is not None:
             self.use_character(card, say=False, opening=False)
 
     def _show_character(self) -> None:
+        if getattr(self, "cast", None) is not None:
+            self.cast.refresh()
+            strip = getattr(self, "cast_strip", None)
+            if strip is not None:
+                member = self.cast.member()
+                strip.setVisible(member is not None)
+                if member is not None:
+                    self.cast_label.setText(f"{member.name}\n{member.line}")
         btn = getattr(self, "character_btn", None)
         if btn is None:
             return
@@ -2549,6 +2631,81 @@ class MainWindow(QMainWindow):
         self.engine.tools_enabled = bool(on)
         self._show_tools()
 
+    # ------------------------------------------------------------------ Phosphor apps (0.20.0)
+    def model_host(self) -> str:
+        """The other computer the model runs on, or '' when it runs on this one."""
+        from .. import tools as tools_mod
+        import urllib.parse
+        base = getattr(self.engine.client, "base", "") or ""
+        if not base or tools_mod.loopback(base):
+            return ""
+        return urllib.parse.urlsplit(base).hostname or base
+
+    def refresh_apps(self, then=None) -> None:
+        """Look for Phosphor apps with a tools file and ask each for its tools (their own
+        programs, a few milliseconds each), off the GUI thread. Nothing is called that
+        looks at the PC; an app that isn't linked is only listed."""
+        from .. import apps as apps_mod
+        links = self.app_links
+        if not (links.folder or apps_mod.TOOLS_DIR).is_dir():  # no such app on this PC
+            links.apps, links.skipped = [], []
+            self._attach_app_tools()
+            if then is not None:
+                then()
+            return
+
+        def found(result) -> None:
+            if not isinstance(result, Exception):
+                links.apps, links.skipped = result
+                self._attach_app_tools()
+            if then is not None:
+                then()
+        self.run_bg(lambda: apps_mod.discover(links.folder), found)
+
+    def _attach_app_tools(self) -> None:
+        box = self.engine.toolbox
+        own = {n for n, t in box.all.items() if t.group != "app"}
+        box.set_app_tools(self.app_links.tools(taken=own))
+        self._show_tools()
+
+    def link_app(self, app) -> None:
+        """Link an app after its warning. Tools must be on for it to matter; that is said,
+        not done, so nothing else starts reaching the web by surprise."""
+        if getattr(self, "_app_warning_open", False):
+            return
+        if not app.tools:
+            self._note(f"{app.name} can't be linked: {app.problem or 'it lists no tools'}.",
+                       theme.AMBER)
+            return
+
+        def done(answer: str) -> None:
+            self._app_warning_open = False
+            if answer == "manual":
+                self.commands.cmd_manual(app.short.lower() if app.guide else "apps")
+                return
+            if answer != "link":
+                self._note(f"{app.name} stays unlinked: the model can't use it.", theme.DIM)
+                return
+            self.app_links.set_linked(app, True)
+            self._attach_app_tools()
+            names = ", ".join(f"{app.prefix}_{t['name']}" for t in app.tools)
+            self._note(
+                f"{app.name} is linked: the model can use {names}."
+                + (f" One more step, in the app: allow it in its settings, or type  "
+                   f"{app.switch_on}  in a terminal." if app.switch_on else "")
+                + ("" if self.engine.tools_enabled else
+                   " Tools are off for this model: TOOLS, or /tools on, turns them on.")
+                + " /apps shows what's linked; TOOLS unlinks.", theme.DIM)
+        self._app_warning_open = True
+        app_link_dialog(self, app, self.model_host(), done)
+
+    def unlink_app(self, app) -> None:
+        self.app_links.set_linked(app, False)
+        self._attach_app_tools()
+        self._note(f"{app.name} is unlinked: the model can't use it any more. (It may "
+                   f"still be allowed inside the app: its settings switch that off.)",
+                   theme.DIM)
+
     # ------------------------------------------------------------------ /net watch
     def net_extra_pids(self) -> list[int]:
         """The engine Phosphor talks to but didn't start (LM Studio...), when known."""
@@ -2594,7 +2751,7 @@ class MainWindow(QMainWindow):
         view = QTextBrowser(dlg)
         view.setObjectName("manualText")
         view.setOpenExternalLinks(False)
-        view.setMarkdown(manual.text())
+        view.setMarkdown(manual.full_text())
         lay = QVBoxLayout(dlg)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(view)
@@ -2603,6 +2760,12 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- updates (0.18.13)
     # The version in the status bar's corner is the update button: small, and quiet until
     # pressed. Nothing is looked up until it is (or /update): no check on start.
+    def resizeEvent(self, event) -> None:  # noqa: N802  (Qt's name)
+        super().resizeEvent(event)
+        label = getattr(self, "credit_label", None)
+        if label is not None:  # the status, the context and the speed come first
+            label.setVisible(self.width() >= 1150)
+
     def _version_button(self) -> QToolButton:
         b = QToolButton(objectName="version")
         b.setText(f"v{__version__}")
@@ -3328,6 +3491,8 @@ def tools_menu(win):
     master.toggled.connect(win.set_tools_enabled)
     menu.addSeparator()
     for name, tool in box.all.items():
+        if tool.group == "app":  # listed by app, below
+            continue
         mode = box.modes.get(name, "auto")
         ok, why = box.ready(name)
         offered = name in box.tools
@@ -3351,6 +3516,30 @@ def tools_menu(win):
             group.addAction(act)
             act.triggered.connect(lambda _=False, n=name, m=m: win.commands.set_tool(n, m))
         sub.menuAction().setToolTip(f"{tool.label}: {state} right now")
+    menu.addSeparator()
+    links = win.app_links
+    head = menu.addAction("Phosphor apps on this PC" if links.apps else
+                          "Phosphor apps on this PC: none that a model can use")
+    head.setEnabled(False)
+    for app in links.apps:
+        linked = links.linked(app)
+        ok, why = links.usable(app) if linked else (False, "")
+        note = ("" if not app.tools else "linked" if ok else
+                f"linked, not offered: {why.split(':')[0]}" if linked else "not linked")
+        act = menu.addAction(f"{app.name}" + (f"  ({note})" if note else
+                                             f"  (can't be used: {app.problem})"))
+        act.setObjectName(f"app:{app.prefix}")
+        act.setCheckable(True)
+        act.setChecked(linked)
+        act.setEnabled(bool(app.tools))
+        act.setToolTip((app.about + ". " if app.about else "")
+                       + ("Click to unlink it." if linked else
+                          "Click to read what linking means, then decide."))
+        act.triggered.connect(lambda _=False, a=app, on=linked:
+                              win.unlink_app(a) if on else win.link_app(a))
+    look = menu.addAction("Look for Phosphor apps again")
+    look.triggered.connect(lambda: win.commands.cmd_apps("find"))
+    menu.setToolTipsVisible(True)
     menu.addSeparator()
     from .. import tools as tools_mod
     engine, url = tools_mod.search_engine()

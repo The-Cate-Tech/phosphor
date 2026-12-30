@@ -3,66 +3,69 @@
 What is planned, in order, and what is only an idea. Updated with every version; the
 reasons behind each choice go in DECISIONS.md once it is built.
 
-## The very next update
+## The very next update: what's left of it
 
-What Dennis wants next for Local AI, whenever the question is "what's next?" (2026-12-30). Two
-halves of one thing: the model can use the other apps, and it knows how they work.
+Built in 0.20.0 (see CHANGELOG and DECISIONS): Phosphor apps as tools under TOOLS, with the
+warning before every link, and CH7 showing and searching the guides of the installed apps.
+[docs/APPS.md](APPS.md) is how it works. Still open from Dennis's two requests (2026-12-29
+and 2026-12-30):
 
-### A. Phosphor apps as tools
+1. **A guide in every app.** Only Share ships one. Doctor, Rewind, Disk and Shield come
+   first, because the model can already use them. Local AI reads whatever is there, so
+   nothing waits for the last app.
+2. **The measurement.** Done when: with three apps installed, a small model (about 4B)
+   answers twenty how-to questions from their guides without inventing a button, and says so
+   when a guide doesn't have the answer. `scripts/guides-dataset.py` makes the questions; it
+   needs a real model and three guides. Not run yet.
+3. **"For a local AI" sections in the guides**: when to use an app's tools, when not to, and
+   what to ask the person first. Local AI already hands a guide's passages to the model;
+   no app has written this section yet.
+4. **Finding by meaning.** "How do I get photos off my phone?" doesn't find Share's "files
+   from my phone", because the lookup matches words. A small embedding model would; it has
+   to run on the processor in milliseconds and ship offline, or it isn't worth it.
+5. **A refusal as a field in the contract** (format 2), instead of reading "don't ask again"
+   from the app's sentence.
+6. **With a real desktop:** a yes and a no in Doctor's, Shield's and Share's own windows,
+   started by a real model. So far the apps were driven by Local AI's toolbox without a
+   desktop or a model.
 
-(Dennis, 2026-12-29.) A section "Phosphor
-apps on this PC" in the TOOLS menu, so the model can work with the other apps. Doctor 0.2.0
-was the first one ready; its side is built and tested with this repository's `Toolbox`.
-Rewind 0.1.0, Disk 0.1.0 and Share 0.1.0 have theirs too.
-The contract is [Doctor's CONNECTOR.md](https://github.com/The-Cate-Tech/phosphor-doctor/blob/main/docs/CONNECTOR.md).
+## Hand-offs to the other apps
 
-- Read `/usr/share/phosphor/tools/*.json` (format 1); run `schema`; add each tool as
-  `prefix_name`, group "local". Run `call` directly, never through a shell.
-- Each app is OFF until the user links it here, and again in the app (`switch_on`). When
-  the app says it's switched off, show that command.
-- Tools named in `asks_user` wait for a person: no 12 s limit, the answer may take minutes,
-  and HUSH stops waiting for it.
-- Doctor's answers are JSON, often longer than `max_result_chars` (2500). Cut at a finding,
-  not in the middle of one.
-- Log lines in answers are data. They can contain text meant to mislead a model.
-- If the model runs on another computer, say so when linking: what the app answers goes there.
-- **Warn before linking, every app** (Dennis, 2026-12-30). A popup, not a line of small print:
-  models make mistakes; an app never acts without a yes in its own window; look at what it shows
-  each time. With a button to CH7 MANUAL. Share is the first app that sends something out of the
-  computer, so its popup also says that what's sent can't be called back.
-- **After a no, the model doesn't ask again** in that turn, whatever it answers.
+(Dennis, 2026-12-23: "what connects to what other app, where and why".) The tools above
+let the model *ask* an app. These let *you* send something from Local AI to an app, with a
+button. Each waits for the app's own side; in the order those are ready:
 
-### B. CH7 knows every Phosphor app
+- **Share: "Send to a device"**: built in 0.20.0 for the picture or video on CH6 (and
+  `/send FILE` for anything). Still to do: the same button for a saved story or transcript,
+  and in the Simple view's picture bubbles.
+- **Notes: "Keep as a note"** for an answer or a selection. Needs a way in on Notes' side.
+- **Date: "Remind me"**: the model proposes a date and a title, Date shows them, you
+  confirm. Date has a bus; Local AI doesn't use it yet.
+- **Film: "Open in Film"** for pictures and videos made on CH6.
+- **Doc-Docs: "Open as a document"** for a story hand-off or a screenplay (Fountain today).
+- **Files: "Show in Files"** instead of the desktop's file manager, where Files is installed.
+- **Scan, Read, Convert, Photo** as tools, once each has a connector: "scan this and file it
+  under taxes" is a chain of three apps, each step proposed and approved.
 
-(Dennis, 2026-12-30.) CH7 MANUAL is the how-to channel, and since 0.18.14 the model already gets
-the passages of Phosphor's own manual that fit a question. The same for the whole suite: ask
-"how do I get photos off my phone?" and the answer comes from Share's own guide instead of a guess.
+## The cast (CH8), next
 
-- **Where the texts come from.** Each app installs its guide as
-  `/usr/share/phosphor/guides/<app>.md` and names it with `guide` in its tools file. So the text
-  is exactly as new as the app, and an app that isn't installed isn't explained as if it were.
-  Same layout as `phosphor/manual.md`: `##` a section, `###` a question, then an answer that
-  stands alone. Share 0.1.0 ships the first one; see its
-  [docs/INTEGRATION.md](https://github.com/The-Cate-Tech/phosphor-share/blob/main/docs/INTEGRATION.md).
-- **For people:** CH7 lists the installed apps after Phosphor's own sections. `/manual share`
-  jumps to one.
-- **For the model:** `manual.find()` looks through the guides too. It has to tell whether a
-  question is about an app (today it looks for "phosphor"), and give at most a few passages, so
-  that small models keep room for the talk. The answer names the guide it came from.
-- **Apps that aren't installed:** a short list of the whole suite ships with Local AI, one line
-  each on what it's for and how to install it. Enough to say "Phosphor Scan does that", no more.
-- **Instructions, not only facts.** A guide can have a section "For a local AI": when to use the
-  app's tools, when not to, and what to ask the person first. These come from our own packages
-  only. Text in an answer from an app stays data and is never followed.
-- **Data set.** The same questions and answers, collected from all guides by a script into one
-  JSONL file, versioned, with its licence. First use: a test, to measure per model how often it
-  answers right with and without the passages. It can be used for fine-tuning later; looking
-  things up comes first, because it's right the day an app changes and works with every model.
-- **Still needed in the other apps:** a guide in each. Local AI reads the ones that are there,
-  so nothing waits for the last app.
+- **A face of your own**: choose one of the twelve drawings for a character card you wrote,
+  so the library's characters can sit on CH8 too.
+- **A voice each**: a Kokoro voice per character, switched with them.
+- **More of them**, a few at a time, each tried on a small model first. A character a 4B
+  model can't hold isn't worth a tile.
+- **The cast on the phone** (Phosphor Link and Phosphor U share the card format).
 
-Done when: with three apps installed, a small model (about 4B) answers twenty how-to questions
-from their guides without inventing a button, and says so when a guide doesn't have the answer.
+## Also asked for, not built yet
+
+- **Whisper's model, checked** like the engine and the voices (0.19.3 left it to
+  faster-whisper).
+- **Several PCs at once**: a recipe in PACKAGING.md for a shared engine archive, voices and
+  Whisper, with the SELinux notes and how to prune.
+- **CUDA and ROCm in one PC**, side by side, through llama.cpp's RPC.
+- **The full bug pass on real hardware** on Rocky and RHEL: what 0.20.0's pass covered and
+  didn't is in TESTING.md.
+- **Windows**, after the RPMs across the suite and Phosphor Petra Installer are finished.
 
 ## After that
 
@@ -74,12 +77,16 @@ from their guides without inventing a button, and says so when a guide doesn't h
 4. **Tested only against stand-ins so far:** MTP with a real `-MTP` model, Strata with a
    card switched off, CH4's drive measurement with LM Studio and Strata. Each needs one
    run on real hardware.
-5. **Where people install from:** Flathub, or a repository of Cate-Tech's own.
+5. **Where people install from:** the Phosphor repository, since 0.19.0 (GNOME Software and
+   dnf on Rocky and RHEL 10). Flathub and the other package formats come after the RPMs
+   across the suite are settled (Dennis, 2026-12-30).
 
 Built, for the record: 0.16.0 (the Simple view and SearXNG, from Grok's handoff; see
 CHANGELOG and DECISIONS), 0.16.x (pictures from the chat, the drive in CH4, the audit,
 the icon), 0.17.0 (Link chats on the computer), 0.17.0 to 0.18.5 (Phosphor Link and Phosphor U,
-now in their own repositories: [Link](https://github.com/The-Cate-Tech/phosphor-link), [U](https://github.com/The-Cate-Tech/phosphor-u)).
+now in their own repositories: [Link](https://github.com/The-Cate-Tech/phosphor-link), [U](https://github.com/The-Cate-Tech/phosphor-u)),
+0.19.0 to 0.19.3 (the RPM, updates through the Phosphor repository, ROCm, checked downloads),
+0.20.0 (the other Phosphor apps as tools, their guides on CH7, CH8 CAST).
 
 ## Ideas, not yet decided
 

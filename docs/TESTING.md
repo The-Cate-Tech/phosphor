@@ -11,7 +11,7 @@ say so in the `/testlog` note.
       and `llama.cpp devices` match the machine.
 - [ ] The app opens from the menu. The boot screen names the right CPU, RAM and GPU.
 
-## The five channels
+## The eight channels
 
 - [ ] **CH1 ENGINE**: llama-server's log while a folder model loads; LAUNCH STRATA starts
       Strata (only shown where installed). $ SHELL gives a prompt.
@@ -338,6 +338,68 @@ on the desktop's answer loop, then the same through Phosphor Link as the phone w
 By hand on the computer: make a card (CHARACTER, + NEW), USE IN THIS CHAT, a few turns,
 UPDATE THE STORY SO FAR, SAVE THE STORY…, edit the file, IMPORT… it, and check the story
 continues from the edit.
+
+## The other Phosphor apps (0.20.0)
+
+Needs Phosphor Doctor installed (`sudo dnf install phosphor-doctor`); Share, Rewind, Disk and
+Shield the same way if you have them.
+
+- [ ] **⚒ TOOLS** shows "Phosphor apps on this PC" with Doctor, not linked. `/apps` lists
+      its tools.
+- [ ] Click Doctor. The warning opens, **Not now** is the default button. Press Enter:
+      nothing is linked.
+- [ ] Click Doctor again, **Open the manual**: CH7 opens, nothing is linked.
+- [ ] Click Doctor again, **Link Doctor**. The note names the tools and says
+      `phosphor-doctor link on`.
+- [ ] Ask "what's wrong with my PC?" before allowing it in Doctor. The model says Doctor is
+      switched off and how to switch it on, and doesn't pretend to have scanned.
+- [ ] `phosphor-doctor link on` in a terminal, ask again. CH2 shows `$ doctor_scan`, the
+      result, and an answer that matches what Doctor's own window shows.
+- [ ] Ask it to repair something. Doctor's window asks you. Say **no**: the model says so
+      and doesn't ask again in that answer. Ask again in a new message and say **yes**.
+- [ ] With Share: "send my last picture to my phone". Share's window shows the device and
+      the file. Nothing goes until you press Send.
+- [ ] **⚒ TOOLS**, click Doctor: unlinked. Ask again: the model has no such tool.
+- [ ] From the phone (Phosphor Link): the tool list has no `doctor_` tools.
+- [ ] CH6 with Share installed: **SEND TO A DEVICE…** opens Share with the picture ready.
+- [ ] CH7 lists "The Phosphor apps on this PC" with Share's guide. `/manual share` jumps
+      there. Ask "how do I get files from my phone with Share?": the answer follows the guide.
+- [ ] Ask "how do I scan a document?": the answer names Phosphor Scan.
+
+What ran before release, and where: against a stand-in app in the test suite, and against
+the real Doctor 0.2.0, Rewind 0.1.0, Disk 0.1.0, Share 0.1.0 and Shield 0.1.0 from their
+packages on Rocky Linux 10.3 in a container, as an ordinary user, with Local AI's own
+toolbox and no model: each app listed and checked as root's files; nothing offered before
+linking; every tool that only looks; `rewind_timeline` with "3" for 3 and with 1000 (refused
+here: at most 100); `doctor_explain` with an id made to look like a shell command (one
+argument, refused by Doctor as unknown); Shield's `explain` and `fix` on a real finding
+(no desktop: Shield answered with the command to type); every app switched off (the model
+is told who can switch it on). **Not run:** any of the list above by hand, anything with a
+model, a yes or a no in an app's window, a model on another computer for real.
+
+## The cast: CH8 (0.20.0)
+
+- [ ] **Alt+8** or the bezel's CH8: twelve faces, all moving a little, none cut off. Names
+      and lines readable at your window size, and at the smallest the window allows.
+- [ ] Arrows move the frame, Enter picks; a click picks; Esc goes back to CH2.
+- [ ] Pick Professor Hoot. CH2 shows his hello; his face is beside the task buttons with
+      **PUT AWAY**; the mouth moves while an answer arrives and stops after.
+- [ ] Ask him a real question (what is 17 × 23?). The answer is right, in his voice.
+- [ ] Ask "are you real?". He says he's a character played by an AI model on your computer.
+- [ ] Try each of the twelve for two or three messages on your smallest model. Note which
+      ones it can't hold.
+- [ ] **PUT AWAY**: the model is itself again and the conversation is still there.
+- [ ] Simple view: the face at the top left opens the cast in a window; pick one; the face
+      changes to theirs.
+- [ ] Close Phosphor with a character in use and start it again: they're still in use.
+- [ ] All four looks (◑ LOOK): the faces keep their colours and the text stays readable.
+- [ ] The bottom bar shows "Phosphor Local AI · By Dennis Godowsky, a.k.a. Cate-Tech"
+      beside the version; the Simple view shows it under the message box.
+
+What ran before release: the automated tests (drawing every face at three sizes, the picker
+at five, the flow in an offscreen window) and screenshots at 1280×800 and 900×640 in the
+MODERN and CRT looks, looked at by Claude. **Not run:** any model in a character's voice, a
+real screen, GLASS and SYNTHWAVE by eye.
 
 ## Offline (0.15.0)
 

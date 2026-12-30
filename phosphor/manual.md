@@ -143,8 +143,8 @@ is talking). MIC shows your microphone's sound; VOICE shows the model's voice.
 ## 4. The screen and its channels
 
 ### What are the channels?
-The full panel's screen has seven channels. Switch with the bezel buttons under the screen
-or **Alt+1** to **Alt+7**. A blinking amber light on a button means that hidden channel has
+The full panel's screen has eight channels. Switch with the bezel buttons under the screen
+or **Alt+1** to **Alt+8**. A blinking amber light on a button means that hidden channel has
 something new.
 - **CH1 ENGINE**: the engine at work. llama-server's log while a model loads, Strata's
   monitor when Strata runs, or a bash prompt from **$ SHELL**. Click it and type: your keys
@@ -157,7 +157,8 @@ something new.
   what each costs per token.
 - **CH5 VRAM**: every megabyte of graphics memory and which program holds it.
 - **CH6 PICTURES**: draws pictures and videos with a picture model.
-- **CH7 MANUAL**: this manual.
+- **CH7 MANUAL**: this manual, and the guide of every other Phosphor app on this PC.
+- **CH8 CAST**: characters to pick and talk to, each with a little moving face.
 
 ### How do I read CH2?
 ```
@@ -446,6 +447,31 @@ USE IN THIS CHAT** makes the model that character; **NEW STORY** starts from the
 role-play (it plays the character and never writes your lines; `[text in brackets]`
 directs it), co-write (prose, you direct) and screenplay (standard script format).
 
+### Who are the characters on CH8 CAST?
+**CH8 CAST** (Alt+8, or `/cast`) shows twelve characters to talk to, six animals and six
+people: Biscuit the dog, Miso the cat, Professor Hoot the owl, Pip the penguin, Fern the
+frog, Rusty the fox, Brother Anselm (a monk who keeps bees), Captain Marisol, Gus the
+tinkerer, Nana Jo, Astra the astronaut and Wren the park ranger. Click one, or move with the
+arrow keys and press Enter, and you're back on CH2 talking with them. `/cast hoot` picks by
+name and `/cast list` says what each is good for. In the Simple view, click the face at the
+top left.
+
+### Is a CH8 character a different model?
+No. Each one is a character played by the model you have loaded, so it's exactly as clever
+as that model. A real question still gets a real answer, in the character's voice. The
+tools, the date and this manual stay available. They are Phosphor's own characters, not
+real people, and they say so if you ask. A small model holds a voice less well than a big
+one.
+
+### How do I stop talking to a character?
+**PUT AWAY** (beside the face in the full panel, or at the bottom of CH8), `/cast off`, or
+any task button. The model has its own voice again and the conversation stays; **FORGET**
+starts a fresh one.
+
+### Can I switch the moving faces off?
+Yes: `cast_motion = false` under `[ui]` in the settings file draws them still. They only
+move while they're on screen, about twelve times a second.
+
 ### How do I keep a long story straight?
 **UPDATE THE STORY SO FAR** has the model write a short note of what has happened into the
 card, so the story survives the model's context letting early parts go. Read and fix it.
@@ -466,6 +492,33 @@ programs open with the industry layout.
 - **generate_image**: draws a picture when you ask for one.
 AUTO offers the web tools only while the computer is online. The menu's top line switches
 them all off for the model in use. Every lookup shows in the conversation as it happens.
+
+### Can the model use the other Phosphor apps?
+Yes, the ones built for it: Phosphor Doctor (finds what's wrong with the PC), Rewind (what
+updates changed, how the backup stands), Disk (how the drives are doing), Shield (how safe
+the PC is) and Share (sends files to your own devices). **⚒ TOOLS** lists the ones installed under "Phosphor apps on
+this PC", and `/apps` shows each with its tools. An app is off until you link it there and
+also allow it in the app itself (`phosphor-doctor link on`). Then you can ask "what's wrong
+with my PC?" and the model asks Doctor.
+
+### What should I know before linking a Phosphor app?
+A local AI model makes mistakes: it can misread what an app tells it or sound sure when
+it's wrong. So an app never changes or sends anything because a model asked. It shows you
+what it's about to do in its own window and does it only if you say yes there; read that
+window every time. After a no, the model isn't asked again in that answer. What an app
+answers becomes part of the conversation: if the model runs on another computer, it's sent
+there, and Phosphor makes you link the app again for that computer first. Phone chats
+through Phosphor Link never get these tools. **⚒ TOOLS** or `/apps unlink doctor` unlinks.
+
+### Why does the model say an app is switched off?
+Linking has two halves. In Phosphor: **⚒ TOOLS**, the app's name, **Link**. In the app: its
+settings, or the command `/apps` shows (for Doctor: `phosphor-doctor link on` in a
+terminal). Only you can do the second half; nothing in Phosphor can.
+
+### How do I send a picture to my phone or another PC?
+With Phosphor Share installed, CH6 has **SEND TO A DEVICE…** beside SAVE AS, and `/send`
+does the same from anywhere (`/send FILE` for any file). Phosphor Share opens with the file
+ready; you choose the device and press Send there. Phosphor Local AI sends nothing itself.
 
 ### What do the web tools send, and to whom?
 The search words the model writes go to DuckDuckGo (or your SearXNG), a topic to Wikipedia,
@@ -658,3 +711,115 @@ anywhere. Shift+Home goes to the oldest line.
 
 ## 21. What model names say about how they were tuned
 {{tunes}}
+
+## 22. The other Phosphor apps
+
+### What other Phosphor apps are there?
+Phosphor Local AI is one of a set of apps for Rocky Linux and RHEL 10, all by Cate-Tech,
+free and open source, and none of them needs an account. Add the Phosphor repository once
+(`sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm`),
+then install any of them in GNOME Software (search "phosphor") or with `sudo dnf install`
+and the package name. An app that's installed and has a guide is explained in full further
+down this manual.
+
+### What is Phosphor Doctor?
+Phosphor Doctor is the app to find out what's wrong with the PC: it checks for a problem, explains it in plain words and can repair or fix it.
+Package `phosphor-doctor`. The model can use it once linked.
+
+### What is Phosphor Rewind?
+Phosphor Rewind is the app to undo a system update that broke something, and to back up
+your files (an encrypted backup you can restore). Package `phosphor-rewind`. The model can use it once linked.
+
+### What is Phosphor Disk?
+Phosphor Disk is the app to check a drive or disk: its health, what fills the space, and
+what is safe to clean up to free space. Package `phosphor-disk`. The model can use it once linked.
+
+### What is Phosphor Share?
+Phosphor Share is the app to send a file, a folder or a message between your own devices
+on the same network, a phone included, with no account or cloud. Package `phosphor-share`. The model can
+use it once linked.
+
+### What is Phosphor Shield?
+Phosphor Shield is the app to check how safe the PC is: security updates, the firewall,
+what the network can reach, and what to fix. Package `phosphor-shield`. The model can use
+it once linked.
+
+### What is Phosphor Scan?
+Phosphor Scan is the app to scan a document or a photo with a scanner, to print, and to
+turn paper into a searchable PDF file. Package
+`phosphor-scan`.
+
+### What is Phosphor Read?
+Phosphor Read is the app to open and read a PDF file, fill in a form, sign it and
+annotate it. Package
+`phosphor-read`.
+
+### What is Phosphor Doc-Docs?
+Phosphor Doc-Docs is the word processor: the app to write and edit a document, a letter
+or a screenplay. Package
+`phosphor-doc-doc`.
+
+### What is Phosphor Notes?
+Phosphor Notes is the app to write a note, a list or a sticky note, with a PIN lock for
+private ones.
+Package `phosphor-notes`.
+
+### What is Phosphor Date?
+Phosphor Date is the calendar: the app to keep a date, an appointment, a reminder or an
+alarm on your own PC. Package `phosphor-date`.
+
+### What is Phosphor Calculator?
+Phosphor Calculator is the calculator: exact sums and math, with the working shown. Package `phosphor-calculator`.
+
+### What is Phosphor Files?
+Phosphor Files is the file manager: the app to browse, search, copy and move your files
+and folders. Package `phosphor-fi`.
+
+### What is Phosphor Convert?
+Phosphor Convert is the app to convert a file into another format (a picture, audio,
+video, a document) without sending it anywhere. Package `phosphor-convert`.
+
+### What is Phosphor Watch?
+Phosphor Watch is the media player: the app to play a video, a film or music. Package `phosphor-watch`.
+
+### What is Phosphor Photo?
+Phosphor Photo is the app to edit a photo: develop and colour-grade a RAW picture or a
+JPEG. Package `phosphor-photo`.
+
+### What is Phosphor Film?
+Phosphor Film is the video editor: the app to edit and cut video footage from a camera
+into a film. Package `phosphor-film`.
+
+### What is Phosphor React?
+Phosphor React is the app to record your screen and your camera side by side, for a
+reaction or demo video. Package `phosphor-react`.
+
+### What is Phosphor Mic?
+Phosphor Mic is the app to clean up your microphone sound in real time: pops, hiss, noise
+and room echo.
+Package `phosphor-mic`.
+
+### What is Phosphor Network?
+Phosphor Network is the app to share the PC's wired internet as a Wi-Fi hotspot, through
+your VPN.
+Package `phosphor-network`.
+
+### What is Phosphor Terminal?
+Phosphor Terminal is the terminal: the app to run a command, a shell or a container. Package `phosphor-terminal`.
+
+### What is Phosphor Host?
+Phosphor Host is the app to host your own invite-only social site for friends and family
+(beta). Package `phosphor-host`.
+
+### What is Phosphor Lin2Win?
+Phosphor Lin2Win is the app to make a bootable install USB stick, for Windows or for
+Linux. Package
+`lin2win`.
+
+### What is Phosphor Petra Installer?
+Phosphor Petra Installer is the app to set up a fresh Rocky or RHEL desktop: drivers,
+codecs and the apps you choose. Package `phosphor-petra-installer`.
+
+### Which Phosphor apps are on my phone?
+Phosphor Link (chat with this PC's models from your phone, over Tailscale) and Phosphor U
+(small models on the phone itself) are Android apps, from their own pages on GitHub.

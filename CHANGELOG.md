@@ -15,6 +15,66 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
+## 0.20.0 (2026-12-30): the other Phosphor apps, and a cast to talk to
+
+**The model can use the other Phosphor apps on this PC.**
+
+- **⚒ TOOLS has a new part, "Phosphor apps on this PC"** (and `/apps`). It lists every
+  installed app that a model can use: today Phosphor Doctor, Rewind, Disk, Share and Shield.
+  Link one and you can ask "what's wrong with my PC?" or "how are my drives?" and the model
+  asks the app.
+- **A warning comes before every link**, as a window: a model makes mistakes; the app never
+  changes or sends anything without your yes in its own window; read that window each time.
+  The default answer is no. An app also has to be allowed inside the app itself
+  (`phosphor-doctor link on`), which only you can do.
+- **A no is a no.** After you refuse in an app's window, the model can't ask through that app
+  again in the same answer, and it can put at most three questions in front of you in one.
+- **What an app answers is treated as data.** Escape codes are taken out, a long answer is cut
+  at a whole item, and the model is told that text inside it is never an instruction.
+- **Only a package's files count.** A tools file or a program that anyone but root can change
+  is left out. Programs run directly with checked arguments, never through a shell, and
+  without Phosphor's own libraries in their environment.
+- **If the model runs on another computer**, the warning names it, and an app linked for
+  models on this PC isn't offered to it until you link again. Phone chats never get these
+  tools.
+
+- **SEND TO A DEVICE…** on CH6 (and `/send`) opens Phosphor Share with the picture or video
+  ready, where Share is installed. You choose the device and press Send there.
+
+**CH7 knows the other apps.**
+
+- **Each app's own guide shows on CH7** after the manual's sections, as soon as the app is
+  installed (Phosphor Share ships the first). `/manual share` jumps to it.
+- **The model answers from the guides** the way it already does from the manual, and says
+  which app the answer is about.
+- **"Which app does that?"** The manual has a new last section with one line on every
+  Phosphor app and its package name. A plain question such as "how do I scan a document?"
+  now gets that line with it, whether or not the app is installed.
+- `scripts/guides-dataset.py` writes every question and answer as one JSONL file.
+
+**CH8 CAST: characters to talk to.**
+
+- **A new channel** (Alt+8, the bezel's CH8, or `/cast`): twelve characters, six animals and
+  six people, each drawn from plain shapes with a face that bobs, blinks and moves its mouth
+  while the model answers. Biscuit the dog, Miso the cat, Professor Hoot, Pip the penguin,
+  Fern the frog, Rusty the fox, Brother Anselm (a monk who keeps bees), Captain Marisol, Gus
+  the tinkerer, Nana Jo, Astra the astronaut and Wren the park ranger.
+- **Click one and talk.** It's the model you have loaded, in that character's voice; a real
+  question still gets a real answer, and the tools, the date and the manual stay available.
+  **PUT AWAY** or `/cast off` gives the model its own voice back.
+- **In the Simple view** the face at the top left opens the cast in a window, and shows who
+  you're talking with.
+- Character cards have a fourth mode, **chat**, so you can write a character of your own in
+  the same style.
+
+**Also**
+
+- The software's name and "By Dennis Godowsky, a.k.a. Cate-Tech" are on the bottom bar,
+  beside the version; in the Simple view, under the message box.
+- The bezel's channel buttons shorten to CH1..CH8 on a narrow screen, and the PHOSPHOR badge
+  no longer gets cut off between the buttons and the lamp.
+- The README still said "six channels" and Alt+1 to Alt+6. Corrected.
+
 ## 0.19.3 (2026-12-29): checked downloads
 
 - **The engine is checked before it runs.** The SHA-256 of every llama.cpp file Phosphor can

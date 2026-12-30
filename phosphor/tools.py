@@ -737,6 +737,8 @@ class Tool:
     label: str = ""  # for the TOOLS menu: "Web search"
     group: str = ""  # "web": needs the internet (AUTO waits for a network); "local": stays here
     takes_cancel: bool = False  # run(..., cancel=Event) so HUSH can stop it
+    raw: bool = False  # run(arguments_dict, ...): the tool checks its own arguments (apps.py)
+    available: Callable | None = None  # () -> (can it work now?, why): asked by AUTO
 
     def spec(self) -> dict:
         return {"type": "function", "function": {
@@ -982,12 +984,29 @@ class Toolbox:
                                           lambda: self.local_pictures and self.local_pictures())
         for tool in extra or []:
             self.all[tool.name] = tool
+        self.turn_hooks: list[Callable] = []  # called when a new turn starts (apps.py)
         self.modes: dict[str, str] = {}
         for name in self.all:
             key = _CONFIG_KEYS.get(name)
             self.modes[name] = "auto" if key is None or t.get(key, True) else "off"
         if remember:
             self.modes.update({k: v for k, v in saved_modes().items() if k in self.all})
+
+    # -- the other Phosphor apps (apps.py); the window sets these, a phone chat never has them
+    def set_app_tools(self, tools: list[Tool]) -> None:
+        """Replace every app tool with `tools` (what is linked now). An app's tool never
+        takes the name of one of Phosphor's own."""
+        for name in [n for n, t in self.all.items() if t.group == "app"]:
+            del self.all[name]
+            self.modes.pop(name, None)
+        for tool in tools:
+            if tool.name not in self.all:
+                self.all[tool.name] = tool
+                self.modes[tool.name] = "auto"
+
+    def begin_turn(self) -> None:
+        for hook in self.turn_hooks:
+            hook()
 
     # -- what is offered
     def ready(self, name: str) -> tuple[bool, str]:
@@ -1005,6 +1024,8 @@ class Toolbox:
             return False, "no image server running"
         if tool.group == "web":
             return (True, "online") if online() else (False, "offline")
+        if tool.available is not None:
+            return tool.available()
         return True, ""
 
     @property
@@ -1012,7 +1033,10 @@ class Toolbox:
         out = {}
         for name, tool in self.all.items():
             mode = self.modes.get(name, "auto")
-            if mode == "on" or (mode == "auto" and self.ready(name)[0]):
+            if tool.group == "app":  # follows its link and where the model runs, nothing else
+                if mode != "off" and self.ready(name)[0]:
+                    out[name] = tool
+            elif mode == "on" or (mode == "auto" and self.ready(name)[0]):
                 out[name] = tool
         return out
 
@@ -1023,21 +1047,27 @@ class Toolbox:
         if mode not in MODES:
             raise ValueError(mode)
         self.modes[name] = mode
-        if self.remember:
-            save_modes(self.modes)
+        self._save()
         return name
+
+    def _save(self) -> None:
+        # an app's tools follow its link (apps.json), not this file
+        if self.remember:
+            save_modes({n: m for n, m in self.modes.items()
+                        if n in self.all and self.all[n].group != "app"})
 
     def set_all(self, mode: str) -> None:
         for name in self.all:
             self.modes[name] = mode
-        if self.remember:
-            save_modes(self.modes)
+        self._save()
 
     def summary(self) -> str:
         """For the button: AUTO when every tool is on auto, else how many are offered."""
-        if all(m == "auto" for m in self.modes.values()):
+        own = [m for n, m in self.modes.items()
+               if n not in self.all or self.all[n].group != "app"]
+        if all(m == "auto" for m in own):
             return "AUTO"
-        if all(m == "off" for m in self.modes.values()):
+        if all(m == "off" for m in own):
             return "OFF"
         return "CUSTOM"
 
@@ -1054,6 +1084,8 @@ class Toolbox:
             return f"Error: there is no tool named {name!r}."
         if self.modes.get(name) == "off":
             return f"Error: {name} is switched off."
+        if tool.group == "app" and not self.ready(name)[0]:
+            return f"Error: {name} can't be used now ({self.ready(name)[1]})."
         if isinstance(arguments, str):
             try:
                 arguments = json.loads(arguments) if arguments.strip() else {}
@@ -1061,6 +1093,14 @@ class Toolbox:
                 return f"Error: the arguments for {name} were not valid JSON."
         if not isinstance(arguments, dict):
             return f"Error: the arguments for {name} must be an object."
+        if tool.raw:
+            try:
+                return tool.run({k: v for k, v in arguments.items() if k != POSITIONAL},
+                                limit=self.limit, timeout=self.timeout, cancel=cancel)
+            except ToolError as exc:
+                return f"Error: {exc}"
+            except Exception as exc:  # a tool bug must not end the conversation
+                return f"Error: {name} failed ({type(exc).__name__}: {exc})"
         loose = arguments.get(POSITIONAL)
         if isinstance(loose, list):  # read_page('https://...'): fit them in order
             arguments = {k: v for k, v in arguments.items() if k != POSITIONAL}
