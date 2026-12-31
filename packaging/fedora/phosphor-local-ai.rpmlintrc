@@ -1,0 +1,3 @@
+# For rpmlint: rpmlint -r packaging/fedora/phosphor-local-ai.rpmlintrc SPEC RPMS...
+# llama.cpp and whisper.cpp are the names of two programs; "cpp" is not a misspelling.
+addFilter(r"spelling-error .*\bcpp\b")

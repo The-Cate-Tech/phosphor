@@ -13,6 +13,7 @@ srpm:
 	mkdir -p $(outdir) build/copr
 	git config --global --add safe.directory "$(CURDIR)" || true
 	git archive --format=tar.gz --prefix=phosphor-$(VERSION)/ -o build/copr/phosphor-$(VERSION).tar.gz HEAD
+	chmod 0644 build/copr/phosphor-$(VERSION).tar.gz  # whatever the builder's umask: rpmlint minds
 	rpmbuild -bs $(SPEC) --define "_sourcedir $(CURDIR)/build/copr" --define "_srcrpmdir $(outdir)"
 
 .PHONY: srpm

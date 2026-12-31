@@ -476,7 +476,7 @@ On Fedora, when there is a Fedora to try (the package is not published anywhere 
 What ran before release, and where. By Claude, in a cloud container with no screen, no
 sound hardware and no graphics card. Dennis has not tested any of it.
 
-- **The tests**: about 1,040 on Python 3.12 with PyPI's PySide6, and the same suite inside
+- **The tests**: about 1,080 on Python 3.12 with PyPI's PySide6, and the same suite inside
   the Fedora package's own build on Fedora 45 with Python 3.15 and Fedora's PySide6, with
   no network (the tests that need the `gguf` module, a fetched engine or onnxruntime skip
   there). No test looks a name up or connects anywhere but 127.0.0.1; a test fails if one
@@ -499,17 +499,24 @@ sound hardware and no graphics card. Dennis has not tested any of it.
 - **The package for RHEL and Rocky**: built with no network in a Rocky 10 container from the
   vendored tarball; installed over the public 0.20.0; `rpm -V` clean; its Requires are the
   same list as 0.20.0's (BaseOS and AppStream); the desktop file and the store listing
-  validate. In that install: llama.cpp b12977 fetched by the package's own script and
+  validate, and `phosphor-packages audit` passes. In that install: llama.cpp b12977 fetched by the package's own script and
   checked against the list it carries, Qwen3 0.6B (Q8) loaded and answered, `/stats`,
   `/context`, `/vram`, `/llama`, `/model`, `/doctor`, `/bench`, `/unload`, a message typed
   during the reload, `/reload`, and no engine left running on close. Kokoro's real weights
-  spoke a sentence and faster-whisper (tiny.en) heard it back word for word.
+  spoke a sentence and faster-whisper (tiny.en) heard it back word for word. The search
+  fallback ran in that install with a stand-in for Phosphor Search put where a package
+  puts it (root's files in `/usr/bin` and `/usr/share/phosphor/tools`, the owner checks
+  on, an ordinary account): found, linked, asked, and its program was given the session's
+  `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` and none of Phosphor's own library paths.
 - **The package for Fedora**: built on Fedora 45 as an ordinary account with no network
   (rpmbuild, not mock), `rpmlint`, installed with dnf from Fedora's own repositories,
   `rpm -V` clean, `phosphor --check`. In that install: the same model through **Fedora's
   own llama.cpp** (b9840, on the processor) with the same list of commands; Kokoro's real
   weights heard back word for word by **whisper.cpp** (tiny.en), whose model was fetched
-  and checked against Hugging Face's SHA-256.
+  and checked against Hugging Face's SHA-256. The same stand-in check of the search
+  fallback as on Rocky. `rpmlint` with the filter beside the spec (two program names it
+  takes for misspellings) reports no errors. GitHub builds, installs and starts this
+  package in a Fedora container on every push (the `fedora` job).
 - **The search fallback**: against a stand-in program only, written from Phosphor Search's
   own notes (its tools file, its two tools and their arguments, the shape of an answer,
   its sentences for "switched off" and "no Wayland session"). With it: the switch off

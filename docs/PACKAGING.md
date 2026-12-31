@@ -244,6 +244,10 @@ The long list is what the build needs, all from Fedora: the spec works most of i
 `.github/workflows/check.yml` does exactly this in a Fedora container on every push, then
 installs and starts the package.
 
+`rpmlint -r packaging/fedora/phosphor-local-ai.rpmlintrc` on the spec and the two packages
+reports no errors. The filter in that file is for one thing: rpmlint takes the "cpp" in
+llama.cpp and whisper.cpp for a misspelling.
+
 **Where people get it.** Nowhere yet: that is the maintainer's decision. The plain route is
 a [COPR](https://copr.fedorainfracloud.org) project with its build method set to "make
 srpm" on this repository: `.copr/Makefile` is what it runs, and COPR builds, signs and
