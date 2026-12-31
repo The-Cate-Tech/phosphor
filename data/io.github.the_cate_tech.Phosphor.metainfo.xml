@@ -90,6 +90,7 @@
           <li>Your settings, chats and model list survive a power cut or a full disk, and Phosphor starts even when one of its files is damaged</li>
           <li>On a computer set up for a proxy, your own model is still reached directly, and what you type is never handed to the proxy</li>
           <li>The web tools never fetch from your own machines, your home network or your tailnet, whatever a page tells the model</li>
+          <li>A web search that fails can be handed to Phosphor Search, the browser that keeps nothing, once you switch that on</li>
           <li>A package for Fedora that uses Fedora's own llama.cpp and speech engine</li>
         </ul>
       </description>

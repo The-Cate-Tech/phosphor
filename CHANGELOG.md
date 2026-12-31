@@ -21,7 +21,8 @@ A release without a new screen. It went through what Phosphor already does looki
 ways it could let you down: a power cut, a proxy, a damaged file, a page that lies to the
 model, an update check that says "newest" when it couldn't look. Each fix has a test, and
 this time a real model ran on a real engine ("What was tested, and what wasn't" in the
-README, and `docs/TESTING.md`).
+README, and `docs/TESTING.md`). One thing is new: a web search that fails can be handed
+to Phosphor Search, if you switch that on.
 
 **Updates, for a Phosphor installed as a package**
 
@@ -39,12 +40,39 @@ README, and `docs/TESTING.md`).
   installed, Phosphor shows the `dnf upgrade` command. This follows the suite's rule for
   software managers (SOFTWARE-MANAGERS.md in phosphor-packages).
 
+**A last resort for a web search that fails: Phosphor Search**
+
+- **`/search fallback on`**, or **⚒ TOOLS → If a web search fails, ask Phosphor Search**.
+  When DuckDuckGo refuses, or your own SearXNG doesn't answer, the same search words go
+  to Phosphor Search, the suite's browser that keeps nothing, which asks Startpage, Brave
+  Search, DuckDuckGo or Google. The answer says plainly that the usual search failed,
+  that the results came through Phosphor Search, and which site answered. If that fails
+  too: Wikipedia's search after DuckDuckGo, as before.
+- **Off until you switch it on**, and it goes on only while Phosphor Search is linked; if
+  it isn't, Phosphor says how to link it. The first time, a notice says what is then
+  sent, and to whom. With the switch off nothing changes at all.
+- **This changes one earlier rule, on purpose.** A SearXNG of your own that failed was
+  never replaced by anything: you chose to keep searches on this computer. With the
+  switch on it is replaced, by Phosphor Search only (never by Wikipedia's search or
+  DuckDuckGo), because you chose that too, and the answer still says so.
+- **The usual limits of a linked app hold.** Never for chats from a phone. Not for a model
+  on another computer unless Phosphor Search was linked for that computer. What comes
+  back is text from the web: it is flattened, cut, kept to web links, and handed to the
+  model marked as data. **HUSH** stops the wait (a search through the browser can take a
+  minute). The same words within ten minutes are answered from memory, not sent again.
+- **Not run against the real Phosphor Search.** Its repository wasn't public when this
+  was built, so the tests use a stand-in that answers the way Phosphor Search's own notes
+  describe. `docs/TESTING.md` has the list to go through with the real one.
+
 **A package for Fedora**
 
 - **`packaging/fedora/`: Phosphor Local AI packaged Fedora's way.** It uses the system's
   Python, Qt, **Fedora's own llama.cpp** and whisper.cpp, carries nothing Fedora ships
   itself, and downloads nothing that runs. It is 1.6 MB (the package for RHEL and Rocky,
   which has to carry Python and Qt, is 200 MB). Built and run on Fedora 45 with Python 3.15.
+  **It isn't published anywhere yet**: this release's downloads are the AppImage and the
+  package for RHEL and Rocky, as before, and `docs/PACKAGING.md` has the three commands
+  that build the Fedora one from a clone.
 - **A second speech-to-text engine: whisper.cpp.** Fedora has no faster-whisper, so Phosphor
   now also listens through whisper.cpp (the `pywhispercpp` module). Whichever of the two is
   installed is used, with no setting. Its model is fetched the first time you talk and
@@ -102,6 +130,11 @@ README, and `docs/TESTING.md`).
 - **A message typed while a model loads is kept.** It was answered with "X is not answering,
   pick it again", which sent people to load the model twice. It now goes back on your line:
   press Enter when the model has loaded.
+- **A settings file that is a link stays a link.** Someone who keeps Phosphor's files in a
+  dotfiles folder and links them into place gets the new content in that folder, as
+  before. (The new way of writing, tried first, would have turned the link into a file.)
+  A file in a folder Phosphor may not write to, or one handed into a container by itself,
+  is written over as before, since nothing can be put beside it.
 - **CLOSE SHELL and Ctrl+C work however Phosphor was started.** Started with `nohup
   phosphor &`, Phosphor ignores hang-ups, and every program on CH1 inherited that: CLOSE
   SHELL stopped nothing, and what ran there outlived Phosphor. Started with `phosphor &`

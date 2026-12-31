@@ -298,6 +298,9 @@ class MainWindow(QMainWindow):
         self.app_links = apps_mod.Links()
         self.app_links.where = self.model_host
         self.engine.toolbox.turn_hooks.append(self.app_links.begin_turn)
+        # a web search that failed can go to Phosphor Search (0.21.0); a phone chat's
+        # toolbox (linkhost.py) is never given this
+        self.engine.toolbox.search_fallback = self._search_through_app
         self._queued_pictures: list[str] = []  # asked for by the model, drawn after its turn
         self._reload_after_picture = None  # the chat model CH6 set aside for a chat picture
         self.task = saved_task()  # CHAT, WRITE... or None: the model's own settings
@@ -2725,6 +2728,57 @@ class MainWindow(QMainWindow):
                    f"still be allowed inside the app: its settings switch that off.)",
                    theme.DIM)
 
+    # ------------------------------------------------ a web search that failed (0.21.0)
+    def _search_through_app(self, query: str, cancel=None):
+        """Hand a failed web search to Phosphor Search. Called by tools.web_search on the
+        model's thread, and only while the switch is on; None means it can't be asked now
+        (not linked, or the model runs on a computer the link wasn't made for)."""
+        def announce(app) -> None:
+            self.bridge.info.emit(f"The web search didn't answer, so {app.name} is being "
+                                  "asked instead. That can take a minute; HUSH stops it.")
+        return self.app_links.web_search(query, cancel, announce)
+
+    def set_search_fallback(self, on: bool) -> None:
+        """The switch "when a web search fails, ask Phosphor Search". It goes on only while
+        that app is linked, and after its notice has been answered once."""
+        from .. import tools as tools_mod
+        if not on:
+            if tools_mod.search_fallback():
+                tools_mod.set_search_fallback(False)
+            self._note("Phosphor Search isn't asked when a web search fails: a search that "
+                       "fails stays failed (Wikipedia's search after DuckDuckGo, as before).",
+                       theme.DIM)
+            return
+        ok, why = self.app_links.search_linked()
+        if not ok:
+            self._note(f"Not switched on. {why[:1].upper()}{why[1:]}. After that: /search "
+                       "fallback on.", theme.AMBER)
+            return
+        if tools_mod.search_fallback():
+            self._note("Already on: when a web search fails, Phosphor Search is asked.",
+                       theme.DIM)
+            return
+
+        def turn_on() -> None:
+            tools_mod.set_search_fallback(True)
+            app = self.app_links.search_app()
+            now, why_not = self.app_links.search_ready()
+            self._note(
+                "On: when a web search fails, the same words go to Phosphor Search, and the "
+                "answer says so and names the site that answered."
+                + (f" Phosphor Search must allow it too:  {app.switch_on}  in a terminal, "
+                   "once." if app is not None and app.switch_on else "")
+                + ("" if self.engine.tools_enabled else " Tools are off for this model: "
+                   "TOOLS, or /tools on.")
+                + ("" if now else f" Not used with the model in use, though: {why_not}.")
+                + " /search fallback off ends it.", theme.DIM)
+
+        unseen = ([] if tools_mod.FALLBACK in tools_mod.notice_seen()
+                  else [tools_mod.FALLBACK])
+        self.confirm_web(unseen, turn_on, refuse=lambda: self._note(
+            "Left off: a web search that fails stays failed.", theme.DIM),
+            yes="Switch it on", no="Leave it off")
+
     # ------------------------------------------------------------------ /net watch
     def net_extra_pids(self) -> list[int]:
         """The engine Phosphor talks to but didn't start (LM Studio...), when known."""
@@ -3597,6 +3651,19 @@ def tools_menu(win):
         act.setCheckable(True)
         act.setChecked(key == engine)
         act.triggered.connect(lambda _=False, k=key: win.commands.cmd_search(k))
+    # the last resort for a search that failed: Phosphor Search, when it is linked (0.21.0)
+    ready, why = links.search_ready()
+    fallback_on = tools_mod.search_fallback()
+    fb = menu.addAction("If a web search fails, ask Phosphor Search"
+                        + ("  (not used now)" if fallback_on and not ready else ""))
+    fb.setObjectName("searchFallback")
+    fb.setCheckable(True)
+    fb.setChecked(fallback_on)
+    fb.setToolTip(("On" if fallback_on else "Off") + ". When the search you chose fails, the "
+                  "same words go to Phosphor Search (Startpage, Brave Search, DuckDuckGo or "
+                  "Google), and the answer says so."
+                  + ("" if ready else f" {why[:1].upper()}{why[1:]}."))
+    fb.triggered.connect(lambda checked=False: win.set_search_fallback(bool(checked)))
     menu.addSeparator()
     reset = menu.addAction("Everything on AUTO")
     reset.triggered.connect(lambda: win.commands.cmd_tools("auto"))

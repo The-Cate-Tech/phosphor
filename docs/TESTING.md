@@ -433,6 +433,33 @@ On RHEL or Rocky 10, with Phosphor Local AI installed from the Phosphor reposito
 - [ ] On KDE, if you have one: **▤ OPEN FOLDER** in the MODEL window and **▤ FOLDER** on
       CH6 open Dolphin, and a picture deleted on CH6 is in the trash.
 
+The search fallback, with Phosphor Search installed (`sudo dnf install phosphor-search`,
+once it is in the repository). **Nothing below has been run with the real Phosphor Search
+by anyone**: its repository wasn't public when the fallback was built.
+
+- [ ] `/apps find`, then `/apps`: Phosphor Search is listed with `browser_search` and
+      `browser_read`. If it says "left out" or "can't be used", copy that line: it is the
+      first thing to know, because the fallback was built from Search's notes, not from
+      its files.
+- [ ] `/search fallback on` before linking: it stays off and says the two steps.
+- [ ] **⚒ TOOLS**, Phosphor Search, read the warning, **Link**. In a terminal:
+      `phosphor-search link on`. Then `/search fallback on`: a notice says what is sent,
+      once; **Switch it on**.
+- [ ] Make the usual search fail on purpose: `/search searxng http://127.0.0.1:9` (nothing
+      listens there). Ask the model something that needs a search ("what is the newest
+      Rocky Linux release?"). A grey note says Phosphor Search is being asked; under the
+      `WEB ›` line it then says "Through Phosphor Search, from Startpage: your SearXNG
+      didn't answer this search." (or another of its four sites), and the model answers
+      from those results.
+- [ ] Ask the same thing again within ten minutes: the results come at once, from memory.
+- [ ] Switch Phosphor Search's own link off again (in its window), then ask something new:
+      the model says Phosphor Search is switched off and how you switch it on. With SearXNG
+      chosen, nothing else was asked.
+- [ ] `/search duckduckgo`, `/search fallback off`, and a search works as it always did.
+- [ ] HUSH while it says Phosphor Search is being asked: the wait ends at once.
+- [ ] From a phone through Phosphor Link, with the fallback on and SearXNG pointed at
+      nothing: the search fails as before; Phosphor Search isn't asked.
+
 On Fedora, when there is a Fedora to try (the package is not published anywhere yet):
 
 - [ ] `make -f .copr/Makefile srpm outdir=/tmp/srpm` in a clone, then
@@ -483,12 +510,24 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   own llama.cpp** (b9840, on the processor) with the same list of commands; Kokoro's real
   weights heard back word for word by **whisper.cpp** (tiny.en), whose model was fetched
   and checked against Hugging Face's SHA-256.
+- **The search fallback**: against a stand-in program only, written from Phosphor Search's
+  own notes (its tools file, its two tools and their arguments, the shape of an answer,
+  its sentences for "switched off" and "no Wayland session"). With it: the switch off
+  changes nothing; DuckDuckGo refuses and Search is asked once; Search fails and Wikipedia
+  answers; a SearXNG that is down is replaced by Search and by nothing else; not linked,
+  linked for another computer, offline and a phone's toolbox never start it; hostile
+  answers are flattened and cut; HUSH stops it; the notice shows once and the switch
+  can't go on while Search isn't linked (in the window and in the TOOLS menu).
 - **Damaged files**: every file Phosphor keeps, damaged in eleven ways each (empty, cut
   short, not text, the wrong kind of thing, strangers' keys), and the whole app started on
   each (`tests/damaged_state.py`).
 
 **Not run:**
 
+- **The real Phosphor Search.** Its repository wasn't public and its package couldn't be
+  reached from where this was built, so no real tools file was read and no real search
+  went through it. Whether its answer has exactly the fields its notes name is the first
+  thing the list above finds out.
 - Any desktop. No button was clicked in a real window against a real service (the window
   is tested with the recorded answers). `gnome-software --mode=updates` and
   `plasma-discover --mode update` were never started for real; which of the two is chosen

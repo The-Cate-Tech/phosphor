@@ -38,6 +38,73 @@ def test_a_write_that_fails_keeps_the_old_file(tmp_path, monkeypatch):
     assert not list(tmp_path.glob(".*"))  # no half-written file left beside it
 
 
+@pytest.mark.linux_only  # links need special rights on Windows
+def test_a_settings_file_that_is_a_link_stays_a_link(tmp_path):
+    """Someone keeps config files in a dotfiles folder and links them into place. Swapping
+    the new file in at the link's place turned the link into a file and left the dotfiles
+    copy behind (0.21.0, before it was released). The bytes go to what the link points at."""
+    dotfiles, config = tmp_path / "dotfiles", tmp_path / "config"
+    dotfiles.mkdir()
+    config.mkdir()
+    (dotfiles / "look.json").write_text('{"look": "crt"}')
+    link = config / "look.json"
+    link.symlink_to("../dotfiles/look.json")  # relative, as stow makes them
+    statefile.write_json(link, {"look": "modern"})
+    assert link.is_symlink() and os.readlink(link) == "../dotfiles/look.json"
+    assert json.loads((dotfiles / "look.json").read_text()) == {"look": "modern"}
+    assert not list(config.glob(".*")) and not list(dotfiles.glob(".*"))
+    # a link to a link, and one whose file isn't there yet
+    (config / "again.json").symlink_to(link)
+    statefile.write_json(config / "again.json", {"look": "amber"})
+    assert (config / "again.json").is_symlink() and link.is_symlink()
+    assert json.loads((dotfiles / "look.json").read_text()) == {"look": "amber"}
+    (config / "new.json").symlink_to(dotfiles / "kept" / "new.json")
+    statefile.write_json(config / "new.json", {"n": 1})
+    assert (config / "new.json").is_symlink()
+    assert json.loads((dotfiles / "kept" / "new.json").read_text()) == {"n": 1}
+
+
+def test_where_nothing_can_be_swapped_in_the_file_is_written_over(tmp_path, monkeypatch):
+    """A single file handed into a container is a mount of its own: nothing can be renamed
+    onto it (EBUSY). A file in a folder you may not write to can't get a neighbour. Both
+    were writable before 0.21.0 and must stay so; a full disk must not take this road."""
+    import errno
+    f = tmp_path / "config.json"
+    statefile.write_json(f, {"n": 1, "padding": "x" * 200})
+    real_replace = os.replace
+
+    def a_mount(src, dst):
+        raise OSError(errno.EBUSY, "Device or resource busy", str(dst))
+
+    monkeypatch.setattr(os, "replace", a_mount)
+    statefile.write_json(f, {"n": 2})
+    assert statefile.read_json(f) == {"n": 2}  # shorter than before: nothing of the old left
+    assert not list(tmp_path.glob(".config.json.*"))
+    with pytest.raises(OSError):  # a new file can't be made this way: there's nothing to write over
+        statefile.write_json(tmp_path / "other.json", {})
+    assert not list(tmp_path.glob(".other.json.*")) and not (tmp_path / "other.json").exists()
+    monkeypatch.setattr(os, "replace", real_replace)
+
+    def no_neighbours(path, private):
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    monkeypatch.setattr(statefile, "_fresh", no_neighbours)
+    statefile.write_json(f, {"n": 3})
+    assert statefile.read_json(f) == {"n": 3}
+    with pytest.raises(PermissionError):
+        statefile.write_json(tmp_path / "another.json", {})
+    monkeypatch.undo()
+
+    def full(src, dst):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", full)
+    with pytest.raises(OSError):
+        statefile.write_json(f, {"n": 4})
+    monkeypatch.undo()
+    assert statefile.read_json(f) == {"n": 3}  # whole, and the old one
+
+
 def test_a_file_somebody_has_open_is_tried_again_on_windows(tmp_path, monkeypatch):
     """Windows refuses to replace a file that is open at that moment. One refusal mustn't
     cost the write; a file that stays locked still fails, with the old content in place."""

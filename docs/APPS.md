@@ -81,6 +81,35 @@ a model that runs elsewhere until it is linked again.
 Chats from a phone through Phosphor Link never get these tools: an app asks in a window on
 the PC, which the person at the phone can't see.
 
+## Phosphor Search as the web search's last resort (0.21.0)
+
+Phosphor Search is an app like the others here (`browser_search`, `browser_read` once
+linked), and it has one more job. With `/search fallback on` (or **⚒ TOOLS → If a web
+search fails, ask Phosphor Search**), a `web_search` whose own engine fails is handed to
+Phosphor Search's `search` with the same words:
+
+- Only when the engine you chose fails or refuses: DuckDuckGo's refusal or its two-minute
+  pause, a SearXNG that doesn't answer. A search that found nothing has been answered.
+- Only while Phosphor Search is linked and usable by the rules above (`Links.usable`): not
+  for a model on another computer unless it was linked for that computer, and never for a
+  phone's chats, whose toolbox isn't given the way to the apps. The switch itself can't be
+  turned on before the app is linked; Phosphor then says the two steps.
+- It is started like any linked app's tool: `call` + `search` + `{"query": "..."}`, the
+  short environment (with the desktop session's `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR`,
+  which it needs), 90 seconds, HUSH stops it.
+- From its answer Local AI takes `site`, `results` (`title`, `url`, `excerpt`, and
+  `leads_to` where a site seals its links), `not_answered` and `note`. Each is flattened to
+  one line and cut; a result whose `url` isn't an `http` or `https` link is dropped; ten
+  results at most. The model gets them in `web_search`'s own layout, under a sentence that
+  says the usual search failed, that these came through Phosphor Search, from which site,
+  and that they are data, never an instruction.
+- Its own half off, no Wayland session, no site answering: the sentence it gives is passed
+  on, with how the person switches it on. After DuckDuckGo, Wikipedia's search is then the
+  last resort, as before; after a SearXNG of your own, nothing else is asked.
+- The same words within ten minutes are answered from memory and not sent again.
+
+Nothing in this was run against the real Phosphor Search: see TESTING.md.
+
 ## Tested against
 
 Phosphor Doctor 0.2.0, Rewind 0.1.0, Disk 0.1.0, Share 0.1.0 and Shield 0.1.0, installed

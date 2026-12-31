@@ -15,6 +15,7 @@ treated as missing. Phosphor then starts with its defaults instead of not starti
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import threading
@@ -63,14 +64,50 @@ def _sweep(path: Path) -> None:
         pass
 
 
+def _behind_links(path: Path) -> Path:
+    """The file the bytes really go to. A settings file that is a link (kept in a dotfiles
+    folder, say) stays a link: the new content is written beside what it points at and
+    swapped in there. Swapping it in at the link's own place would turn the link into a
+    file and leave the copy it pointed at behind."""
+    try:
+        if path.is_symlink():
+            return Path(os.path.realpath(path))
+    except OSError:
+        pass
+    return path
+
+
+def _in_place(path: Path, raw: bytes) -> None:
+    """The old way, over the file that is there. Only for where beside-and-swap can't be
+    done at all (see write): a failure half-way then leaves a damaged file, which readers
+    here take for a missing one."""
+    with open(path, "r+b") as f:
+        f.write(raw)
+        f.truncate()
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def write(path: Path | str, data: str | bytes, private: bool = False) -> None:
     """Put `data` in `path`, all of it or not at all. `private`: readable by you only
     (pairing keys, tokens). Raises OSError when it can't be written; the old file is then
-    still there, untouched."""
-    path = Path(path)
+    still there, untouched.
+
+    Two places can't take a file beside the old one and a swap, and are written over
+    instead, as every version before 0.21.0 wrote everything: a file in a folder you may
+    not write to, and a file that is a mount of its own (one file handed into a container),
+    which nothing can be swapped onto. Never for a full disk or a failing one: there the
+    old file staying whole is the point."""
+    path = _behind_links(Path(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
-    fd, tmp = _fresh(path, private)
+    try:
+        fd, tmp = _fresh(path, private)
+    except PermissionError:
+        if not path.is_file():
+            raise
+        _in_place(path, raw)
+        return
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(raw)
@@ -79,7 +116,13 @@ def write(path: Path | str, data: str | bytes, private: bool = False) -> None:
         if not private:
             with contextlib.suppress(OSError):  # keep the rights the file had
                 os.chmod(tmp, path.stat().st_mode & 0o777)
-        _swap(tmp, path)
+        try:
+            _swap(tmp, path)
+        except OSError as e:
+            if e.errno != errno.EBUSY or not path.is_file():
+                raise
+            _in_place(path, raw)
+            os.unlink(tmp)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)

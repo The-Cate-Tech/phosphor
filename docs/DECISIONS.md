@@ -1663,6 +1663,69 @@ release carried it. 0.21.0 replaces that code with one measured against real ans
   that isn't to 127.0.0.1, and takes proxy settings out. A suite that passes only where
   vatican.va can be reached tests the network, and a distribution's builders have none.
 
+**The web search's last resort: Phosphor Search (asked for by Dennis, 2026-12-31)**
+
+The behaviour is his; the details below were proposed in Phosphor Search's notes and are
+his to change.
+
+- **This changes one earlier decision on purpose** (0.16.0: "a SearXNG that isn't running
+  is an error, never a quiet fall back to DuckDuckGo: you chose to keep your searches on
+  this computer"). With `/search fallback on`, a SearXNG that fails is replaced by Phosphor
+  Search. Not quietly: the person switched it on after reading what it sends, and every
+  such answer says that the usual search failed, that the results came through Phosphor
+  Search, and which site answered. With the switch off nothing changes at all, and the
+  tests of 0.16.0 and 0.18 for that still pass unchanged.
+- **"If that fails too, Wikipedia, as today" is read strictly.** Today Wikipedia's search is
+  the last resort after DuckDuckGo only. A SearXNG user who switched the fallback on agreed
+  to Phosphor Search, not to a third site: after their SearXNG and Phosphor Search both
+  fail there is an error that names both. Never DuckDuckGo directly, never Wikipedia.
+- **Off by default, on only while linked.** The switch is refused, with the two steps to
+  take, until Phosphor Search is installed and linked here. Linked is checked again at
+  every use (`Links.usable`): unlinked later, or a model that moved to a computer the link
+  wasn't made for, and the app isn't started; the search then ends as it would with the
+  switch off. Nothing is sent to find that out.
+- **The hook is the toolbox's, not the module's.** `tools.py` can't see the linked apps
+  (the `Links` object is the window's). The window gives its own toolbox a function,
+  the way it sets `Links.where`; the phone's toolbox (`ui/linkhost.py`) is never given one.
+  A module-wide hook would have reached phone chats too, because both toolboxes call the
+  same `web_search`. Each toolbox now has its own `web_search` tool object; they used to
+  share one, which a test could (and did) change for everyone.
+- **Time.** The engine you chose keeps its 12 seconds. Phosphor Search gets what any
+  linked app's look-only tool gets, 90 seconds (it says it needs up to 80), and HUSH stops
+  it. A note in the conversation says that it is being asked, since a minute of nothing
+  looks like a hang. Offline, it isn't started at all: it couldn't reach a search site
+  either.
+- **What comes back is the web's text, twice removed.** Another program's answer, holding
+  what a search site sent. Every field is checked and flattened to one line (a title can't
+  start a line that reads like a new result or an order), cut (10 results, 200 characters
+  a title, 300 an excerpt), and only `http` and `https` links pass. It reaches the model in
+  `web_search`'s own layout, under a sentence that it is data and never an instruction.
+- **The same words within ten minutes come from memory**, per window, as `web_search` does
+  for its own engine. A model that repeats a search during DuckDuckGo's two-minute pause
+  would otherwise send it through Startpage each time, and bursts are what get a PC
+  refused. Unlinking forgets them.
+- **`vatican_documents` is left alone.** It falls back to the chosen search engine for
+  vatican.va pages; that inner search isn't handed on.
+- **Checked before writing code, as the notes asked.** (1) `apps.py` accepts the tools file
+  and schema as described: format 1, the id, prefix `browser`, an empty `asks_user`, and
+  parameters that are strings, one choice list and a bounded whole number. (2) An app's
+  program is started with `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` (`_ENV_KEEP`), which
+  Phosphor Search needs to open a page. Both are tests now.
+- **What could not be checked: the real program.** Phosphor Search's repository wasn't
+  public and its package wasn't reachable from where this was built. The stand-in in
+  `tests/test_search_fallback.py` answers as its notes describe (`site`, `results` with
+  `title`, `url`, `excerpt`, `leads_to`; `not_answered`; `note`; its sentences for "switched
+  off" and "no Wayland session"). If the real answer differs in a field's name, results
+  would be missing, not wrong: unknown fields are ignored. The first run with the real
+  program is on TESTING's list for a person.
+- **A settings file that is a link.** Beside-and-swap replaces whatever sits at the name,
+  and a link there became a file: the dotfiles copy it pointed at was left behind. Found
+  by asking what the new way of writing changes for someone, before any release had it.
+  The bytes now go to what the link points at. Two more places can't take a neighbour and
+  a swap (a folder that isn't writable, a file that is a mount of its own); they are
+  written over, as 0.20.0 wrote everything. Never for a full disk: there the old file
+  staying whole is the point.
+
 **Programs on CH1 and the signals a terminal sends**
 
 - **Found by the test suite itself**, run under `nohup`: one test failed there and nowhere

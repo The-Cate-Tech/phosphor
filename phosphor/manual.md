@@ -502,7 +502,8 @@ them all off for the model in use. Every lookup shows in the conversation as it 
 ### Can the model use the other Phosphor apps?
 Yes, the ones built for it: Phosphor Doctor (finds what's wrong with the PC), Rewind (what
 updates changed, how the backup stands), Disk (how the drives are doing), Shield (how safe
-the PC is) and Share (sends files to your own devices). **⚒ TOOLS** lists the ones installed under "Phosphor apps on
+the PC is), Share (sends files to your own devices) and Search (searches and reads pages
+through a browser that keeps nothing). **⚒ TOOLS** lists the ones installed under "Phosphor apps on
 this PC", and `/apps` shows each with its tools. An app is off until you link it there and
 also allow it in the app itself (`phosphor-doctor link on`). Then you can ask "what's wrong
 with my PC?" and the model asks Doctor.
@@ -529,7 +530,9 @@ ready; you choose the device and press Send there. Phosphor Local AI sends nothi
 ### What do the web tools send, and to whom?
 The search words the model writes go to DuckDuckGo (or your SearXNG), a topic to Wikipedia,
 the document opened to vatican.va (which never sees your question), and a page the model
-picks sees your internet address. The first time they could be used, Phosphor shows this
+picks sees your internet address. With `/search fallback on`, the words of a search that
+failed go to Phosphor Search on this PC, and through it to Startpage, Brave Search,
+DuckDuckGo or Google. The first time they could be used, Phosphor shows this
 and asks whether to keep them on. TOOLS OFF (or `/web off`) means nothing leaves the
 computer.
 
@@ -537,7 +540,27 @@ computer.
 DuckDuckGo limits how often one computer may search, and refuses for a while after a burst.
 Phosphor then answers from Wikipedia's search and pauses searching for two minutes. The
 private way around it is SearXNG, a search engine on your own computer:
-`scripts/setup-searxng.sh` sets it up, `/search searxng` switches to it.
+`scripts/setup-searxng.sh` sets it up, `/search searxng` switches to it. A second way is
+the next question's.
+
+### Can another search take over when a web search fails?
+Yes, when you switch it on: `/search fallback on`, or **⚒ TOOLS**, "If a web search fails,
+ask Phosphor Search". It needs Phosphor Search, the suite's browser that keeps nothing,
+installed and linked: **⚒ TOOLS**, its name, then `phosphor-search link on` in a terminal.
+From then on, when DuckDuckGo or your SearXNG fails, the same search words go to Phosphor
+Search, which asks Startpage, Brave Search, DuckDuckGo or Google from your internet
+address. The answer says that this happened and which site answered. It can take a minute;
+**HUSH** stops the wait. If Phosphor Search fails too, Wikipedia's search is next after
+DuckDuckGo, as before; after your own SearXNG nothing else is asked. `/search fallback off`
+ends it, and `/search` shows where it stands.
+
+### Why is the search fallback off until I switch it on?
+Because it sends your search words to sites you didn't choose under "Web search goes to".
+That matters most with a SearXNG of your own, which you chose so that searches stay on
+this computer: a SearXNG that fails is replaced by nothing, unless you switched the
+fallback on. Phosphor shows what is sent, once, before the switch goes on. Chats from a
+phone never use it, and a model on another computer only if Phosphor Search was linked
+for that computer.
 
 ### How do I see what Phosphor is connected to?
 `/net` lists every connection held by Phosphor and the programs it started, and where each
@@ -788,6 +811,12 @@ use it once linked.
 Phosphor Shield is the app to check how safe the PC is: security updates, the firewall,
 what the network can reach, and what to fix. Package `phosphor-shield`. The model can use
 it once linked.
+
+### What is Phosphor Search?
+Phosphor Search is the app to browse the web in private: a browser that forgets, with no
+history, bookmarks, cookies or downloads left once it closes. Package `phosphor-search`. The
+model can use it once linked, and it can stand in when a web search fails (`/search
+fallback on`).
 
 ### What is Phosphor Scan?
 Phosphor Scan is the app to scan a document or a photo with a scanner, to print, and to

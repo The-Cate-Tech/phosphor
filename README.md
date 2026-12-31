@@ -10,7 +10,7 @@
 - **Pictures and short videos** from picture models in your own folder (Z-Image, Qwen Image, Wan 2.2), using stable-diffusion.cpp.
 - **Characters and stories**: role-play, co-writing and screenplays, saved as Markdown or Fountain.
 - **A cast to talk to**: CH8 has twelve characters with little moving faces (a dog, an owl, a sea captain, a monk who keeps bees…). Pick one and chat; it's your own model in their voice.
-- **The other Phosphor apps**: link Phosphor Doctor, Rewind, Disk, Shield or Share and ask "what's wrong with my PC?". An app never changes or sends anything without your yes in its own window.
+- **The other Phosphor apps**: link Phosphor Doctor, Rewind, Disk, Shield, Share or Search and ask "what's wrong with my PC?". An app never changes or sends anything without your yes in its own window.
 - **Your own files**: `/read` lets a model read them without them leaving the machine.
 - **Knowing your hardware**: `/fit` says which models your graphics card can run and how fast, `/bench` measures them, `/doctor` says why a model is as fast as it is and what would help, and `/compare` puts two models' answers side by side.
 - **Your phone**: [Phosphor Link](https://github.com/The-Cate-Tech/phosphor-link) chats with these models from anywhere on your Tailscale network; [Phosphor U](https://github.com/The-Cate-Tech/phosphor-u) runs small models on the phone itself.
@@ -719,7 +719,9 @@ mkdir -p ~/.config/searxng ~/.cache/searxng && printf 'use_default_settings: tru
 
 `formats: [html, json]` lets programs like Phosphor read its answers; `127.0.0.1:8888` keeps it reachable from this computer only. The next time Phosphor starts it notices SearXNG and says so once; `/search searxng` switches to it (or **⚒ TOOLS → Web search goes to**), `/search duckduckgo` goes back, and `/search` alone says which is in use. While SearXNG is chosen and not running, a search fails with "SearXNG isn't answering" instead of quietly going to DuckDuckGo: you chose to keep your searches here. After a reboot, `podman start searxng` starts it again.
 
-While a lookup runs, the WEB lamp lights and it says "Searching the web.", "Checking Wikipedia." and so on. **What leaves your machine:** only those queries, to DuckDuckGo (or, through your SearXNG, the engines it asks), Wikipedia and vatican.va, and every one is printed in the transcript (`WEB › …`).
+**When a search fails: Phosphor Search (0.21.0).** `/search fallback on`, or **⚒ TOOLS → If a web search fails, ask Phosphor Search**, hands a search that failed to [Phosphor Search](https://github.com/The-Cate-Tech/phosphor-search), the suite's browser that keeps nothing: it asks Startpage, Brave Search, DuckDuckGo or Google, and the answer says that the usual search failed and which site answered. It is off until you switch it on, needs Phosphor Search installed and linked (**⚒ TOOLS**, then `phosphor-search link on` in a terminal), and is the one case where a search goes to a site you didn't pick, your own SearXNG included: with it off, a SearXNG that fails is replaced by nothing. After DuckDuckGo and Phosphor Search, Wikipedia's search is still the last resort. Chats from a phone never use it.
+
+While a lookup runs, the WEB lamp lights and it says "Searching the web.", "Checking Wikipedia." and so on. **What leaves your machine:** only those queries, to DuckDuckGo (or, through your SearXNG, the engines it asks), Wikipedia and vatican.va, and every one is printed in the transcript (`WEB › …`). With the fallback switched on, the words of a search that failed also go to Phosphor Search on this PC, and through it to one of its four search sites.
 
 Safety limits for the web tools:
 
@@ -909,6 +911,7 @@ Tested in a Linux sandbox (`python -m pytest`, about 1,040 tests, plus offscreen
 - PDF reading with a real `pdftotext`
 - Whisper on a GPU
 - the real hardware gauges on your machines
+- 0.21.0: the search fallback never ran against the real Phosphor Search (its repository wasn't public when this was built): the tests use a stand-in that answers as Phosphor Search's notes describe
 - 0.21.0: no desktop. Nobody clicked the version button in a real window, GNOME Software and KDE Discover were never opened by Phosphor, and Fedora Workstation's own Software wasn't tried. The Fedora package wasn't built in `mock` or COPR and no AMD card ran Fedora's llama.cpp. Nobody pulled a plug
 - 0.20.0: no model ran with the other apps or the cast, so whether a small model uses an app's tools well, keeps a character's voice, or answers rightly from a guide is not measured. No desktop either: a yes and a no in Doctor's, Shield's and Share's own windows weren't clicked (without a desktop the apps answer with the command to type, which was tested). Not seen on a real screen: the moving faces, the warning window under GNOME, and the bezel at your window size
 

@@ -19,6 +19,7 @@ A model reaches the network in exactly two ways, and Phosphor shows both:
 | What | Where to | When |
 |---|---|---|
 | Web search | DuckDuckGo (`html.duckduckgo.com`), or your own SearXNG; Wikipedia's search if DuckDuckGo refuses | the model searches (TOOLS on) |
+| A web search that failed, with `/search fallback on` (off unless you switch it on) | nowhere from Phosphor Local AI itself: the search words are handed to Phosphor Search on this PC, which asks Startpage, Brave Search, DuckDuckGo or Google from your internet address and keeps nothing | the search engine you chose failed, Phosphor Search is linked, and the model runs where the link allows |
 | Wikipedia | `en.wikipedia.org` | the model looks up a topic (TOOLS on) |
 | Vatican documents | `www.vatican.va`: its document lists (kept a week on this computer) and the document opened; the search engine when nothing on the lists matches | the model asks for a Church document (TOOLS on) |
 | Read web pages | the site of the link the model picks; never this computer, your home network or your tailnet (below) | the model opens a page (TOOLS on) |
@@ -36,6 +37,12 @@ account.
 
 **In a distribution's own package** (Fedora's way, 0.21.0) the llama.cpp and picture
 engine rows don't exist: programs come from the distribution, and Phosphor downloads none.
+
+**The search fallback (0.21.0).** It is the one way a search reaches a site you didn't
+choose under "Web search goes to", a SearXNG of your own included, so it is off until you
+switch it on, and a notice says what is sent before it goes on. Each answer that came
+that way says so and names the site. Chats from a phone never use it. What Phosphor Search
+does with a search, and what it keeps (nothing), is in its own PRIVACY.md.
 
 **Proxies (0.21.0).** What you type goes to the model's engine. When that engine is on this
 computer, your home network or your tailnet, Phosphor connects to it directly, whatever

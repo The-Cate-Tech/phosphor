@@ -55,6 +55,7 @@ HELP = """## PHOSPHOR COMMANDS
   /send [file]       hand the last picture (or a file) to Phosphor Share; you send it there
   /image [prompt]    draw a picture (your picture model, else your image server); alone: open the last one
   /search [engine]   where web searches go: duckduckgo, or searxng (your own, on this computer)
+  /search fallback on|off   when a search fails, ask Phosphor Search (off until you say on)
   /web [on|off]      tools on or off for this model (same as the TOOLS menu's top)
   /net [watch|stop]  what Phosphor and the programs it started are connected to;
                      watch notes every new connection (read here, nothing sent)
@@ -244,6 +245,7 @@ class Commands:
                        + [f"kokoro {v}" for v in voices.KOKORO_VOICES]),
             "/remote": ["add", "remove", "list"],
             "/think": ["none", "low", "medium", "high"],
+            "/search": ["duckduckgo", "searxng", "fallback on", "fallback off"],
             "/web": ["on", "off"],
             "/tools": (["auto", "off", "on", "find"]
                        + [f"{a} {m}" for a in ("web", "wiki", "vatican", "page", "image")
@@ -618,14 +620,25 @@ class Commands:
                         "fails rather than going to DuckDuckGo.")
                      + " /search duckduckgo goes back.")
             return
+        if words and words[0].lower() == "fallback":
+            # when the search you chose fails: ask Phosphor Search (0.21.0). Off by default
+            want = words[1].lower() if len(words) > 1 else ""
+            if want in ("on", "off") and len(words) == 2:
+                self.win.set_search_fallback(want == "on")
+                return
+            if len(words) > 1:
+                self.out("Use /search fallback on, or /search fallback off.", "error")
+                return
+            self.say(self._fallback_state() + " /search fallback on, or off, changes it.")
+            return
         if words and words[0].lower() in ("duckduckgo", "ddg", "default"):
             tools_mod.set_search_engine("duckduckgo")
             self.say("Web searches go to DuckDuckGo again (no account; it limits how often "
                      "one computer may search).")
             return
         if words:
-            self.out("Use /search duckduckgo, or /search searxng [http://127.0.0.1:8888].",
-                     "error")
+            self.out("Use /search duckduckgo, /search searxng [http://127.0.0.1:8888], or "
+                     "/search fallback on (or off).", "error")
             return
         engine, url = tools_mod.search_engine()
         now = f"your SearXNG at {url}" if engine == "searxng" else "DuckDuckGo"
@@ -640,7 +653,26 @@ class Commands:
             "\"Search on your own computer\" section has the one Podman command.\n\n"
             + (f"A SearXNG is running at {tools_mod.SEARXNG_URL} now: /search searxng "
                "uses it." if running and engine != "searxng" else
-               "/search searxng switches to it; /search duckduckgo goes back."))
+               "/search searxng switches to it; /search duckduckgo goes back.")
+            + "\n\n" + self._fallback_state() + " /search fallback on, or off, changes it.")
+
+    def _fallback_state(self) -> str:
+        """Where the last resort for a failed search stands, for /search."""
+        from .. import tools as tools_mod
+        links = self.win.app_links
+        if tools_mod.search_fallback():
+            ready, why = links.search_ready()
+            return ("The fallback is on: when a web search fails, Phosphor Search is asked "
+                    "for the same words (Startpage, Brave Search, DuckDuckGo or Google "
+                    "answers), and the answer says so."
+                    + ("" if ready else f" Not right now, though: {why}."))
+        linked, why = links.search_linked()
+        return ("The fallback is off: "
+                + ("when DuckDuckGo refuses, Wikipedia's search is asked and nothing else."
+                   if tools_mod.search_engine()[0] == "duckduckgo" else
+                   "when your SearXNG fails, nothing else is asked.")
+                + " Phosphor Search, a browser that keeps nothing, can be the last resort"
+                + ("." if linked else f", once it is ready: {why}."))
 
     def cmd_tools(self, arg: str) -> None:
         from .. import images
@@ -743,7 +775,7 @@ class Commands:
                 n = len(links.apps)
                 self.say(f"{n} Phosphor app{'s' if n != 1 else ''} on this PC that a model "
                          "can use" + (": " + ", ".join(a.short for a in links.apps) if n else
-                                      ". Doctor, Rewind, Disk, Shield and Share can be: /manual apps")
+                                      ". Doctor, Rewind, Disk, Shield, Share and Search can be: /manual apps")
                          + ".")
             win.refresh_apps(found)
             return
@@ -764,9 +796,10 @@ class Commands:
             return
         lines = ["## PHOSPHOR APPS THE MODEL CAN USE"]
         if not links.apps:
-            lines += ["  None on this PC. Phosphor Doctor, Rewind, Disk, Shield and Share can be",
-                      f"  used this way once installed ({howinstalled.software_name()}, or sudo dnf",
-                      "  install phosphor-doctor). /apps find looks again; /manual apps says more."]
+            lines += ["  None on this PC. Phosphor Doctor, Rewind, Disk, Shield, Share and Search",
+                      f"  can be used this way once installed ({howinstalled.software_name()}, or sudo",
+                      "  dnf install phosphor-doctor). /apps find looks again; /manual apps says",
+                      "  more."]
         for app in links.apps:
             linked = links.linked(app)
             ok, why = links.usable(app) if linked else (False, "")
