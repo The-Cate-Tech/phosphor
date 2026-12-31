@@ -20,6 +20,9 @@ def write_tiny(path: Path, n_expert: int = 0, n_expert_used: int = 0, n_layer: i
                dim: int = 64, n_ff: int = 128, n_vocab: int = 256, parts: int = 1) -> list[Path]:
     """Write a tiny model. parts > 1 writes -0000N-of-0000M shards (metadata in the
     first, tensors spread over all). Returns the paths written."""
+    if gguf is None:  # Phosphor reads models without it (0.21.0); writing them needs it
+        import pytest
+        pytest.skip("the gguf package, which writes the test models, isn't installed")
     rng = np.random.default_rng(0)
     arch = "qwen3moe" if n_expert else "llama"
     n_head = 4

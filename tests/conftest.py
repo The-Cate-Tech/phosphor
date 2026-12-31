@@ -30,6 +30,50 @@ def _strata_installed(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def _no_internet(monkeypatch, request):
+    """No test reaches the internet, or even asks a name server (0.21.0). Tests talk to
+    stand-ins on 127.0.0.1; a name is never looked up and nothing connects to an address
+    that isn't this computer's. So the suite gives the same answers on a laptop, in CI
+    and in a distribution's build system, which has no network at all, and running it
+    tells nobody which sites Phosphor knows. (A proxy set in the environment is taken out
+    for the test too: a stand-in on 127.0.0.1 is never behind it.)
+    @pytest.mark.real_network lifts this for a test that is about the network itself."""
+    if "real_network" in request.keywords:
+        return
+    import ipaddress
+    import socket
+    for name in ("http_proxy", "https_proxy", "all_proxy", "ftp_proxy",
+                 "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    real_lookup, real_connect = socket.getaddrinfo, socket.socket.connect
+
+    def local(host) -> bool:
+        if host in (None, "", "localhost") or isinstance(host, bytes):
+            return True
+        try:
+            return ipaddress.ip_address(str(host).split("%", 1)[0]).is_loopback
+        except ValueError:
+            return False
+
+    def lookup(host, *args, **kwargs):
+        try:  # an address written out needs no name server
+            ipaddress.ip_address(str(host).split("%", 1)[0])
+        except ValueError:
+            if not local(host):
+                raise socket.gaierror(socket.EAI_NONAME,
+                                      f"tests don't look names up ({host})") from None
+        return real_lookup(host, *args, **kwargs)
+
+    def connect(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not local(address[0]):
+            raise OSError(101, f"tests don't reach the network ({address[0]})")
+        return real_connect(self, address)
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+
+
+@pytest.fixture(autouse=True)
 def _no_github(monkeypatch):
     """/update and the version button never reach GitHub from a test (test_updater.py
     puts a stand-in in its place), and no test restarts into an update."""
@@ -116,6 +160,8 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "images: talks to a fake image server for real")
     config.addinivalue_line("markers", "web_notice: the web tools' notice hasn't been answered")
     config.addinivalue_line("markers", "linux_only: about something only Linux has")
+    config.addinivalue_line("markers", "real_network: may look names up and leave this "
+                                       "computer (no test does today)")
 
 
 # On Windows, tests of what only Linux has. Whole files, or single tests by name. Each

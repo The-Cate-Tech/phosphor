@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Dennis Godowsky
 #
 # Every push to main and every pull request: the whole test suite, shellcheck on the
-# scripts, and the AppImage built exactly as a release builds it (and started once), but
-# published nowhere. Why (0.18.9): until now the AppImage was only built when a version
+# scripts, the AppImage built exactly as a release builds it (and started once), and the
+# package for Fedora built with its own checks, all published nowhere. Why (0.18.9): until now the AppImage was only built when a version
 # was tagged, so a broken build step surfaced as a release with no download (0.18.7).
 # Now it fails on the commit that broke it, while it is still cheap to fix.
 
@@ -73,6 +73,44 @@ jobs:
           chmod +x dist/*.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen dist/*.AppImage --version
           ls -la dist
+
+  fedora:
+    # The package for Fedora (0.21.0, packaging/fedora/): made in a Fedora container the way
+    # a COPR project makes it, with the spec's own %check, which runs the whole suite on
+    # Fedora's Python, Qt and libraries with no network. Then installed and started. Nothing
+    # is published from here. "latest" on purpose: a new Fedora (a new Python) shows up as
+    # a failure here, on a commit, not as a package that stops building.
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:latest
+    timeout-minutes: 45
+    steps:
+      - name: Build tools, and what the spec's BuildRequires name (all from Fedora)
+        run: |
+          dnf install -y -q --setopt=install_weak_deps=False git-core make rpm-build \
+            python3-devel pyproject-rpm-macros python3-pip python3-setuptools python3-wheel \
+            desktop-file-utils libappstream-glib python3-pytest python3-qrcode \
+            python3-pyside6 python3-pyte python3-numpy python3-piper-tts python3-cryptography
+
+      - uses: actions/checkout@v5
+
+      - name: The source package (what a COPR build starts from)
+        run: make -f .copr/Makefile srpm outdir="$PWD/out"
+
+      - name: Build it, tests and all
+        run: |
+          rpmbuild --rebuild --define "_topdir $PWD/build/fedora" out/*.src.rpm
+          cp build/fedora/RPMS/noarch/*.rpm out/
+          ls -la out
+
+      - name: Install it, start it, take it out again
+        # without the weak dependencies: llama-cpp alone is several GB (AMD's ROCm
+        # libraries come with it), and this step is about the package, not the engine
+        run: |
+          dnf install -y -q --setopt=install_weak_deps=False out/phosphor-local-ai-*.noarch.rpm
+          cd / && phosphor --version
+          python3 -P -c "from phosphor import howinstalled as h; assert h.system_build() and not h.fetches_engines(); print(h.describe())"
+          rpm -V phosphor-local-ai
+          dnf remove -y -q phosphor-local-ai
 
   windows:
     # The Windows port (0.19): the same test suite on Windows. Tests of what only Linux has

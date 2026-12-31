@@ -4,10 +4,12 @@
 (arch strata-ple) was called "an image or video model"; MTP heads split out of a model
 (mtp-NAME.gguf, ~1 GB) were listed as a chat model that couldn't load."""
 
-import gguf
+import pytest
 import numpy as np
 
 from phosphor import compat, gguf_info, models
+
+gguf = pytest.importorskip("gguf")  # writes the test models (not in every distribution)
 
 
 def _write(path, arch, *, blocks=0, mtp=0, tensors=("blk.0.attn_q.weight",), tokenizer=True):

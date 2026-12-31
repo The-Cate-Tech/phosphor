@@ -278,3 +278,113 @@ def test_github_out_of_reach_is_said_and_the_label_comes_back(win, monkeypatch):
     win.version_btn.click()
     assert pump(QApplication.instance(), lambda: "Couldn't check" in printed(win))
     assert win.version_btn.text() == f"v{__version__}" and win._update_state == "idle"
+
+
+# ------------------------------------------------------------------ installed as a package
+def flat(w) -> str:
+    """What CH2 printed, as one line (the screen wraps long sentences)."""
+    return " ".join(printed(w).split())
+
+
+@pytest.fixture
+def packaged(monkeypatch):
+    """This Phosphor came from a package; the test says what the software service answers."""
+    from phosphor import howinstalled
+    monkeypatch.setenv("PHOSPHOR_PACKAGE", "rpm")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    state = {"answer": None, "opened": [], "have": ("gnome-software", "plasma-discover")}
+
+    def check():
+        a = state["answer"]
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    monkeypatch.setattr(howinstalled, "check_updates", check)
+    monkeypatch.setattr(howinstalled.shutil, "which",
+                        lambda n: f"/usr/bin/{n}" if n in state["have"] else None)
+    monkeypatch.setattr(howinstalled.subprocess, "Popen",
+                        lambda cmd, **kw: state["opened"].append(cmd))
+
+    def no_github(*a, **k):
+        raise AssertionError("a package never asks GitHub")
+
+    monkeypatch.setattr(updater, "_open", no_github)
+    return state
+
+
+def test_a_package_that_could_not_look_never_says_newest(win, packaged):
+    """The bug of 0.19.1 to 0.20.0: an ordinary account's dnf left the repository out and
+    the corner said '✓ newest'. Nobody could say, so that is what is shown."""
+    from phosphor import howinstalled
+    packaged["answer"] = howinstalled.RpmCheckError(
+        "dnf left out the repository phosphor: this account doesn't have its signing key")
+    seen = []
+    win.version_btn.click()
+    app_ = QApplication.instance()
+    assert pump(app_, lambda: seen.append(win.version_btn.text()) or
+                "Couldn't check" in flat(win))
+    assert "✓ newest" not in seen and win.version_btn.text() == f"v{__version__}"
+    said = flat(win)
+    assert "signing key" in said and "Software's updates page" in said
+    assert "sudo dnf upgrade phosphor-local-ai" in said and "newest" not in said
+    assert win._update_state == "idle" and not packaged["opened"]
+    # /update now then opens the software app, which does know
+    win.commands.handle("/update now")
+    assert pump(app_, lambda: packaged["opened"])
+    assert packaged["opened"] == [["/usr/bin/gnome-software", "--mode=updates"]]
+    assert "shows whether Phosphor Local AI has an update waiting" in flat(win)
+
+
+def test_a_package_update_opens_the_desktops_own_software_app(win, packaged, monkeypatch):
+    from phosphor import howinstalled
+    packaged["answer"] = howinstalled.Answer("9.9.9", "PackageKit", 60.0)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    app_ = QApplication.instance()
+    win.version_btn.click()
+    assert pump(app_, lambda: win.version_btn.text() == "↑ v9.9.9")
+    assert "Discover's updates page" in flat(win) and not packaged["opened"]
+    win.version_btn.click()
+    assert packaged["opened"] == [["/usr/bin/plasma-discover", "--mode", "update"]]
+    assert "Opened Discover's updates page" in flat(win)
+    # neither software app installed: the plain way, never a crash
+    packaged["have"] = ()
+    packaged["opened"].clear()
+    win.version_btn.click()
+    assert not packaged["opened"]
+    assert "Neither Software nor Discover is installed" in flat(win)
+
+
+def test_a_package_at_the_newest_says_who_was_asked_and_how_fresh(win, packaged):
+    from phosphor import howinstalled
+    app_ = QApplication.instance()
+    packaged["answer"] = howinstalled.Answer(None, "PackageKit", 3 * 86400.0)
+    win.version_btn.click()
+    assert pump(app_, lambda: win.version_btn.text() == "✓ newest")
+    said = flat(win)
+    assert "the newest this PC's software service knows of" in said
+    assert "it last looked 3 days ago" in said and "refresh button" in said
+    win._update_state = "idle"
+    packaged["answer"] = howinstalled.Answer(None, "dnf", 0.0)
+    win.commands.handle("/update")
+    assert pump(app_, lambda: "dnf just looked" in flat(win))
+
+
+def test_a_package_check_that_blows_up_still_answers_the_button(win, packaged):
+    packaged["answer"] = ValueError("boom")
+    win.version_btn.click()
+    assert pump(QApplication.instance(), lambda: "Couldn't check" in flat(win))
+    assert win.version_btn.text() == f"v{__version__}" and win._update_state == "idle"
+
+
+def test_a_package_never_replaces_itself_whoever_asks(monkeypatch, tmp_path):
+    """The window doesn't offer it in a package; the updater refuses it as well, before
+    anything is fetched: a distribution's files are the package manager's to change."""
+    monkeypatch.setenv("PHOSPHOR_PACKAGE", "rpm")
+    app_dir = tmp_path / "apps"
+    app_dir.mkdir()
+    target = app_dir / "Phosphor-x86_64.AppImage"
+    target.write_bytes(b"old")
+    with pytest.raises(updater.UpdateError, match="installed as a package"):
+        updater.apply("9.9.9", target, use_key=False)
+    assert target.read_bytes() == b"old" and list(app_dir.iterdir()) == [target]

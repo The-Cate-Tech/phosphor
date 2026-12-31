@@ -12,6 +12,8 @@ import subprocess
 import tarfile
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -120,7 +122,7 @@ def test_a_vision_file_is_paired_only_when_it_surely_belongs(tmp_path):
 # ------------------------------------------------------------------ 0.15.1
 
 def _split_gguf(folder: Path, stem: str, arch: str, table: bool = False) -> Path:
-    import gguf
+    gguf = pytest.importorskip("gguf")
     import numpy as np
     first = folder / f"{stem}-00001-of-00002.gguf"
     w = gguf.GGUFWriter(str(first), arch)

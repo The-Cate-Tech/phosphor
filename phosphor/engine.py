@@ -263,10 +263,15 @@ class VoiceEngine:
         threading.Thread(target=run, daemon=True).start()
 
     def _whisper_cached(self) -> bool:
-        if self.cfg["stt"].get("backend") != "faster-whisper":
-            return True  # another speech engine: its own business
+        from .plugins import stt_backend
+        backend = stt_backend(self.cfg)
         try:
-            from .plugins.stt_faster_whisper import is_cached
+            if backend == "faster-whisper":
+                from .plugins.stt_faster_whisper import is_cached
+            elif backend == "whisper.cpp":
+                from .plugins.stt_whispercpp import is_cached
+            else:
+                return True  # another speech engine: its own business
         except Exception:
             return True  # loading it will say what is wrong
         return is_cached(self.cfg)

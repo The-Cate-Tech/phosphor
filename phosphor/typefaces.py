@@ -18,6 +18,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import statefile
 from .config import DATA_DIR
 
 FILES_DIR = Path(__file__).resolve().parent / "fontfiles"
@@ -111,11 +112,7 @@ def load(path: Path | None = None) -> dict:
 
 def save(choice: dict, path: Path | None = None) -> None:
     path = path or PATH
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(choice, indent=1) + "\n")
-    except OSError:
-        pass
+    statefile.save_json(path, choice)
 
 
 def chosen(ui_cfg: dict | None = None, path: Path | None = None) -> tuple[Face, Face, int]:

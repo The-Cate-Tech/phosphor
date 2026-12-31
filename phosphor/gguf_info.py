@@ -136,6 +136,23 @@ _FTYPES = {0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 7: "Q8_0", 8: "Q5_0", 9: "Q
 # ggml tensor types newer than the gguf package pinned here (from ggml.h)
 NEW_GGML_TYPES = {39: "MXFP4", 40: "NVFP4", 41: "Q1_0", 42: "Q2_0", 43: "F8_E4M3"}
 
+# How ggml stores each tensor type: (values per block, bytes per block), by type number
+# (ggml.h; the same table as the gguf package's GGML_QUANT_SIZES, kept here so reading a
+# model needs nothing but Python: tests/test_gguf_info.py checks the two agree). A type
+# that isn't here is sized from where its data starts and where the next tensor's starts.
+QUANT_SIZES = {
+    0: (1, 4), 1: (1, 2), 2: (32, 18), 3: (32, 20), 6: (32, 22), 7: (32, 24), 8: (32, 34),
+    9: (32, 40), 10: (256, 84), 11: (256, 110), 12: (256, 144), 13: (256, 176),
+    14: (256, 210), 15: (256, 292), 16: (256, 66), 17: (256, 74), 18: (256, 98),
+    19: (256, 50), 20: (32, 18), 21: (256, 110), 22: (256, 82), 23: (256, 136), 24: (1, 1),
+    25: (1, 2), 26: (1, 4), 27: (1, 8), 28: (1, 8), 29: (256, 56), 30: (1, 2),
+    34: (256, 54), 35: (256, 66), 39: (32, 17), 40: (64, 36), 41: (128, 18),
+}
+# No real header comes near this (the largest, with a 260,000-word tokenizer, are tens of
+# MB). A damaged count in a header used to make the reader ask for more and more of the
+# file, up to all of a 40 GB model in memory.
+MAX_HEADER = 128 << 20
+
 
 _SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?",
            10: "<Q", 11: "<q", 12: "<d"}
@@ -179,15 +196,17 @@ class _FastReader:
             try:
                 self._parse(buf, size)
                 return
-            except (_Short, struct.error):
+            except (_Short, struct.error, OverflowError, MemoryError):
                 if want >= size:
                     raise ValueError("the header runs past the end of the file") from None
+                if want >= MAX_HEADER:
+                    raise ValueError("the header is damaged (it claims to be larger than "
+                                     f"{MAX_HEADER >> 20} MB)") from None
                 want = min(size, want * 4)
 
     def _parse(self, mm: bytes, file_size: int) -> None:
         import struct
 
-        import gguf
         self.fields: dict = {}
         self.tensors: list = []
         self.unknown_types: set[int] = set()
@@ -247,12 +266,12 @@ class _FastReader:
                 for d in dims:
                     n_el *= d
                 offsets.append(off)
-                try:
-                    block, size = gguf.GGML_QUANT_SIZES[gguf.GGMLQuantizationType(ty)]
+                if ty in QUANT_SIZES:
+                    block, size = QUANT_SIZES[ty]
                     t = _Tensor(name, n_el, n_el // block * size, dims)
-                except (ValueError, KeyError):
-                    # a quant type newer than this gguf package (Q2_0 is 42): size it
-                    # from where its data starts and where the next tensor's starts
+                else:
+                    # a quant type newer than the table (Q2_0 is 42): size it from
+                    # where its data starts and where the next tensor's starts
                     t = _Tensor(name, n_el, 0, dims)
                     unknown.append((t, off))
                     self.unknown_types.add(ty)
@@ -316,10 +335,9 @@ def read_info(path: str | Path) -> ModelInfo:
 def _read_info(path: Path) -> ModelInfo:
     info = ModelInfo(path=str(path))
     try:
-        import gguf  # the reference reader; pure Python, memory-maps the file
+        import gguf  # the reference reader, a second opinion; optional since 0.21.0
     except ImportError:
-        info.error = "the gguf package is not installed"
-        return info
+        gguf = None
     parts = _parts(path)
     info.parts = len(parts)
     layers: dict[int, LayerBytes] = {}
@@ -328,7 +346,9 @@ def _read_info(path: Path) -> ModelInfo:
         try:
             try:
                 r = _FastReader(str(part))
-            except Exception:  # anything unusual: the reference reader decides
+            except Exception:  # anything unusual: the reference reader decides, if here
+                if gguf is None:
+                    raise
                 r = gguf.GGUFReader(str(part))
         except Exception as exc:  # a truncated download, or not a gguf at all
             info.error = f"{part.name}: {type(exc).__name__}: {exc}"

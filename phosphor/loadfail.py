@@ -18,6 +18,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from . import statefile
 from .config import DATA_DIR
 
 PATH = DATA_DIR / "load-failures.json"
@@ -33,13 +34,7 @@ def _read(path: Path) -> dict:
 
 
 def _write(path: Path, data: dict) -> None:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-        os.replace(tmp, path)
-    except OSError:
-        pass
+    statefile.save_json(path, data, sort_keys=True)
 
 
 def _size(model: str) -> int:

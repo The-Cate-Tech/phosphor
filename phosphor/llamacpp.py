@@ -28,6 +28,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import net
+from . import statefile
 from . import oscompat
 from .config import DATA_DIR
 
@@ -70,6 +72,10 @@ def backend_of(exe: str) -> str:
     """cuda | vulkan | rocm | sycl | cpu, from the libraries next to the binary."""
     folder = Path(exe).resolve().parent
     names = " ".join(p.name for p in folder.glob("libggml-*"))
+    if not names and folder.name == "bin":
+        # a system's package (/usr/bin/llama-server) keeps them in its library folders
+        for lib in ("lib64", "lib"):
+            names += " ".join(p.name for p in (folder.parent / lib).glob("libggml-*")) + " "
     for key in ("cuda", "hip", "vulkan", "sycl", "metal"):
         if f"libggml-{key}" in names:
             return "rocm" if key == "hip" else key
@@ -770,7 +776,7 @@ class Server:
 
     def health(self, timeout: float = 2.0) -> bool:
         try:
-            with urllib.request.urlopen(f"{self.url}/health", timeout=timeout) as r:
+            with net.urlopen(f"{self.url}/health", timeout=timeout) as r:
                 return r.status == 200
         except urllib.error.HTTPError:
             return False  # 503 while loading
@@ -845,13 +851,8 @@ def _pidfile() -> Path:
 
 
 def _write_pidfile(pid: int, port: int, exe: str) -> None:
-    import json
-    try:
-        _pidfile().parent.mkdir(parents=True, exist_ok=True)
-        _pidfile().write_text(json.dumps({"pid": pid, "owner": os.getpid(), "port": port,
-                                          "exe": str(exe)}))
-    except OSError:
-        pass
+    statefile.save_json(_pidfile(), {"pid": pid, "owner": os.getpid(), "port": port,
+                                     "exe": str(exe)})
 
 
 def _clear_pidfile(pid: int) -> None:
@@ -965,7 +966,7 @@ def props(url: str, timeout: float = 3.0) -> dict | None:
     """GET /props: the loaded model's path, context size and build info."""
     try:
         import json
-        with urllib.request.urlopen(f"{url.rstrip('/')}/props", timeout=timeout) as r:
+        with net.urlopen(f"{url.rstrip('/')}/props", timeout=timeout) as r:
             data = json.load(r)
         return data if isinstance(data, dict) else None
     except (OSError, ValueError, urllib.error.URLError):

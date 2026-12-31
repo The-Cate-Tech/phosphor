@@ -5,7 +5,6 @@
 import os
 from pathlib import Path
 
-import gguf
 import numpy as np
 import pytest
 
@@ -13,6 +12,8 @@ from phosphor.ui.folderwatch import FolderWatch
 
 from make_gguf import write_tiny
 from test_pages import HW, app, page, printed, pump, win  # noqa: F401  (fixtures)
+
+gguf = pytest.importorskip("gguf")  # writes the test models (not in every distribution)
 
 
 @pytest.fixture

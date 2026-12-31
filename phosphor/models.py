@@ -30,6 +30,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import net
+from . import statefile
 from . import oscompat
 from .config import DATA_DIR, SYSTEM_PROMPT
 
@@ -408,10 +410,7 @@ def load_state(path: Path | None = None) -> dict:
 
 def save_state(state: dict, path: Path | None = None) -> None:
     path = path or STATE_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=2))
-    tmp.replace(path)
+    statefile.write_json(path, state, indent=2)
 
 
 def saved_profiles(state: dict) -> list[Profile]:
@@ -535,7 +534,7 @@ def _http_json(url: str, data: dict | None = None, timeout: float = 5.0,
         headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(url, data=body, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             return json.load(r)
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:300]

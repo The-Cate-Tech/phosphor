@@ -62,7 +62,7 @@ def test_missing_file(tmp_path):
 
 
 def test_chat_template_decides_whether_thinking_can_be_switched(tmp_path):
-    import gguf
+    gguf = pytest.importorskip("gguf")
     import numpy as np
 
     from phosphor import gguf_info
@@ -88,3 +88,63 @@ def test_gpt_oss_levels_are_offered_on_the_phone():
     t = link_chats.thinking_support(prof.think_switch if hasattr(prof, "think_switch")
                                     else "template", prof)
     assert t["can_think"] and t["levels"] and not t["can_turn_off"]
+
+
+def test_the_size_table_agrees_with_the_gguf_package():
+    """Phosphor reads models with its own table (0.21.0: no gguf package needed, which
+    Fedora doesn't ship). If the package ever disagrees, one of the two is wrong."""
+    import gguf
+    theirs = {int(k): tuple(v) for k, v in gguf.GGML_QUANT_SIZES.items()}
+    ours = gguf_info.QUANT_SIZES
+    assert {k: ours[k] for k in theirs if k in ours} == {k: v for k, v in theirs.items()
+                                                       if k in ours}
+    assert not set(theirs) - set(ours), "the package knows a type the table doesn't"
+
+
+def test_models_are_read_without_the_gguf_package(tmp_path, monkeypatch):
+    import sys
+    p = tmp_path / "tiny.gguf"
+    write_tiny(p, n_expert=8, n_expert_used=2, n_layer=3)
+    with_it = gguf_info._read_info(p)
+    monkeypatch.setitem(sys.modules, "gguf", None)  # as on a system without the package
+    without = gguf_info._read_info(p)
+    assert without.error == "" and without == with_it
+    assert without.n_layer == 3 and without.is_moe and without.n_params > 0
+    # a file that isn't a model still gets a sentence, not a traceback
+    junk = tmp_path / "junk.gguf"
+    junk.write_bytes(b"GGUF" + b"\xff" * 64)
+    assert gguf_info._read_info(junk).error
+
+
+def test_a_damaged_header_never_reads_the_whole_file_into_memory(tmp_path, monkeypatch):
+    """A header whose first count is garbage asked for 4x more of the file each time, up
+    to all of it: a 40 GB model in memory. Now it stops at MAX_HEADER and says so."""
+    import struct
+    monkeypatch.setattr(gguf_info, "MAX_HEADER", 1 << 20)
+    f = tmp_path / "big.gguf"
+    # version 3, one tensor, one key whose name claims to be 2**40 bytes long
+    head = b"GGUF" + struct.pack("<IQQ", 3, 1, 1) + struct.pack("<Q", 1 << 40)
+    with open(f, "wb") as fh:
+        fh.write(head)
+        fh.truncate(64 << 20)  # a sparse 64 MB file
+    asked = []
+    real_open = open
+
+    class Counting:
+        def __init__(self, fh):
+            self.fh = fh
+
+        def read(self, n=-1):
+            asked.append(n)
+            return self.fh.read(n)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.fh.close()
+
+    monkeypatch.setattr("builtins.open", lambda *a, **k: Counting(real_open(*a, **k)))
+    with pytest.raises(ValueError, match="damaged"):
+        gguf_info._FastReader(str(f))
+    assert max(asked) <= 8 << 20, asked

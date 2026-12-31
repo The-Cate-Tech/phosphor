@@ -65,6 +65,7 @@ cards, and voices also from the licence pages of the recordings they were traine
 | certifi, tqdm | MPL-2.0 | yes |
 | typing_extensions | PSF-2.0 | yes |
 | llama.cpp, Strata | MIT, run as separate programs | yes |
+| pywhispercpp with whisper.cpp; qrcode (the Fedora package uses them in place of faster-whisper and segno; never shipped by Phosphor) | MIT; BSD-3-Clause | yes |
 | NVIDIA CUDA libraries | NVIDIA's terms | never shipped by Phosphor; your computer fetches them |
 
 ### Voices

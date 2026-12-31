@@ -357,6 +357,12 @@ Vulkan), unloading the model first and loading it again after. Older builds are 
 deleted: `/llama use pinned` goes back in seconds. `/llama check on` lets Phosphor ask once
 a day whether a newer one is out; it is off unless you switch it on.
 
+Installed from Fedora's own kind of package? Then llama.cpp is Fedora's (`llama-cpp`), it
+updates with the system (`sudo dnf upgrade llama-cpp`), and Phosphor downloads no programs:
+`/llama update` and `/llama install` say so instead. `/llama` still shows the one in use.
+Fedora builds llama.cpp for AMD cards (ROCm) and the processor; to use an NVIDIA card
+there, name a llama-server of your own in `config.toml` (`[llamacpp] command`).
+
 ### Can I use LM Studio or another server?
 Yes. The LM STUDIO tab lists your LM Studio library; picking one starts LM Studio's server
 and loads it there. Any server with the OpenAI-style API (Ollama, koboldcpp, vLLM, another
@@ -607,6 +613,11 @@ Whisper. `/whisper` shows the ones you have and which listens; bigger models hea
 and need more memory. With two graphics cards (and `./install.sh --gpu-whisper`), Whisper
 moves to the card the model isn't using.
 
+Whisper runs on one of two engines, whichever is installed: faster-whisper (the RPM for
+RHEL and Rocky, the AppImage and `install.sh` bring it) or whisper.cpp (what Fedora has;
+it runs on the processor). They are the same Whisper models in two file formats, and
+`/whisper` says which engine is in use. The model is fetched the first time you talk.
+
 ## 15. Updating Phosphor
 
 ### How do I update Phosphor?
@@ -617,11 +628,14 @@ one only when its signature and checksum match, and the old one is kept as
 `Phosphor-x86_64.AppImage.old`. Installed from source? `/update` gives the `git pull` and
 `./install.sh` command instead. Your settings, chats and models are never touched.
 
-Installed as **Phosphor Local AI** from the Phosphor repository (the RPM on Rocky Linux or
-RHEL)? Then updates come through GNOME Software's Updates, or `sudo dnf upgrade
-phosphor-local-ai`, like your other apps. Clicking the version in the corner asks the Phosphor
-repository (not GitHub) whether a newer one is ready; if it is, the corner shows ↑ and the
-new number, and clicking again opens Software's Updates.
+Installed as a package (**Phosphor Local AI** from the Phosphor repository on Rocky Linux or
+RHEL, or Fedora's own package)? Then updates come through your desktop's software app
+(Software on GNOME, Discover on KDE), or `sudo dnf upgrade phosphor-local-ai`, like your
+other apps. Clicking the version in the corner asks this PC's software service (PackageKit,
+the one those apps use; not GitHub) whether a newer one is waiting. Looking needs no
+password and installs nothing. If one is waiting, the corner shows ↑ and the new number, and
+clicking again opens the software app's updates page. If nobody could be asked, Phosphor
+says so instead of telling you that you have the newest.
 
 ### Does Phosphor use ROCm on my AMD card?
 Once ROCm is installed, yes. On Rocky Linux and RHEL 10 it comes from EPEL: `sudo dnf
@@ -639,6 +653,20 @@ for Phosphor Local AI, or `sudo dnf install phosphor-local-ai`. If you used `ins
 before, run `./install.sh --uninstall` first so the old copy doesn't come first; your
 settings, chats and models stay.
 
+### Why did it say it couldn't check for an update?
+A Phosphor installed as a package asks this PC's software service (PackageKit) whether an
+update is waiting. When that service can't be asked, it asks `dnf`, and an ordinary
+account's `dnf` often can't read a signed repository. Phosphor then says it couldn't check,
+and why, instead of telling you that you have the newest. `/update now` opens your software
+app's updates page, which does know; `sudo dnf upgrade phosphor-local-ai` in a terminal
+does too. "The newest this PC's software service knows of" means just that: press the
+refresh button in Software or Discover to have it look again.
+
+### Is there a package for Fedora?
+Yes, since 0.21.0: one built Fedora's way, with Fedora's own Python, Qt, llama.cpp and
+whisper.cpp, in the source under `packaging/fedora`. It is not in a repository yet;
+`docs/PACKAGING.md` says how to build it. The AppImage runs on Fedora too.
+
 ### Why does it check a signature?
 A checksum from the same place as the download only catches a broken download. The
 signature is made on the maintainer's own computer with a key that never goes to GitHub,
@@ -648,7 +676,9 @@ so even someone who took over the GitHub account couldn't make an update Phospho
 
 ### Where are my settings, models and chats?
 - Settings: `~/.config/phosphor/config.toml` (every option is explained in
-  `config.example.toml`; `phosphor --check` shows what each became).
+  `config.example.toml`; `phosphor --check` shows what each became). A mistake in it never
+  stops Phosphor: that setting falls back to its default, and Phosphor says which one in
+  red on CH2 when it starts.
 - Models: `~/Phosphor/models` (and any folder you added).
 - Engines: `~/Phosphor/engines` (every llama.cpp build kept, with its source).
 - Phosphor's own data (benchmarks, phone chats, character cards, logs):
@@ -667,6 +697,21 @@ name and home folder are removed. Read it before you share it.
 ### It says there is no model.
 Press MODEL and use GET STARTER, PICK FOR ME or IMPORT, or put a `.gguf` in
 `~/Phosphor/models`. `/start` walks you through it.
+
+### It said "the model is still loading, so that wasn't sent".
+You pressed Enter while a model was loading (the first load, a switch, or RELOAD). Your
+words are back on your line: press Enter again when CH2 says Loaded.
+
+### It can't reach the model, and this PC uses a proxy.
+Since 0.21.0 Phosphor never sends requests for its own model server (or anything on this
+computer, your home network or your tailnet) through a proxy, whatever `http_proxy` says.
+If an older version said the model wasn't answering on a computer set up for a proxy, that
+was why.
+
+### Phosphor started with default settings after a power cut.
+A file that was being written when the power went can be damaged. Phosphor treats a damaged
+file of its own as missing and starts anyway. Since 0.21.0 its files are written so that
+this can't happen to them: each is either the old file or the new one, never half.
 
 ### The model won't load.
 Look at CH1 (Alt+1) for the engine's own words. Common causes: the model needs a newer
@@ -718,8 +763,8 @@ anywhere. Shift+Home goes to the oldest line.
 Phosphor Local AI is one of a set of apps for Rocky Linux and RHEL 10, all by Cate-Tech,
 free and open source, and none of them needs an account. Add the Phosphor repository once
 (`sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm`),
-then install any of them in GNOME Software (search "phosphor") or with `sudo dnf install`
-and the package name. An app that's installed and has a guide is explained in full further
+then install any of them in your software app (Software on GNOME, Discover on KDE: search
+"phosphor") or with `sudo dnf install` and the package name. An app that's installed and has a guide is explained in full further
 down this manual.
 
 ### What is Phosphor Doctor?

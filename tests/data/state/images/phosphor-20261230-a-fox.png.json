@@ -1,0 +1,9 @@
+{
+ "prompt": "a fox",
+ "width": 512,
+ "height": 512,
+ "steps": 8,
+ "seed": 42,
+ "model": "sd-turbo",
+ "seconds": 3.2
+}

@@ -42,6 +42,7 @@ import unicodedata
 from dataclasses import dataclass, fields
 from pathlib import Path
 
+from . import statefile
 from .config import DATA_DIR
 
 MODES = {"roleplay": "role-play", "cowrite": "co-write", "screenplay": "screenplay",
@@ -212,9 +213,7 @@ def save(card: Card) -> Path:
     d = library_dir()
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"{card.slug}.md"
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(to_markdown(card))
-    tmp.replace(path)
+    statefile.write(path, to_markdown(card))
     return path
 
 

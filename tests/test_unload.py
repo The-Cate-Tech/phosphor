@@ -267,3 +267,23 @@ def test_engine_window_closed_mid_update_is_left_alone(app, win):
     delete(d)
     line("still downloading")  # no RuntimeError
     line(None)
+
+
+def test_a_message_typed_while_the_model_loads_is_kept_not_refused(app, win):
+    """Typed during a load (RELOAD takes a few seconds on a real model), a message was
+    answered with "X is not answering ... pick it again": wrong, and the words were lost."""
+    import threading
+    prof = _load_folder_model(app, win)
+    answers = win._stats["answers"]
+    win._load_cancel = threading.Event()  # as while switch_model's load is running
+    try:
+        win._send_text("what is the weather like")
+    finally:
+        win._load_cancel = None
+    said = " ".join(printed(win).split())
+    assert "still loading, so that wasn't sent" in said
+    assert "is not answering" not in said
+    assert win.term.chat_buffer == "what is the weather like"  # Enter sends it again
+    assert win._stats["answers"] == answers and win._stats["questions"] == 0
+    win._send_text("/stats")  # commands still work while it loads
+    assert prof.name in printed(win)

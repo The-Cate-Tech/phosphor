@@ -347,20 +347,20 @@ def test_the_sampler_reaches_the_request():
     class Fake(llm.StrataClient):
         pass
     c = Fake("http://127.0.0.1:9", "m")
-    import urllib.request
+    from phosphor import net
 
     def fake_open(req, timeout=0):
         sent.update(_json.loads(req.data))
         raise OSError("stop here")
-    orig = urllib.request.urlopen
-    urllib.request.urlopen = fake_open
+    orig = net.urlopen
+    net.urlopen = fake_open
     try:
         try:
             list(c.stream_chat([{"role": "user", "content": "hi"}], sampler={"min_p": 0.05, "top_p": None}))
         except Exception:
             pass
     finally:
-        urllib.request.urlopen = orig
+        net.urlopen = orig
     assert sent.get("min_p") == 0.05 and "top_p" not in sent
 
 

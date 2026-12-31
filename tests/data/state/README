@@ -1,0 +1,3 @@
+Files as a longer-used Phosphor keeps them. tests/damaged_state.py copies them into a
+scratch home and swaps every value for one of another kind ('types'), then starts Phosphor.
+Nothing here is anyone's real data.

@@ -280,3 +280,40 @@ def test_a_bad_content_length_is_refused(server):
     c.putheader("Content-Length", "-5")
     c.endheaders()
     assert c.getresponse().status == 400
+
+
+def test_the_qr_is_the_same_code_with_either_library(tmp_path, monkeypatch):
+    """Fedora ships python-qrcode, not segno (0.21.0): the pairing code must come out the
+    same, and the PNG is written without an imaging library."""
+    import struct
+    import sys
+    import zlib
+    pytest.importorskip("qrcode")
+    uri = link.pairing_uri("100.101.102.103", 8765, "k" * 43, "Workstation",
+                           "desktop.tail1234.ts.net")
+    with_segno = link.qr_modules(uri)
+    monkeypatch.setitem(sys.modules, "segno", None)  # as on a system without segno
+    with_qrcode = link.qr_modules(uri)
+    assert len(with_qrcode) == len(with_segno) and len(with_qrcode[0]) == len(with_segno[0])
+    # same size and error correction; the two may pick a different mask, so compare what a
+    # scanner relies on: the three finder squares and the quiet zone
+    for m in (with_segno, with_qrcode):
+        n = len(m)
+        assert not any(m[0]) and not any(row[0] for row in m) and not any(m[3])
+        for top, left in ((4, 4), (4, n - 11), (n - 11, 4)):
+            assert all(m[top][left + i] and m[top + 6][left + i] for i in range(7))
+            assert all(m[top + i][left] and m[top + i][left + 6] for i in range(7))
+            assert all(m[top + 2 + i][left + 2 + j] for i in range(3) for j in range(3))
+            assert not any(m[top + 1][left + 1 + i] for i in range(5))
+    text = link.qr_text(uri)
+    assert set(text) <= set(" ▀▄█\n") and len(text.splitlines()) > 10
+    png = link.qr_png(uri, tmp_path / "pair.png", scale=4).read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height, depth, colour = struct.unpack(">IIBB", png[16:26])
+    assert width == height == (len(with_qrcode) - 2) * 4 and (depth, colour) == (8, 0)
+    size = struct.unpack(">I", png[33:37])[0]
+    pixels = zlib.decompress(png[41:41 + size])
+    assert len(pixels) == height * (width + 1) and set(pixels) <= {0, 255}
+    monkeypatch.setitem(sys.modules, "qrcode", None)  # neither: the caller is told
+    with pytest.raises(ImportError):
+        link.qr_text(uri)

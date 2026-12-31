@@ -1,0 +1,15 @@
+{
+ "enabled": false,
+ "token": "t0k3n",
+ "port": 8765,
+ "name": "Phosphor",
+ "devices": [
+  {
+   "id": "abc",
+   "name": "Phone",
+   "added": 1798000000,
+   "seen": 1798000100
+  }
+ ],
+ "address": "100.101.102.103"
+}

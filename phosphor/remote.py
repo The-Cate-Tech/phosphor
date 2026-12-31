@@ -14,11 +14,10 @@ Phosphor's data folder, readable by you only, since each holds that computer's t
 
 from __future__ import annotations
 
-import json
-import os
 import threading
 from pathlib import Path
 
+from . import statefile
 from . import link
 from .config import DATA_DIR
 
@@ -30,23 +29,24 @@ def _path() -> Path:
 
 
 def load() -> list[dict]:
-    try:
-        j = json.loads(_path().read_text())
-    except (OSError, ValueError):
-        return []
-    return [r for r in j if isinstance(r, dict) and r.get("url") and r.get("token")] \
-        if isinstance(j, list) else []
+    """The paired computers: {"name", "url", "token"}, all text. An entry that isn't
+    (a damaged file, a hand edit) is left out instead of breaking the model list."""
+    out = []
+    for r in statefile.read_json(_path(), list):
+        if not isinstance(r, dict):
+            continue
+        url, tok = r.get("url"), r.get("token")
+        if not (isinstance(url, str) and isinstance(tok, str) and tok
+                and url.startswith(("http://", "https://"))):
+            continue
+        name = r.get("name")
+        out.append({**r, "url": url, "token": tok,
+                    "name": name if isinstance(name, str) and name else "Phosphor"})
+    return out
 
 
 def _save(items: list[dict]) -> None:
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(items, f, indent=1)
-    os.chmod(tmp, 0o600)
-    tmp.replace(path)
+    statefile.write_json(_path(), items, private=True)
 
 
 def add(code: str) -> dict:
@@ -62,7 +62,7 @@ def add(code: str) -> dict:
     r = link.Remote(url, tok, timeout=8)
     st = r.status()
     models = r.models()
-    name = name if name and name != "Phosphor" else (st.get("name") or "Phosphor")
+    name = name if name and name != "Phosphor" else str(st.get("name") or "Phosphor")
     if name == "Phosphor":
         name = f"Phosphor@{url.split('//', 1)[-1].split(':')[0]}"
     items = [x for x in load() if x["url"] != url]
@@ -98,18 +98,27 @@ def profiles() -> list:
             return
         found = []
         for m in ms:
-            if not m.get("runs", True) or m.get("engine") == "link":
+            # what another computer says about its models is read like any stranger's
+            # words: an entry that doesn't fit is left out, it never breaks the list
+            try:
+                if not m.get("runs", True) or m.get("engine") == "link":
+                    continue
+                bits = [f"on {r['name']}"]
+                if m.get("loaded"):
+                    bits.append("loaded there now")
+                if m.get("note"):
+                    bits.append(str(m["note"])[:200])
+                size = m.get("size_gb")
+                found.append(Profile(
+                    name=f"{m['id']} @ {r['name']}", url=r["url"], model=m["id"], kind="link",
+                    source="remote", api_key=r["token"],
+                    size_gb=float(size) if isinstance(size, int | float)
+                    and not isinstance(size, bool) and 0 <= size < 1e6 else 0.0,
+                    params=str(m.get("params") or "")[:40],
+                    quant=str(m.get("quant") or "")[:40],
+                    note="; ".join(bits), tools=True))
+            except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
                 continue
-            bits = [f"on {r['name']}"]
-            if m.get("loaded"):
-                bits.append("loaded there now")
-            if m.get("note"):
-                bits.append(m["note"])
-            found.append(Profile(
-                name=f"{m['id']} @ {r['name']}", url=r["url"], model=m["id"], kind="link",
-                source="remote", api_key=r["token"], size_gb=float(m.get("size_gb") or 0),
-                params=m.get("params") or "", quant=m.get("quant") or "",
-                note="; ".join(bits), tools=True))
         with lock:
             out.extend(found)
 

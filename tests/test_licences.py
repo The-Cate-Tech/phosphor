@@ -111,6 +111,10 @@ def test_every_dependency_ships_its_licence_text_or_phosphor_carries_it():
         pytest.skip("Phosphor's dependencies aren't installed in this environment")
     lacking = []
     for name, d in closure.items():
+        if (d.read_text("INSTALLER") or "").strip() == "rpm":
+            # the distribution's own package: it keeps the licence in /usr/share/licenses,
+            # and Phosphor's package for that distribution carries no copy of it
+            continue
         has = any(re.search(r"(LICEN[CS]E|COPYING)", str(f).split("/")[-1], re.I)
                   for f in d.files or [])
         if not has and name not in CARRIED:

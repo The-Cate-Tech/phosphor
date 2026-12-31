@@ -1,9 +1,23 @@
 # Packaging Phosphor
 
-Phosphor's packaged targets are **Rocky Linux 10 and RHEL 10 with GNOME** (AlmaLinux 10 is the
-same system). Everything here is built and checked against those first. The AppImage and
-`install.sh` stay for everything else; Windows waits until the RPMs are right
-([DECISIONS.md, "The RPM"](DECISIONS.md#0190-the-rpm)).
+Phosphor's packaged targets are **Rocky Linux 10 and RHEL 10** (AlmaLinux 10 is the same
+system), on GNOME first and on KDE too, and since 0.21.0 **Fedora**. They are two different
+packages from one source, because the two systems offer different things:
+
+| | RHEL and Rocky 10 (`packaging/rpm/`) | Fedora (`packaging/fedora/`) |
+|---|---|---|
+| Python and Qt | carried in the package (EL 10 has no PySide6) | Fedora's own |
+| llama.cpp | fetched on the first start, checked against checksums in the package | Fedora's `llama-cpp` package |
+| Speech to text | faster-whisper, carried | whisper.cpp (`python3-pywhispercpp`) |
+| Downloads programs | yes: llama.cpp, the picture engine, each checked | no; models and voices only |
+| Size | about 200 MB, x86_64 | 1.6 MB, noarch |
+| Where it is | the Phosphor repository | not in a repository yet (see below) |
+
+Everything here is built and checked against those. The AppImage and `install.sh` stay for
+everything else; Windows waits until the RPMs are right
+([DECISIONS.md, "The RPM"](DECISIONS.md#0190-the-rpm)). The suite's rule for update checks
+and software managers, which both packages follow, is SOFTWARE-MANAGERS.md in
+phosphor-packages.
 
 ## What a user does
 
@@ -11,21 +25,43 @@ same system). Everything here is built and checked against those first. The AppI
 sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm
 ```
 
-Then GNOME Software lists **Phosphor Local AI** (search "Phosphor"), or:
+Then Software (GNOME) or Discover (KDE) lists **Phosphor Local AI** (search "Phosphor"), or:
 
 ```bash
 sudo dnf install phosphor-local-ai
 ```
 
 Updates come with the system's other updates. Phosphor's own update button (the version in
-the corner) asks the Phosphor repository through `dnf check-update`, never GitHub, when it's
-the RPM, so it says exactly what Software will offer; with an update ready, clicking again
-opens Software's Updates (`phosphor/howinstalled.py`). Every app in the suite should do the
-same.
+the corner) never asks GitHub when it's a package. It asks PackageKit, the service Software
+and Discover themselves use (`pkcon -p get-updates`), and only where that can't be asked,
+`dnf`. With an update ready, clicking again opens the desktop's software app on its updates
+page: Discover on KDE, Software elsewhere (`phosphor/howinstalled.py`).
+
+Why not `dnf` alone, as 0.19.1 to 0.20.0 did: an ordinary account's `dnf` keeps its own
+cache without the repositories' signing keys. It leaves a signed repository out, prints a
+line about it at most, and ends with 0, which reads as "nothing to update". So the corner
+said "✓ newest" with an update waiting. What the two really say, measured on Rocky 10.3
+and Fedora 45 as an ordinary account, is kept as test data in `tests/data/software/`:
+
+| Asked | What happened | What it said | Phosphor now |
+|---|---|---|---|
+| `pkcon` | an update is waiting | `Available  phosphor-local-ai-0.21.0-1.el10.x86_64 (phosphor)`, exit 0 | shows ↑ and the version |
+| `pkcon` | nothing is waiting | "There are no updates available at this time.", exit 5 | "the newest this PC's software service knows of" |
+| `pkcon` | its service can't be reached | "Failed to contact PackageKit", **exit 0** | asks `dnf` |
+| `pkcon` | a repository couldn't be read (Rocky) | "Fatal error: ...", **exit 5** or 7 | asks `dnf` |
+| `dnf` 4 | signed repository, no key for this account | "Ignoring repositories: phosphor", **exit 0** (with `-q`: not even that line) | "couldn't check", and why |
+| `dnf` 5 | the same, or the repository can't be reached | a line that starts with `>>>`, then "Repositories loaded.", **exit 0** | "couldn't check", and why |
+
+So neither program's exit code is trusted by itself: their words are read too. One case
+can't be seen from outside: on Fedora 45, PackageKit's dnf5 backend leaves a repository
+whose key file is missing out without a word and answers "no updates". That is why the
+sentence says "the newest this PC's software service knows of" and never "the newest there
+is". Nothing Phosphor does to look asks for a password, accepts a key, refreshes anything
+or installs anything.
 
 | | |
 |---|---|
-| Name in GNOME Software | Phosphor Local AI |
+| Name in Software and Discover | Phosphor Local AI |
 | Package | `phosphor-local-ai` |
 | Command | `phosphor` (`/usr/bin/phosphor`, a link into the bundle) |
 | App ID (desktop file, metainfo, icon, window class) | `io.github.the_cate_tech.Phosphor` |
@@ -92,7 +128,7 @@ make rpm         # rpmbuild from that tarball, offline; the RPM lands in dist/
 ```
 
 `rpmbuild -tb dist/phosphor-VERSION-vendored.tar` does the same as `make rpm`. The spec is in
-`packaging/rpm/`; its `%check` validates the desktop file and the metainfo and starts the
+`packaging/rpm/` (the one for Fedora, `packaging/fedora/`, is described below); its `%check` validates the desktop file and the metainfo and starts the
 bundle. The build also imports every Phosphor module in the bundle with Qt offscreen, so a
 missing library fails the build, not the user.
 
@@ -122,7 +158,9 @@ releases and rebuilds the index GNOME Software reads.
 | llama.cpp, a release you choose | the SHA-256 GitHub publishes: it catches a damaged or swapped download, not a release its own project had tampered with |
 | CH6's picture engine | SHA-256 pinned in `phosphor/pictures.py` |
 | Models and voices | Hugging Face's SHA-256 |
-| Whisper's model | HTTPS and faster-whisper's own downloader; Phosphor doesn't check it itself yet |
+| Whisper's model, with faster-whisper | HTTPS and faster-whisper's own downloader; Phosphor doesn't check it itself yet |
+| Whisper's model, with whisper.cpp (Fedora) | Hugging Face's SHA-256, checked by Phosphor before the model is used |
+| Fedora's package: Python, Qt, llama.cpp, whisper.cpp | Fedora, through `dnf`'s own signature checks |
 
 ## Updating what's inside
 
@@ -152,10 +190,75 @@ source are too large to repeat; `/usr/lib64/phosphor-local-ai/doc/SOURCES.txt` s
 which versions are inside and where their source is, and THIRD-PARTY.md has the written
 offer.
 
+## The Fedora package
+
+`packaging/fedora/phosphor-local-ai.spec` follows Fedora's packaging guidelines, so that it
+can live in a COPR project today and be offered to Fedora itself later without being taken
+apart first:
+
+- **Nothing Fedora ships is carried.** Python, PySide6, numpy, Piper, onnxruntime,
+  cryptography and pyte come from Fedora's packages, through the dependencies the Python
+  metadata generates. Inter, IBM Plex Mono and JetBrains Mono, three of the fonts `/font`
+  offers, are Fedora's packages too: their files are left out and Qt finds them by name.
+- **Nothing that runs is downloaded.** The package writes `build.json` beside the code
+  (`{"flavour": "system", "engine_downloads": false, ...}`), and the app reads it
+  (`phosphor/howinstalled.py`): the engine is Fedora's `llama-server`, and `/llama update`,
+  `/llama install` and the picture engine's download say where programs come from instead
+  of fetching one. The AppImage's self-update can't run in a package at all. Models,
+  voices and Whisper's model are data, and are fetched as everywhere else, each checked.
+- **Three Python modules Fedora doesn't have are done without**, by the code, not by a
+  patch: speech uses whisper.cpp where faster-whisper isn't installed, the pairing code is
+  made with `qrcode` where `segno` isn't, and model files are read without `gguf`. The
+  spec only takes their three lines out of `pyproject.toml`'s list, so the package doesn't
+  ask Fedora for what it doesn't have.
+- **`Recommends: llama-cpp`, not `Requires`.** Phosphor also talks to LM Studio, to another
+  PC's Phosphor and to any OpenAI-style server, and Fedora's llama-cpp is several GB (it
+  brings AMD's ROCm libraries). Software installs recommended packages by default; without
+  it Phosphor says how to install it.
+- **Its `%check` runs the whole test suite** on Fedora's Python with no network, validates
+  the desktop file and the metainfo, and starts the installed copy.
+
+**What it can't do, and what to decide.** Fedora builds llama.cpp for AMD cards (ROCm) and
+the processor. It has no CUDA and no Vulkan build, so on an NVIDIA or Intel card this
+package runs models on the processor, unless the person names a llama-server of their own
+(`[llamacpp] command` in config.toml). `rpmbuild --with engine_downloads` builds a package
+that fetches llama.cpp as the other packages do; that is for a repository of your own, not
+for Fedora. Four fonts Fedora has no package for (VT323, Share Tech Mono, Creepster,
+Nosifer) are carried under the OFL and declared as `bundled(font(...))`; Fedora itself
+would want each as its own package first.
+
+**Building it**, on Fedora:
+
+```bash
+sudo dnf install rpm-build make git-core python3-devel pyproject-rpm-macros \
+  python3-pip python3-setuptools python3-wheel desktop-file-utils libappstream-glib \
+  python3-pytest python3-qrcode python3-pyside6 python3-pyte python3-numpy \
+  python3-piper-tts python3-cryptography
+make -f .copr/Makefile srpm outdir=$PWD/out     # the source package, from this checkout
+rpmbuild --rebuild out/*.src.rpm                 # runs the tests too: a few minutes
+```
+
+The long list is what the build needs, all from Fedora: the spec works most of it out from
+`pyproject.toml` while it builds, which `dnf builddep` can't see beforehand.
+
+`.github/workflows/check.yml` does exactly this in a Fedora container on every push, then
+installs and starts the package.
+
+**Where people get it.** Nowhere yet: that is the maintainer's decision. The plain route is
+a [COPR](https://copr.fedorainfracloud.org) project with its build method set to "make
+srpm" on this repository: `.copr/Makefile` is what it runs, and COPR builds, signs and
+serves the result as a repository Software and Discover can use. The release page carries
+**no** Fedora RPM on purpose: `phosphor-packages add` looks at every `.rpm` on a release,
+and a Fedora package must never land in the repository for RHEL and Rocky (`dnf` would
+take `fc45` for the newer build of the same version).
+
+The spec is kept out of the release archives (`.gitattributes`, `export-ignore`):
+`rpmbuild -ta` of the vendored tarball wants exactly one spec in it.
+
 ## The store listing
 
-The metainfo (`data/io.github.the_cate_tech.Phosphor.metainfo.xml`) is what GNOME Software
-shows: the name, the summary, what "Local" means and who it suits, the screenshots
+The metainfo (`data/io.github.the_cate_tech.Phosphor.metainfo.xml`) is what Software and
+Discover show: the name, the summary, what "Local" means and who it suits, the screenshots
 (`data/screenshots/`, made by `tests/shot_pages.py` from the real windows with stand-in
 hardware readings), the release notes, and the content rating. `phosphor-packages audit
 FILE.rpm` checks it against the repository's standards before anything goes in. Every new

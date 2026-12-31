@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import oscompat
+from . import statefile
 from .config import DATA_DIR
 
 MARK = "X-Phosphor-AppImage"
@@ -217,9 +218,7 @@ def add_menu(app: Path, version: str, icons_from: Path | None = None,
                  "(install.sh wrote it)")]
     done = []
     st.entry.parent.mkdir(parents=True, exist_ok=True)
-    tmp = st.entry.with_suffix(".desktop.tmp")
-    tmp.write_text(entry_text(app, version), encoding="utf-8")
-    tmp.replace(st.entry)
+    statefile.write(st.entry, entry_text(app, version))
     done.append(f"wrote {home_short(st.entry)} (the menu entry, for {home_short(app)})")
     src = icons_from or _share_dir()
     if src is not None:
@@ -316,8 +315,4 @@ def asked(path: Path | None = None) -> bool:
 
 def mark_asked(choice: dict, version: str, path: Path | None = None) -> None:
     path = path or WELCOME_PATH
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"answered": version, **choice}, indent=1) + "\n")
-    except OSError:
-        pass
+    statefile.save_json(path, {"answered": version, **choice})

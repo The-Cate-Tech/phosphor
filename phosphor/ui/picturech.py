@@ -395,10 +395,7 @@ class PictureChannel(QObject):
 
     @staticmethod
     def _open(path: Path) -> None:
-        try:
-            oscompat.open_path(path)
-        except OSError:
-            pass
+        oscompat.open_path(path)
 
     # ------------------------------------------------------------ the gallery
     def shown_channel(self) -> None:
@@ -548,6 +545,10 @@ class PictureChannel(QObject):
                     and getattr(self.win, "_server_model", None))
 
     def _offer_engine(self) -> None:
+        if pictures.engine_refused():
+            self._want = ""
+            self.say(pictures.engine_refused())
+            return
         name, size, _sha = pictures.SDCPP_ASSETS["vulkan"]
         text = ("Pictures need stable-diffusion.cpp (MIT licence), which isn't installed.\n\n"
                 f"Download {name}\n({size / 1e6:.0f} MB, release {pictures.SDCPP_TAG}, from "

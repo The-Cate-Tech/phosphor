@@ -7,15 +7,18 @@ The offline packs (and install.sh) put each model in ~/.local/share/phosphor/whi
 by path: faster-whisper never looks online for it. A name that isn't there falls back
 to faster-whisper's own download (and its cache), as before.
 
+The whisper.cpp engine (0.21.0, plugins/stt_whispercpp.py) keeps its models in the same
+folder, one file each: ggml-<name>.bin, downloaded and checked the first time you talk.
+
 /whisper lists them and picks one; the choice is kept in whisper.json.
 """
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
+from . import statefile
 from .config import DATA_DIR
 
 # name -> (about, size in MB): what each is good for, in words
@@ -54,11 +57,18 @@ def _roots(data_dir: Path | None = None) -> list[Path]:
     return out
 
 
-def installed(data_dir: Path | None = None) -> list[str]:
-    """The models on disk, in ABOUT's order, then any others."""
+def installed(data_dir: Path | None = None, engine: str = "faster-whisper") -> list[str]:
+    """The models on disk for a speech engine, in ABOUT's order, then any others.
+    faster-whisper keeps a folder per model (NAME/model.bin); whisper.cpp one file
+    (ggml-NAME.bin). They are the same Whisper models in two file formats."""
     have: list[str] = []
     for r in _roots(data_dir):
-        if r.is_dir():
+        if not r.is_dir():
+            continue
+        if engine == "whisper.cpp":
+            have += [f.name[5:-4] for f in r.glob("ggml-*.bin")
+                     if f.is_file() and f.name[5:-4] not in have]
+        else:
             have += [d.name for d in r.iterdir()
                      if (d / "model.bin").is_file() and d.name not in have]
     return [n for n in ABOUT if n in have] + sorted(n for n in have if n not in ABOUT)
@@ -80,14 +90,11 @@ def _state(data_dir: Path | None = None) -> Path:
 
 def chosen(cfg: dict, data_dir: Path | None = None) -> str:
     """The model /whisper picked, else config.toml's [stt] model."""
-    try:
-        name = json.loads(_state(data_dir).read_text()).get("model", "")
-    except (OSError, ValueError, AttributeError):
+    name = statefile.read_json(_state(data_dir)).get("model")
+    if not isinstance(name, str):
         name = ""
     return name or str((cfg.get("stt") or {}).get("model") or "small.en")
 
 
 def choose(name: str, data_dir: Path | None = None) -> None:
-    p = _state(data_dir)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"model": name}))
+    statefile.write_json(_state(data_dir), {"model": name})

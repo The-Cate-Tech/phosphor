@@ -1,0 +1,22 @@
+{
+ "id": "0123456789abcdef",
+ "title": "Bread",
+ "created": 1798000000,
+ "updated": 1798000200,
+ "model": "Tiny Q4",
+ "character": {
+  "name": "Guide",
+  "slug": "the-guide"
+ },
+ "messages": [
+  {
+   "role": "user",
+   "content": "How do I bake bread?"
+  },
+  {
+   "role": "assistant",
+   "content": "Mix flour, water, salt and yeast.",
+   "pictures": []
+  }
+ ]
+}

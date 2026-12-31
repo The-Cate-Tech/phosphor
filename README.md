@@ -52,6 +52,11 @@ Already using Phosphor from `install.sh`? Run `./install.sh --uninstall` first (
 settings, chats and models stay), so the old `phosphor` command doesn't shadow the new one.
 How the RPM is built and checked: [docs/PACKAGING.md](docs/PACKAGING.md).
 
+**Fedora:** since 0.21.0 there is a package built Fedora's way, with Fedora's own Python, Qt,
+llama.cpp and whisper.cpp (`packaging/fedora/`). It isn't in a repository yet; building it
+takes a few minutes ([docs/PACKAGING.md](docs/PACKAGING.md#the-fedora-package)). Until it
+is, the AppImage below runs on Fedora too.
+
 Every other Linux, and the phone apps: three apps, each in its own repository. Each download link always gives the newest release.
 
 | | What it does | Runs on | Download |
@@ -91,14 +96,22 @@ mkdir -p ~/Applications && cd ~/Applications && curl -fLO https://github.com/The
 
 ## Install
 
-Four ways, the same Phosphor:
+Five ways, the same Phosphor:
 
 **The RPM, on Rocky Linux and RHEL 10** (the main target): see [Get it](#get-it). One
 package with its own Python and Qt, installed to `/usr/lib64/phosphor-local-ai`, needing only
 BaseOS and AppStream. On its first start it asks once to fetch the engine (llama.cpp) and
-the voice; Whisper's model comes the first time you press TALK. Updates come through
-Software or `sudo dnf upgrade phosphor-local-ai`; remove it with `sudo dnf remove
-phosphor-local-ai` (your settings, chats and models stay).
+the voice; Whisper's model comes the first time you press TALK. Updates come through your
+software app (Software on GNOME, Discover on KDE) or `sudo dnf upgrade phosphor-local-ai`;
+the version in the corner asks the same service those apps use whether one is waiting, and
+says so when it couldn't look. Remove it with `sudo dnf remove phosphor-local-ai` (your
+settings, chats and models stay).
+
+**The Fedora package** (0.21.0): `packaging/fedora/phosphor-local-ai.spec`, a small package
+that uses what Fedora ships: its Python and Qt, `llama-cpp` for the engine and
+`python3-pywhispercpp` for speech. It downloads no programs; models and voices are fetched
+as everywhere else. Fedora's llama.cpp runs on AMD cards (ROCm) and on the processor, so an
+NVIDIA card isn't used unless you name a llama-server of your own in `config.toml`.
 
 Phosphor runs on **Linux, on 64-bit Intel and AMD processors** (x86_64): Rocky, Fedora, RHEL, Ubuntu, Mint, Debian, Arch and the rest. Not Windows or macOS.
 
@@ -852,7 +865,7 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, about 600 tests, plus offscreen screenshots and CPU measurements):
+Tested in a Linux sandbox (`python -m pytest`, about 1,040 tests, plus offscreen screenshots and CPU measurements):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
@@ -876,16 +889,18 @@ Tested in a Linux sandbox (`python -m pytest`, about 600 tests, plus offscreen s
 
 - 0.20.0: the connector against a stand-in app (20 cases: what is offered before and after linking, arguments that try to reach a shell, a tool that hangs, HUSH, a long answer, a model on another computer, files that aren't a package's), and against the real Phosphor Doctor 0.2.0, Rewind 0.1.0, Disk 0.1.0, Share 0.1.0 and Shield 0.1.0 installed from their packages on Rocky Linux 10.3, as an ordinary user with the owner checks on: every tool that only looks, Shield's explain and fix with a real finding, and every app switched off. The guides with Share's real one. CH8: every face at three sizes, still and moving, the picker's keys and mouse at five sizes, and the whole flow in a real (offscreen) window in both views. A sweep of 42 commands with 17 odd arguments each in both views, every page at 40 sizes, and every look, view and channel at four window sizes raised nothing.
 
-**Not tested**, because the sandbox has no sound hardware, GPU or real web access:
+- 0.21.0: for the first time, a real model on a real engine, in both packages as installed. On Rocky Linux 10.3 (the package for RHEL and Rocky, upgraded from the public 0.20.0): llama.cpp b12977 fetched and checked by the package's own script, Qwen3 0.6B loaded, answered, benchmarked, unloaded and reloaded; Kokoro's real weights spoke a sentence and faster-whisper heard it back word for word. On Fedora 45 (the package for Fedora, installed with dnf): the same through Fedora's own llama.cpp, heard back by whisper.cpp. The update check against the real PackageKit and dnf on both, as an ordinary account, in seven situations each, and against the real Phosphor repository. Every file Phosphor keeps damaged in eleven ways with the app starting on each. The whole suite also runs inside the Fedora package's build on Python 3.15 with no network. `docs/TESTING.md` has the details and the list of what still needs a person
+
+**Not tested**, because the sandbox has no sound hardware, no graphics card and no screen:
 
 - **A real picture or video from a real model.** Z-Image, Qwen Image 2.1 and Wan never ran here; the first Enter on CH6 on your machine is the real test. Wan video is marked *untested* on CH6 until it has run once
 - **stable-diffusion.cpp's Vulkan build on an NVIDIA card**, and video playing in the glass (Qt's FFmpeg backend)
 
-- **Kokoro with its real weights, and how it sounds.** Hugging Face is blocked from the sandbox, so the real model never ran here. `/voice test` on your machine is the first real run
+- **How Kokoro sounds.** Its real weights ran for 0.21.0 and a speech recogniser understood every word, but nobody listened to it. `/voice test` on your machine is the first time it is heard
 - **CH5 against a real NVIDIA driver.** The NVML structures follow NVIDIA's own Python bindings (nvidia-ml-py 13.615); the numbers should match `nvidia-smi`
 
 - any GPU at all: CUDA, Vulkan on a real card, ROCm, two cards, and the PCIe readings under load
-- downloading the starter models from Hugging Face (blocked from the sandbox)
+- downloading the two bigger starter models (the smallest, Qwen3 0.6B, was downloaded and checked against Hugging Face's SHA-256 for 0.21.0)
 - AMD and Intel cards on real sysfs, and the other distributions
 - real DuckDuckGo, Wikipedia and vatican.va responses
 - Strata's real tool calling with Qwen3.6
@@ -894,7 +909,8 @@ Tested in a Linux sandbox (`python -m pytest`, about 600 tests, plus offscreen s
 - PDF reading with a real `pdftotext`
 - Whisper on a GPU
 - the real hardware gauges on your machines
-- 0.20.0: no model ran, so whether a small model uses an app's tools well, keeps a character's voice, or answers rightly from a guide is not measured. No desktop either: a yes and a no in Doctor's, Shield's and Share's own windows weren't clicked (without a desktop the apps answer with the command to type, which was tested). Not seen on a real screen: the moving faces, the warning window under GNOME, and the bezel at your window size
+- 0.21.0: no desktop. Nobody clicked the version button in a real window, GNOME Software and KDE Discover were never opened by Phosphor, and Fedora Workstation's own Software wasn't tried. The Fedora package wasn't built in `mock` or COPR and no AMD card ran Fedora's llama.cpp. Nobody pulled a plug
+- 0.20.0: no model ran with the other apps or the cast, so whether a small model uses an app's tools well, keeps a character's voice, or answers rightly from a guide is not measured. No desktop either: a yes and a no in Doctor's, Shield's and Share's own windows weren't clicked (without a desktop the apps answer with the command to type, which was tested). Not seen on a real screen: the moving faces, the warning window under GNOME, and the bezel at your window size
 
 The first run on each machine is the real test. `phosphor --check` is the place to start.
 

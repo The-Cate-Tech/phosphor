@@ -22,6 +22,8 @@ puts the last one back exactly as it was. Nothing is ever overwritten.
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
 import os
 import re
@@ -31,6 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import statefile
 from .config import DATA_DIR
 
 LOG_PATH = DATA_DIR / "imports.jsonl"
@@ -358,13 +361,10 @@ def run(pl: Plan, progress: Callable[[str], None] | None = None,
                                       "dst": str(s.dst), "kind": s.kind,
                                       "source": f.source}) + "\n")
                 log.flush()
+                with contextlib.suppress(OSError):
+                    os.fsync(log.fileno())  # on disk before the file moves: undo's memory
                 try:
-                    if mode == "move":
-                        shutil.move(str(s.src), str(s.dst))
-                    elif mode == "link":
-                        os.link(s.src, s.dst)
-                    else:
-                        shutil.copy2(s.src, s.dst)
+                    _transfer(s.src, s.dst, mode)
                 except OSError as exc:
                     failed.append(f"{s.src.name}: {exc}")
                     ok = False
@@ -373,6 +373,38 @@ def run(pl: Plan, progress: Callable[[str], None] | None = None,
             if ok:
                 done += 1
     return {"done": done, "failed": failed, "batch": batch}
+
+
+def _transfer(src: Path, dst: Path, mode: str) -> None:
+    """Move, hard-link or copy one file so that `dst` is never half a model. On the same
+    drive a move is one step. Across drives (and for a copy) the bytes go to a hidden
+    .part beside `dst` first and take its name only when they are all there and on the
+    disk; only then is a moved file's original removed. A power cut or a full disk leaves
+    the original where it was and, at worst, a .part that Phosphor ignores (0.21.0: it
+    used to leave a cut-off file under the model's own name)."""
+    if mode == "link":
+        os.link(src, dst)
+        return
+    if mode == "move":
+        try:
+            os.rename(src, dst)
+            return
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:  # anything but "another drive" is a real problem
+                raise
+    part = dst.with_name(f".{dst.name}.part")
+    try:
+        shutil.copyfile(src, part)
+        shutil.copystat(src, part)
+        statefile.sync_file(part)
+        os.replace(part, dst)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            part.unlink()
+        raise
+    statefile.sync_folder(dst.parent)
+    if mode == "move":
+        src.unlink()
 
 
 def _prune_empty(folder: Path, levels: int = 2) -> None:
@@ -387,15 +419,27 @@ def _prune_empty(folder: Path, levels: int = 2) -> None:
 
 def last_batch(log_path: Path | None = None) -> tuple[str, list[dict]]:
     log_path = log_path or LOG_PATH
-    try:
-        rows = [json.loads(l) for l in log_path.read_text().splitlines() if l.strip()]
-    except (OSError, ValueError):
-        return "", []
-    rows = [r for r in rows if not r.get("undone")]
+    rows = [r for r in _log_rows(log_path) if not r.get("undone")]
     if not rows:
         return "", []
     batch = rows[-1]["batch"]
     return batch, [r for r in rows if r["batch"] == batch]
+
+
+def _log_rows(log_path: Path) -> list[dict]:
+    """The import log's entries. A line that isn't one (the last line of a log that a
+    power cut ended mid-write, exactly when undo matters most) is passed over instead of
+    costing every entry before it."""
+    rows = []
+    for line in statefile.read_text(log_path).splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and all(isinstance(r.get(k), str) and r[k]
+                                       for k in ("batch", "mode", "src", "dst")):
+            rows.append(r)
+    return rows
 
 
 def undo(log_path: Path | None = None, progress: Callable[[str], None] | None = None) -> dict:
@@ -414,7 +458,7 @@ def undo(log_path: Path | None = None, progress: Callable[[str], None] | None = 
                 if dst.exists() and not src.exists():
                     src.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(dst), str(src))
-                    restored += r["kind"] == "model"
+                    restored += r.get("kind") == "model"
                 elif not dst.exists():
                     failed.append(f"{dst.name} is no longer in your folder")
             else:  # link or copy: the original never moved
@@ -431,12 +475,8 @@ def undo(log_path: Path | None = None, progress: Callable[[str], None] | None = 
 
 def _mark_undone(log_path: Path, batch: str) -> None:
     lines = []
-    for l in log_path.read_text().splitlines():
-        try:
-            r = json.loads(l)
-        except ValueError:
-            continue
-        if r.get("batch") == batch:
+    for r in _log_rows(log_path):
+        if r["batch"] == batch:
             r["undone"] = True
         lines.append(json.dumps(r))
-    log_path.write_text("\n".join(lines) + "\n")
+    statefile.write(log_path, "\n".join(lines) + "\n")

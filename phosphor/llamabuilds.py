@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from . import statefile
 from . import USER_AGENT
 from . import oscompat
 from .config import DATA_DIR
@@ -42,8 +43,11 @@ def script_path(data_dir: Path | None = None) -> Path | None:
     the installer's copy, else the one in a source checkout. Its own comes first (0.19.3):
     a copy install.sh left in the data folder is older, pins an older llama.cpp and
     doesn't have this version's checksums."""
-    share = os.environ.get("PHOSPHOR_SHARE")
-    for p in (*([Path(share) / "get-llama.sh"] if share else []),
+    from . import howinstalled
+    # the Phosphor repository's launcher names the folder; a distribution's package (one
+    # built to fetch llama.cpp itself, which Fedora's isn't) names it in build.json
+    share = os.environ.get("PHOSPHOR_SHARE") or howinstalled.build().get("share")
+    for p in (*([Path(str(share)) / "get-llama.sh"] if share else []),
               (data_dir or DATA_DIR) / "get-llama.sh",
               Path(__file__).resolve().parents[1] / "scripts" / "get-llama.sh"):
         if p.is_file():
@@ -236,16 +240,11 @@ def check_state(data_dir: Path | None = None) -> dict:
 
 
 def set_check(enabled: bool | None = None, data_dir: Path | None = None, **fields) -> dict:
-    import json
     state = check_state(data_dir)
     if enabled is not None:
         state["enabled"] = bool(enabled)
     state.update(fields)
-    try:
-        _check_path(data_dir).parent.mkdir(parents=True, exist_ok=True)
-        _check_path(data_dir).write_text(json.dumps(state))
-    except OSError:
-        pass
+    statefile.save_json(_check_path(data_dir), state)
     return state
 
 

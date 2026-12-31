@@ -1563,3 +1563,135 @@ on 2026-12-30: "another channel where you get to pick from characters to talk to
 ## Check for updates asks PackageKit first (2026-12-30)
 
 The suite's rule since 2026-12-30; the evidence and the options that were turned down are in SOFTWARE-MANAGERS.md in The-Cate-Tech/phosphor-packages. Found with Phosphor Mic on Rocky 10.3: `dnf check-update` run by an ordinary account skips a signed repository (the key isn't in that account's dnf cache and `--assumeno` declines it) and still exits with 0, so the button said "the newest" with an update waiting. PackageKit, the service behind GNOME Software and KDE Discover, holds the key and answers correctly for any account, whichever repository the package came from. So: `pkcon -p get-updates` first; dnf only where that can't be asked, and a repository dnf skipped is reported as "couldn't check". Never `-y`, never a key accepted, nothing installed, no forced refresh (it can ask for a password). The answer is as fresh as PackageKit's cache. To install, the button opens Discover on KDE and GNOME Software elsewhere. Known gap: Fedora Workstation 44 and later, where GNOME Software no longer uses PackageKit; nothing was tested on Fedora.
+
+## 0.21.0: the software service, a package for Fedora, and files that survive a power cut
+
+Dennis asked on 2026-12-30 for the software to be gone over "with a fine toothed comb for
+bugs" and made "ready for both the rpm repo we have for rhel and rocky and the new rules we
+have for fedora too, so two different packages". The rules are the suite's
+**SOFTWARE-MANAGERS.md** (in phosphor-packages, decided the same day): this entry says how
+Local AI follows them and where the measurements made it stricter than their wording.
+The entry above put the rule into the code the same evening, as the rule is written; no
+release carried it. 0.21.0 replaces that code with one measured against real answers.
+
+**The update check**
+
+- **PackageKit first, as the rule says**, because it is the one program that holds the
+  repositories' keys, needs no password to look, and is what Software and Discover show.
+- **Its exit code isn't believed by itself.** The rule reads "exit code 5: nothing is
+  waiting, exit code 0: updates are listed". Measured on Rocky 10.3 and Fedora 45: pkcon
+  ends with **0** when its service can't be reached, and with **5** (or 7) when it couldn't
+  read a repository. So an answer counts only when our package is named, or when the run
+  says "Finished" and shows no error; anything else goes on to dnf. The rule's wording
+  should be corrected to match; that file is the suite's and wasn't changed from here.
+- **dnf is run without `-q`.** The rule's command has it, and with it dnf 4 doesn't print
+  "Ignoring repositories" at all; once it printed nothing and ended with 0 for a repository
+  it couldn't reach. Without `-q` the line is there. dnf 5 says less still: a `>>>` line and
+  "Repositories loaded.", exit 0, no repository named. Every `>>>` line therefore counts as
+  a repository that wasn't read.
+- **When dnf names what it left out, another repository's trouble doesn't spoil the
+  answer**: if the repository Phosphor was installed from was read, "nothing" stands. When
+  dnf can't say where the package came from, or doesn't name what it left out (dnf 5), the
+  answer is "couldn't check". Strict on purpose: a wrong "newest" is the bug being fixed.
+- **"The newest this PC's software service knows of"**, never "the newest there is".
+  PackageKit can leave a repository out without a word (Fedora 45, a missing key file), and
+  it answers from lists that may be days old; the sentence says how old when it knows.
+- **No refresh, no dnf5 daemon.** `pkcon refresh` can ask for a password, so Phosphor
+  doesn't. The rule lists "a third step that asks the dnf5 daemon" as not written;
+  dnf5daemon-client 5.4.10 has no check-upgrade and its repoquery left the signed test
+  repository out, so there is nothing simple to ask yet. On a Fedora with no PackageKit the
+  dnf step answers, and it answers rightly for repositories whose index isn't signed
+  (Fedora's own, COPR), which is the usual case there.
+
+**Two packages, two specs**
+
+- **Not one spec with a switch.** The package for EL 10 carries a Python and a Qt and lists
+  its libraries by hand; Fedora's is a plain noarch Python package. One file holding both
+  would be two specs sharing a name. The Fedora spec is kept out of the release archives
+  with `export-ignore`, because `rpmbuild -ta` of the vendored tarball must find exactly
+  one spec, and because Fedora keeps a spec apart from the source anyway.
+- **How the app knows: `build.json`.** The EL 10 package has a launcher that sets
+  `PHOSPHOR_PACKAGE=rpm`. A Fedora package has no launcher of its own (the entry point is
+  generated), so the spec writes a small file beside the code. A file, not a guess from
+  the path: a pip install into /usr/lib is not a distribution's package.
+- **No program downloads in a distribution's package**, as the rule asks ("don't add
+  anything a distribution would have to patch out, such as a self-updater or a downloaded
+  binary"). The code for them is still in the package, switched off by `build.json`, and
+  the self-updater refuses to run in any package. `--with engine_downloads` exists because
+  the cost is real: Fedora's llama.cpp has no CUDA, so NVIDIA owners run on the processor.
+  Which of the two a COPR build should be is Dennis's call; the default is Fedora's way.
+- **`Recommends: llama-cpp`.** It is what makes Phosphor useful, but it is several GB and
+  Phosphor has three other ways to reach a model. A weak dependency is installed by default
+  and can be left out; the app says how to get it when it is missing.
+- **Speech on whisper.cpp, chosen by what is installed, not by a setting.** A distribution
+  ships one engine or the other; asking people to edit config.toml to match their
+  distribution would be asking them to do the packager's work. `[stt] backend` still names
+  a preference when both are there, and a plugin's backend is always taken as named.
+- **No Fedora RPM on the release page.** `phosphor-packages add` takes every RPM a release
+  carries. On Dennis's Rocky workstation its audit would refuse a Fedora package; run
+  anywhere else it could sign one into the EL 10 repository, where dnf would prefer `fc45`
+  to `el10`. Until that tool tells the two apart, Fedora's package is built and tested on
+  every push and published nowhere.
+
+**What Phosphor keeps**
+
+- **One way to write a file (`phosphor/statefile.py`)**: beside the old one, forced to
+  disk, then swapped in. Thirty-three places wrote in half a dozen different ways, some straight
+  over the file. `fsync` before the swap is the part that matters on XFS; the temporary
+  file's name carries the process and thread so two writers can't share one, and a private
+  file (the pairing token, phone chats) is created private rather than made so afterwards.
+- **One way to read one**: a file that isn't what was expected is a missing file. Checked
+  by starting the whole app on damaged files (`tests/damaged_state.py`), because a reader
+  that copes is no use if the next line trips on what it returned.
+- **config.toml is never rewritten and never fatal.** It is the person's file. A value of
+  the wrong kind falls back to its default and is named; a number in quotes is taken as
+  the number it is, since that is what was meant.
+- **A message typed during a load goes back on the line; it isn't queued.** Sending it by
+  itself when the load ends would send words the person may have thought lost, minutes
+  later, with nobody watching.
+
+**Reaching things**
+
+- **"Yours" means not on the public internet**: this computer, private and link-local
+  addresses, 100.64.0.0/10 (tailnets), and names that can't be public (`localhost`, one
+  word, `.local`, `.lan`, `.home.arpa`, `.internal`, `.ts.net`). For the model server that
+  means: never through a proxy. For the web tools the same test means: never fetched.
+- **The web tools connect to the address they checked.** Through a proxy that can't be
+  done, because the proxy looks the name up; there the check before the request is all
+  there is, as before.
+- **The tests reach nothing.** `conftest.py` refuses every name lookup and every connection
+  that isn't to 127.0.0.1, and takes proxy settings out. A suite that passes only where
+  vatican.va can be reached tests the network, and a distribution's builders have none.
+
+**Programs on CH1 and the signals a terminal sends**
+
+- **Found by the test suite itself**, run under `nohup`: one test failed there and nowhere
+  else. `nohup` makes a program ignore hang-ups, an ignored signal is inherited by every
+  program started from it, and bash can't switch it back on for itself. CLOSE SHELL and
+  closing Phosphor hang up, exactly as closing a terminal window does, so under `nohup
+  phosphor &` they stopped nothing. `phosphor &` in a script does the same to Ctrl+C.
+- **For the moment of the start, Phosphor catches those signals instead of ignoring them**
+  (and does nothing with them): a caught signal goes back to its default in a new program,
+  an ignored one doesn't. No helper process and no gap: with a helper that switches the
+  signal back on, a stop in its first 20 ms was still lost, and a test showed it.
+- **Not for everything Phosphor starts.** Catching hang-ups for good would be simpler, but
+  then llama-server and the recorder would hear the hang-up of the terminal `nohup` was
+  typed in, and die while Phosphor lived on. Only CH1's programs sit in a terminal; only
+  they get a terminal's signals.
+- **No harder signal after the hang-up.** A program that chooses to ignore hang-ups (tmux,
+  something started with `nohup` inside the shell) is meant to outlive the window, here as
+  in any terminal.
+- **Windows won't replace a file that is open at that moment**, so the swap in
+  `statefile.py` is tried again there for about a second. Untried on a real Windows: the
+  test plays the refusal.
+
+**Found, and left alone on purpose**
+
+- **Qwen3 0.6B, the first starter model, answers "2" to "What is 2+2?" with THINK off**
+  (six of six tries, asked directly of llama-server) and "4" with thinking on (four of
+  four). THINK is off by default. Nothing is wrong in the code; whether the smallest
+  starter should start with thinking on is a product decision, so it is written here and
+  not changed.
+- **faster-whisper's model download is still not checked by Phosphor** (0.19.3's open
+  item). whisper.cpp's is, since Phosphor fetches that one itself.
+

@@ -82,6 +82,18 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.21.0" date="2026-12-31">
+      <description>
+        <p>A sturdier Phosphor, at home in more places.</p>
+        <ul>
+          <li>The update check asks the same service your software app uses, on GNOME and on KDE, and says so plainly when it could not look instead of telling you that you have the newest</li>
+          <li>Your settings, chats and model list survive a power cut or a full disk, and Phosphor starts even when one of its files is damaged</li>
+          <li>On a computer set up for a proxy, your own model is still reached directly, and what you type is never handed to the proxy</li>
+          <li>The web tools never fetch from your own machines, your home network or your tailnet, whatever a page tells the model</li>
+          <li>A package for Fedora that uses Fedora's own llama.cpp and speech engine</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.20.0" date="2026-12-30">
       <description>
         <p>Phosphor Local AI now works with the other Phosphor apps, and has characters to talk to.</p>

@@ -80,6 +80,83 @@ def test_exit_detected_even_if_background_child_holds_pty(app):
     assert "started" in _text(term)
 
 
+@pytest.mark.parametrize("under_nohup", [False, True])
+def test_closing_the_shell_stops_what_it_ran(app, under_nohup):
+    """CLOSE SHELL hangs up, as closing a terminal window does. Phosphor started with
+    `nohup phosphor &` ignores hang-ups and handed that on to every program on CH1, so the
+    button stopped nothing (0.21.0; found when the suite itself ran under nohup)."""
+    import signal
+    before = signal.getsignal(signal.SIGHUP)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN if under_nohup else signal.SIG_DFL)
+    try:
+        term = CRTTerminal({"boot_animation": False})
+        term.resize(600, 400)
+        finished = []
+        term.process_finished.connect(finished.append)
+        term.run("echo up; sleep 60 & wait")
+        assert _pump(app, term, lambda t: "up" in _text(t)), _text(term)
+        sleeper = term.proc.pid
+        term.terminate()
+        assert _pump(app, term, lambda t: bool(finished), timeout=5.0), "it ran on"
+        assert finished == [128 + signal.SIGHUP]
+        with pytest.raises(ProcessLookupError):  # the sleep it started is gone with it
+            for _ in range(50):
+                os.killpg(sleeper, 0)
+                time.sleep(0.05)
+    finally:
+        signal.signal(signal.SIGHUP, before)
+
+
+def test_ctrl_c_reaches_the_program_when_phosphor_itself_ignores_it(app):
+    """`phosphor &` in a script: the shell starts it ignoring Ctrl+C, and so did every program
+    on CH1, where Ctrl+C then did nothing (0.21.0)."""
+    import signal
+    before = signal.getsignal(signal.SIGINT)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        term = CRTTerminal({"boot_animation": False})
+        term.resize(600, 400)
+        finished = []
+        term.process_finished.connect(finished.append)
+        term.run("echo up; sleep 60")
+        assert _pump(app, term, lambda t: "up" in _text(t)), _text(term)
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN  # Phosphor's own is as it was
+        term.send(b"\x03")
+        assert _pump(app, term, lambda t: bool(finished), timeout=5.0), "Ctrl+C did nothing"
+        assert finished == [128 + signal.SIGINT]
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def test_a_stop_in_the_first_instant_still_reaches_the_program(app):
+    """Before the new program is a group of its own, the hang-up for its group finds nobody.
+    It then goes to the program itself, which would otherwise run on unstoppable."""
+    import signal
+    term = CRTTerminal({"boot_animation": False})
+    term.resize(600, 400)
+    finished = []
+    term.process_finished.connect(finished.append)
+    term.run("sleep 60")
+    sent = []
+    real_killpg, real_kill = os.killpg, os.kill
+
+    def no_group_yet(pid, sig):
+        raise ProcessLookupError
+
+    def kill(pid, sig):
+        sent.append((pid, sig))
+        real_kill(pid, sig)
+
+    pid = term.proc.pid
+    os.killpg, os.kill = no_group_yet, kill
+    try:
+        term.terminate()
+    finally:
+        os.killpg, os.kill = real_killpg, real_kill
+    assert sent == [(pid, signal.SIGHUP)]
+    assert _pump(app, term, lambda t: bool(finished), timeout=5.0)
+
+
 def _key(term, key, text="", mods=Qt.NoModifier):
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QKeyEvent

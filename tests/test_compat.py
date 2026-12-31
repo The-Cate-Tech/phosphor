@@ -3,12 +3,14 @@
 """Can this llama.cpp run this .gguf? Image models, projectors, architectures newer than
 the build, and files that crashed before are all told apart before loading."""
 
-import gguf
+import pytest
 import numpy as np
 
 from phosphor import compat, gguf_info, hardware, loadfail, models
 
 from make_gguf import write_tiny
+
+gguf = pytest.importorskip("gguf")  # writes the test models (not in every distribution)
 
 
 def fake_build(tmp_path, archs=(b"llama", b"qwen2", b"gemma", b"qwen3moe"), tag="b12017"):
@@ -137,3 +139,8 @@ def test_copies_for_sharing_leave_out_home_user_and_computer_name(monkeypatch):
     assert "alex" not in out and "2001-0db8" not in out
     assert out.startswith("you@this-computer:~/Downloads$") and "'~/Phosphor/models/Abiray" in out
     assert scrub("") == ""
+    # the name is taken out whatever its capitals (0.21.0): network names are lower case
+    monkeypatch.setattr(socket, "gethostname", lambda: "Workstation")
+    out = scrub("listening on workstation.tail1234.ts.net and WORKSTATION.local (Workstation)")
+    assert "orkstation" not in out.lower().replace("this-computer", "")
+    assert out.count("this-computer") == 3

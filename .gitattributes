@@ -7,3 +7,7 @@
 *.onnx binary
 *.ico binary
 phosphor/fontfiles/*.txt -text
+# The Fedora spec lives outside the release archives: `rpmbuild -ta` of the RHEL/Rocky tarball
+# wants exactly one spec in it, and Fedora packages keep their spec apart from the source.
+packaging/fedora export-ignore
+.copr export-ignore

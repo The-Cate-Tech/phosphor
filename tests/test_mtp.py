@@ -7,8 +7,9 @@ drafted; Strata gets its own --mtp switch."""
 import numpy as np
 import pytest
 
-import gguf
 from phosphor import gguf_info, hardware, llamacpp, models
+
+gguf = pytest.importorskip("gguf")  # writes the test models (not in every distribution)
 
 
 def _gguf(path, heads: int = 0, tensor: bool = False):

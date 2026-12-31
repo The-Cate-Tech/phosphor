@@ -1,0 +1,60 @@
+{
+ "captured": "Rocky Linux 10.3, PackageKit 1.2.8, dnf 4.20, as an ordinary account (LC_ALL=C, no input), against a signed test repository served over http: a stand-in phosphor-local-ai 0.20.0 installed, 0.21.0 offered. 2026-12-30.",
+ "cases": {
+  "dnf-fatal": {
+   "rc": 1,
+   "out": "Phosphor apps                                   0.0  B/s |   0  B     00:00    \nPhosphor apps                                   398 kB/s | 659  B     00:00    \nPhosphor apps                                   0.0  B/s |   0  B     00:00    \n",
+   "err": "Errors during downloading metadata for repository 'phosphor':\n  - Curl error (37): Could not read a file:// file for file:///etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor [Couldn't open file /etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor]\nError: Failed to retrieve GPG key for repo 'phosphor': Curl error (37): Could not read a file:// file for file:///etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor [Couldn't open file /etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor]\n"
+  },
+  "dnf-from": {
+   "rc": 0,
+   "out": "\n\n",
+   "err": ""
+  },
+  "dnf-none": {
+   "rc": 0,
+   "out": "Phosphor apps                                   1.5 MB/s | 1.5 kB     00:00    \n",
+   "err": ""
+  },
+  "dnf-skipped-key": {
+   "rc": 0,
+   "out": "Phosphor apps                                   410 kB/s | 659  B     00:00    \nPhosphor apps                                   1.2 MB/s | 1.3 kB     00:00    \nPhosphor apps                                   513 kB/s | 659  B     00:00    \n",
+   "err": "Importing GPG key 0x10451C8C:\n Userid     : \"Test Repo <t@example.invalid>\"\n Fingerprint: CD45 9D41 590D 9982 7FB3 9CC5 7E51 BF06 1045 1C8C\n From       : /etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor\nError: Failed to download metadata for repo 'phosphor': repomd.xml GPG signature verification error: Signing key not found\nIgnoring repositories: phosphor\n"
+  },
+  "dnf-unreachable": {
+   "rc": 0,
+   "out": "Phosphor apps                                   0.0  B/s |   0  B     00:00    \n",
+   "err": "Errors during downloading metadata for repository 'phosphor':\n  - Curl error (7): Could not connect to server for http://127.0.0.1:8099/repodata/repomd.xml [Failed to connect to 127.0.0.1 port 8099 after 0 ms: Could not connect to server]\nError: Failed to download metadata for repo 'phosphor': Cannot download repomd.xml: Cannot download repodata/repomd.xml: All mirrors were tried\nIgnoring repositories: phosphor\n"
+  },
+  "dnf-update": {
+   "rc": 100,
+   "out": "Phosphor apps                                   317 kB/s | 689  B     00:00    \n\nphosphor-local-ai.noarch                 0.21.0-1.el10                  phosphor\n",
+   "err": ""
+  },
+  "pk-fatal": {
+   "rc": 7,
+   "out": "Transaction:\tGetting updates\nStatus: \tWaiting in queue\nStatus: \tStarting\nStatus: \tQuerying\nStatus: \tLoading cache\nStatus: \tDownloading repository information\nStatus: \tFinished\nResults:\nFatal error: Failed to download gpg key for repo 'phosphor': Curl error (37): Could not read a file:// file for file:///etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor [Couldn't open file /etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor]\n",
+   "err": ""
+  },
+  "pk-gone": {
+   "rc": 0,
+   "out": "Failed to contact PackageKit: Error calling StartServiceByName for org.freedesktop.PackageKit: Cannot launch daemon, file not found or permissions invalid\n",
+   "err": ""
+  },
+  "pk-none": {
+   "rc": 5,
+   "out": "Transaction:\tGetting updates\nStatus: \tWaiting in queue\nStatus: \tStarting\nStatus: \tQuerying\nStatus: \tLoading cache\nPercentage:\t100\nStatus: \tFinished\nResults:\nThere are no updates available at this time.\n",
+   "err": ""
+  },
+  "pk-time": {
+   "rc": 0,
+   "out": "Failed to get the time since this action was last completed: could not get time\n",
+   "err": ""
+  },
+  "pk-update": {
+   "rc": 0,
+   "out": "Transaction:\tGetting updates\nStatus: \tWaiting in queue\nStatus: \tStarting\nStatus: \tQuerying\nStatus: \tLoading cache\nPercentage:\t100\nStatus: \tFinished\nResults:\nAvailable    phosphor-local-ai-0.21.0-1.el10.noarch (phosphor)\n",
+   "err": ""
+  }
+ }
+}

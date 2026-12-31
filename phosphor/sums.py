@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from . import statefile
 from .config import DATA_DIR
 
 SUMS = "SHA256SUMS"
@@ -62,13 +63,7 @@ def _load(path: Path) -> dict:
 
 
 def _save(path: Path, data: dict) -> None:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-        tmp.replace(path)
-    except OSError:
-        pass
+    statefile.save_json(path, data, sort_keys=True)
 
 
 # ------------------------------------------------------------------ hashing
@@ -143,9 +138,7 @@ def write_sums(folder: Path, sums: dict[str, str]) -> Path:
     text = ("# SHA-256 of every model in this folder, written by Phosphor (Cate-Tech).\n"
             "# Check them without Phosphor: cd into this folder, then sha256sum -c SHA256SUMS\n"
             + "".join(f"{sha}  {name}\n" for name, sha in sorted(sums.items())))
-    tmp = path.with_name("." + SUMS + ".tmp")
-    tmp.write_text(text)
-    tmp.replace(path)
+    statefile.write(path, text)
     return path
 
 

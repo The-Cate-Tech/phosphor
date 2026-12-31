@@ -15,9 +15,113 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
-## Unreleased
+## 0.21.0 (2026-12-31): a second package, for Fedora, and a sturdier Phosphor
 
-- **Check for updates gives a real answer.** It asked `dnf`, which silently skips the signed Phosphor repository when an ordinary account runs it, and then said "the newest". It now asks the system's package service (PackageKit, the one behind GNOME Software and KDE Discover) first and dnf only where that isn't running, and it never calls a skipped repository "the newest". With an update waiting it opens Discover on KDE and GNOME Software elsewhere.
+A release without a new screen. It went through what Phosphor already does looking for the
+ways it could let you down: a power cut, a proxy, a damaged file, a page that lies to the
+model, an update check that says "newest" when it couldn't look. Each fix has a test, and
+this time a real model ran on a real engine ("What was tested, and what wasn't" in the
+README, and `docs/TESTING.md`).
+
+**Updates, for a Phosphor installed as a package**
+
+- **The version button asks the service your software app uses** (PackageKit), not `dnf`
+  alone. An ordinary account's `dnf` has no signing keys of its own, leaves a signed
+  repository out without a word and ends as if nothing were waiting, so since 0.19.1 the
+  corner could say "✓ newest" with an update sitting in the repository. PackageKit holds
+  the keys, needs no password to look, and is what Software and Discover show.
+- **"Couldn't look" is never shown as "newest".** When nobody could say, Phosphor says so,
+  says why (no signing key for this account, or the repository can't be reached), and
+  `/update now` opens the software app, which does know. `dnf` is still asked where
+  PackageKit isn't installed; its messages are read in full, dnf 5's as well as dnf 4's.
+- **Discover on KDE, Software on GNOME.** The updates page that opens is your desktop's own
+  (`plasma-discover --mode update` or `gnome-software --mode=updates`); with neither
+  installed, Phosphor shows the `dnf upgrade` command. This follows the suite's rule for
+  software managers (SOFTWARE-MANAGERS.md in phosphor-packages).
+
+**A package for Fedora**
+
+- **`packaging/fedora/`: Phosphor Local AI packaged Fedora's way.** It uses the system's
+  Python, Qt, **Fedora's own llama.cpp** and whisper.cpp, carries nothing Fedora ships
+  itself, and downloads nothing that runs. It is 1.6 MB (the package for RHEL and Rocky,
+  which has to carry Python and Qt, is 200 MB). Built and run on Fedora 45 with Python 3.15.
+- **A second speech-to-text engine: whisper.cpp.** Fedora has no faster-whisper, so Phosphor
+  now also listens through whisper.cpp (the `pywhispercpp` module). Whichever of the two is
+  installed is used, with no setting. Its model is fetched the first time you talk and
+  checked against Hugging Face's SHA-256 before it is used. `/whisper` shows which engine
+  is in use.
+- **In that package, programs come from Fedora.** `/llama update`, `/llama install` and the
+  picture engine's download say that llama.cpp comes with the system (`sudo dnf upgrade
+  llama-cpp`) instead of fetching anything. Models and voices, which are files a program
+  reads, are downloaded as before. A llama-server or sd-server of your own still works.
+- **Fedora's llama.cpp runs on AMD cards (ROCm) and on the processor.** It has no CUDA and
+  no Vulkan build, so an NVIDIA or Intel card isn't used by that package unless you name a
+  llama-server of your own in config.toml. `docs/PACKAGING.md` says more.
+
+**What Phosphor keeps survives a power cut**
+
+- **Every file Phosphor writes for itself is written whole or not at all**, and forced onto
+  the disk before it takes the old file's place: your model list and each model's settings,
+  the pairing token, phone chats, your looks and fonts, the cast, the lot. Writing straight
+  over a file leaves it empty when the power goes at the wrong moment; XFS, which RHEL and
+  Rocky install on, can do that even to a file that was replaced properly but not yet on disk.
+- **A damaged file never stops Phosphor from starting.** A file that is empty, cut short,
+  not text, or full of something else is treated as missing. Every file Phosphor keeps was
+  damaged in eleven ways and the whole app started on each.
+- **A slip in config.toml costs that one setting.** A typing mistake used to end the start
+  with a Python error; started from the menu, that looked like nothing happening at all.
+  Now the setting falls back to its default and Phosphor says which one, in red, on CH2 and
+  in `phosphor --check`. The file is never rewritten.
+- **A download is on the disk before it gets its name**, so a model, a voice or an engine is
+  either the checked file or not there. The AppImage's update swaps the new file in as a
+  single step: there is no moment with nothing at the AppImage's place.
+- **`/import` can't leave half a model.** Moving or copying to another drive goes through a
+  hidden `.part` that takes the model's name only when complete. `/import undo` works even
+  when the log's last line was cut short by a power cut, which used to make it find nothing.
+
+**Privacy and safety**
+
+- **Your own model server is never asked through a proxy.** On a computer set up for a proxy
+  (`http_proxy`), every request to llama-server on 127.0.0.1 went to the proxy unless
+  `no_proxy` listed it: the model never answered, and what you typed was handed to the
+  proxy to deliver. Requests to this computer, your home network and your tailnet now go
+  straight there. A model at a provider on the internet still uses the system's proxy.
+- **The web tools can't be turned on your own machines.** A name was checked and then looked
+  up a second time to connect, so a hostile page could send the model to a name that says
+  "public" the first time and "127.0.0.1" the second (your model server, your router).
+  Phosphor now connects to the address it checked and no other. Tailnet and VPN addresses
+  (100.64.0.0/10), which Python doesn't count as private, are refused too.
+- **What another PC answers is read like a stranger's words.** A paired computer that
+  answers nonsense costs that computer's models, never the model list. A pairing token that
+  isn't a long random word (a damaged file) is replaced, never used.
+- **The computer's name is taken out of copies for sharing whatever its capitals** (a PC
+  called Workstation is `workstation.tail1234.ts.net` on its tailnet).
+
+**Smaller things**
+
+- **A message typed while a model loads is kept.** It was answered with "X is not answering,
+  pick it again", which sent people to load the model twice. It now goes back on your line:
+  press Enter when the model has loaded.
+- **CLOSE SHELL and Ctrl+C work however Phosphor was started.** Started with `nohup
+  phosphor &`, Phosphor ignores hang-ups, and every program on CH1 inherited that: CLOSE
+  SHELL stopped nothing, and what ran there outlived Phosphor. Started with `phosphor &`
+  from a script, the same went for Ctrl+C. Programs on CH1 now hear both, whatever
+  Phosphor itself was told to ignore.
+- **Sound from a phone** is decoded here whatever kind of WAV it is, and with the `ffmpeg`
+  command where PyAV isn't installed.
+- **The pairing QR code** is made with `qrcode` where `segno` isn't installed, and its PNG
+  needs no imaging library.
+- **Model files are read without the `gguf` module** (Phosphor's own table of tensor sizes;
+  a test keeps it equal to the module's). A header with a damaged length is refused at
+  128 MB instead of being read, all 40 GB of it, into memory.
+- **Opening a folder and the trash work on KDE**: `xdg-open`, then `gio`, then `kde-open`,
+  then Qt; deleting a picture goes to the trash through Qt, which needs no `gio`.
+- **`man phosphor`**: a manual page in both packages.
+- **The tests reach nothing outside this computer.** No test looks a name up or connects
+  anywhere but 127.0.0.1, so the suite gives the same answers on a laptop, in CI and in a
+  distribution's build system. It also passes when run under `nohup`, which is how the
+  CH1 fault above was found. Three tests used to read the real vatican.va when it could
+  be reached and fail when it couldn't.
 
 ## 0.20.0 (2026-12-30): the other Phosphor apps, and a cast to talk to
 

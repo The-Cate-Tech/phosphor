@@ -6,8 +6,10 @@ Each is AUTO, ON or OFF (the TOOLS menu, /tools).
 
 Safety rules for anything fetched:
   * http/https only, GET only, size and time limits
-  * never your own machine or home network (loopback, private, link-local
-    addresses are refused, including after redirects)
+  * never your own machine, home network, VPN or tailnet: only addresses on the public
+    internet are fetched, including after redirects. The address is checked again at the
+    moment of connecting, and that checked address is the one connected to (0.21.0), so a
+    name that answers "public" when asked and "127.0.0.1" a moment later reaches nothing
   * results are trimmed hard: Strata reprocesses the whole prompt every turn
 Web text can contain instructions aimed at the model. These tools only read, so
 the worst a hostile page can do is mislead an answer. Treat answers from the web
@@ -16,6 +18,7 @@ like any web source.
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import re
@@ -30,6 +33,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable
 
+from . import statefile
 from .llm import POSITIONAL
 
 # Plain on purpose: no links and no names, so a search doesn't say who is asking.
@@ -50,22 +54,113 @@ class ToolError(Exception):
 
 # ------------------------------------------------------------------ fetching
 
+def _addresses(host: str, port: int) -> list[tuple]:
+    """Every address a name stands for: the one place the web tools ask the system's
+    resolver (tests replace it, so they never ask a real one)."""
+    return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+
+
+def _internal(ip) -> bool:
+    """Not an address on the public internet: this computer, the home network, a VPN or
+    a tailnet (100.64.0.0/10, which Python doesn't call private), link-local, reserved."""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:  # ::ffff:127.0.0.1 is 127.0.0.1
+        ip = mapped
+    return not ip.is_global or ip.is_multicast
+
+
+def _vetted(host: str, port: int) -> list[tuple]:
+    """The addresses of `host`, once every one of them is on the public internet.
+    Raises ToolError otherwise: a name with even one address of yours is refused."""
+    try:
+        infos = _addresses(host, port)
+    except (socket.gaierror, UnicodeError) as exc:
+        raise ToolError(f"cannot resolve {host}") from exc
+    if not infos:
+        raise ToolError(f"cannot resolve {host}")
+    if ALLOW_PRIVATE:
+        return infos
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
+        except ValueError as exc:
+            raise ToolError(f"cannot resolve {host}") from exc
+        if _internal(ip):
+            raise ToolError(f"refusing to fetch {host}: it points at a "
+                            "local or private address")
+    return infos
+
+
 def _check_host(url: str) -> None:
+    """Refuse a link before anything is sent: not http(s), or a name that points at an
+    address of yours. (For a request that goes through a proxy this is the only check:
+    the proxy resolves the name. Direct requests are checked again when connecting.)"""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ToolError(f"only http(s) links can be read, not {url!r}")
     if ALLOW_PRIVATE:
         return
     try:
-        infos = socket.getaddrinfo(parts.hostname, parts.port or 443)
-    except socket.gaierror as exc:
-        raise ToolError(f"cannot resolve {parts.hostname}") from exc
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-                or ip.is_multicast or ip.is_unspecified):
-            raise ToolError(f"refusing to fetch {parts.hostname}: it points at a "
-                            "local or private address")
+        port = parts.port or (80 if parts.scheme == "http" else 443)
+    except ValueError as exc:
+        raise ToolError(f"only http(s) links can be read, not {url!r}") from exc
+    _vetted(parts.hostname, port)
+
+
+def _connect_vetted(host: str, port: int, timeout, source) -> socket.socket:
+    """Connect to `host`, to an address that was checked a moment ago and to no other.
+    Checking a name and then letting the connection look it up again leaves a gap: a
+    hostile name can answer with a public address the first time and with 127.0.0.1 (the
+    model server), 192.168.x (the router) or a tailnet address the second."""
+    last: Exception | None = None
+    for family, kind, proto, _name, address in _vetted(host, port):
+        sock = None
+        try:
+            sock = socket.socket(family, kind, proto)
+            if timeout is not None and timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            if source:
+                sock.bind(source)
+            sock.connect(address)
+            return sock
+        except OSError as exc:
+            last = exc
+            if sock is not None:
+                sock.close()
+    raise last if last is not None else OSError(f"no address to connect to for {host}")
+
+
+class _PinnedHTTP(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = _connect_vetted(self.host, self.port, self.timeout, self.source_address)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        sock = _connect_vetted(self.host, self.port, self.timeout, self.source_address)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        # the certificate is still checked against the name, not the address
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _through_proxy(req) -> bool:
+    """Does this request go to a proxy (which then resolves the name itself)? Plain http
+    is handed over whole; https is tunnelled, which urllib only notes in _tunnel_host."""
+    return req.has_proxy() or bool(getattr(req, "_tunnel_host", None))
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        # through a proxy the proxy resolves the name; _check_host stands for those
+        return self.do_open(http.client.HTTPConnection if _through_proxy(req)
+                            else _PinnedHTTP, req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(http.client.HTTPSConnection if _through_proxy(req)
+                            else _PinnedHTTPS, req, context=self._context)
 
 
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
@@ -74,7 +169,7 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_opener = urllib.request.build_opener(_SafeRedirect)
+_opener = urllib.request.build_opener(_SafeRedirect, _PinnedHTTPHandler, _PinnedHTTPSHandler)
 
 
 def fetch(url: str, data: dict | None = None, timeout: float = 12.0,
@@ -375,9 +470,7 @@ def set_search_engine(engine: str, url: str = "") -> tuple[str, str]:
                             "Phosphor doesn't send searches to someone else's server")
     else:
         engine, url = "duckduckgo", ""
-    path = _search_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"engine": engine, "url": url}))
+    statefile.save_json(_search_path(), {"engine": engine, "url": url})
     return engine, url
 
 
@@ -587,11 +680,17 @@ def vatican_index(timeout: float = 12.0) -> list[tuple[str, str, str]]:
             return _vatican_index
         path = _vatican_index_path()
         try:
-            if time.time() - path.stat().st_mtime < VATICAN_INDEX_DAYS * 86400:
-                _vatican_index = [tuple(x) for x in json.loads(path.read_text())]
+            fresh = time.time() - path.stat().st_mtime < VATICAN_INDEX_DAYS * 86400
+        except OSError:
+            fresh = False
+        if fresh:
+            # only [title, address, where] in words counts: a damaged file is fetched again
+            kept = [tuple(x) for x in statefile.read_json(path, list)
+                    if isinstance(x, list) and len(x) == 3
+                    and all(isinstance(part, str) for part in x)]
+            if kept:
+                _vatican_index = kept
                 return _vatican_index
-        except (OSError, ValueError):
-            pass
         pages = [(f"{pope.replace('-', ' ').title().replace('Francesco', 'Francis').replace(' Ii', ' II').replace(' Xvi', ' XVI').replace(' Xiv', ' XIV').replace(' Vi', ' VI').replace(' Xxiii', ' XXIII')} "
                   f"({kind.replace('apost_', 'apostolic ').replace('_', ' ')})",
                   f"{VATICAN}/content/{pope}/en/{kind}.index.html")
@@ -610,11 +709,7 @@ def vatican_index(timeout: float = 12.0) -> list[tuple[str, str, str]]:
             raise ToolError("vatican.va's document lists didn't answer")
         _vatican_index = found
         if not failed:  # keep only a complete list
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(json.dumps(found))
-            except OSError:
-                pass
+            statefile.save_json(path, found, indent=None)
         return found
 
 
@@ -835,22 +930,12 @@ def _notice_path() -> Path:
 
 def notice_seen() -> set[str]:
     """The web tools whose notice has been shown and answered."""
-    try:
-        return set(json.loads(_notice_path().read_text()).get("web_notice_seen", []))
-    except (OSError, ValueError, AttributeError, TypeError):
-        return set()
+    return set(statefile.words(statefile.read_json(_notice_path()).get("web_notice_seen")))
 
 
 def mark_notice_seen(names) -> None:
     seen = notice_seen() | set(names)
-    path = _notice_path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"web_notice_seen": sorted(seen)}, indent=1))
-        tmp.replace(path)
-    except OSError:
-        pass
+    statefile.save_json(_notice_path(), {"web_notice_seen": sorted(seen)})
 
 
 IMAGE_TOOL = "generate_image"
@@ -895,23 +980,14 @@ def _state_path() -> Path:
 
 
 def saved_modes() -> dict:
-    try:
-        j = json.loads(_state_path().read_text())
-    except (OSError, ValueError):
+    modes = statefile.read_json(_state_path()).get("modes")
+    if not isinstance(modes, dict):
         return {}
-    modes = j.get("modes", {}) if isinstance(j, dict) else {}
-    return {k: v for k, v in modes.items() if v in MODES}
+    return {k: v for k, v in modes.items() if isinstance(v, str) and v in MODES}
 
 
 def save_modes(modes: dict) -> None:
-    path = _state_path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"modes": modes}, indent=1))
-        tmp.replace(path)
-    except OSError:
-        pass
+    statefile.save_json(_state_path(), {"modes": modes})
 
 
 def image_tool(cfg: dict, on_picture: Callable | None = None,

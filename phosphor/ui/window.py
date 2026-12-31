@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-import json
+import contextlib
 import os
 import re
 import subprocess
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import howinstalled
+from .. import statefile
 from .. import __version__, brand, firstrun, gguf_info, hardware, learn, llamacpp, models, placement, \
     testlog
 from .. import bench as benchmark
@@ -393,7 +394,9 @@ class MainWindow(QMainWindow):
         self._poll = QTimer(self, interval=3000, timeout=self._poll_server)
         self._poll.start()
         from .. import llamabuilds
-        if llamabuilds.check_due():  # only when you switched the daily check on
+        if llamabuilds.check_due() and howinstalled.fetches_engines():
+            # only when you switched the daily check on (and never in a distribution's
+            # package: its llama.cpp comes with the system, there is nothing to offer)
             QTimer.singleShot(15000, self.check_llama_release)
         self._poll_server()
         QApplication.instance().installEventFilter(self)
@@ -779,6 +782,9 @@ class MainWindow(QMainWindow):
         that dialog: the window then opens on top of it as its own modal child. Opened
         beside a modal dialog instead, it would show but take no clicks, not even CLOSE,
         because Qt blocks every window outside the modal one."""
+        if not howinstalled.fetches_engines():
+            self.commands.cmd_llama("settings")  # says where llama.cpp comes from here
+            return
         from .enginedlg import EngineDialog
         if over is not None:
             dlg = EngineDialog(self, parent=over)
@@ -1166,6 +1172,15 @@ class MainWindow(QMainWindow):
         if self._unloaded is not None:
             self._note(f"{self._unloaded.name} is unloaded (its memory is free). ↻ RELOAD or "
                        "/reload brings it back; MODEL picks another.", theme.AMBER)
+            return
+        if self._load_cancel is not None:
+            # a model is loading (first load, a switch, RELOAD): it used to say the model
+            # "is not answering, pick it again", which sent people to load it twice. The
+            # words go back on the line, so Enter sends them once it has loaded
+            self._note("The model is still loading, so that wasn't sent. It is back on "
+                       "your line: press Enter again when it says Loaded (✕ CANCEL LOAD "
+                       "stops the load).", theme.AMBER)
+            self.term.set_chat_buffer(text)
             return
         if self._server_model is None and getattr(self, "_llama_job", None) is not None:
             self._note("llama.cpp is being updated, so the model is unloaded for now. It "
@@ -1715,11 +1730,11 @@ class MainWindow(QMainWindow):
     def _greet(self) -> None:
         """First run: the guided start on CH2. After an upgrade: what is new, once.
         Every other run: a small tip, and a nudge while the guide has steps left."""
+        for problem in self.cfg.get("_problems") or []:
+            # a slip in config.toml never stops the start; it is said, in red, once
+            self._note(f"Settings: {problem}.", theme.RED)
         marker = DATA_DIR / "welcomed"
-        try:
-            seen = marker.read_text().strip()
-        except OSError:
-            seen = ""
+        seen = statefile.read_text(marker).strip()
         if not seen:
             self.term.show_channel("chat")
             self.term.chat_print("## WELCOME TO PHOSPHOR\nEverything here runs on this "
@@ -1737,11 +1752,8 @@ class MainWindow(QMainWindow):
             self.term.chat_print("TIP: " + learn.tip_of_the_day(date.today().toordinal()),
                                  "note")
         if seen != __version__:
-            try:
-                marker.parent.mkdir(parents=True, exist_ok=True)
-                marker.write_text(f"{__version__}\n")
-            except OSError:
-                pass
+            with contextlib.suppress(OSError):
+                statefile.write(marker, f"{__version__}\n")
         QTimer.singleShot(1500, self._voice_licence_note)
         QTimer.singleShot(2500, self._offer_searxng)
         from .. import desktop
@@ -1756,7 +1768,12 @@ class MainWindow(QMainWindow):
         needs = self.commands.setup_needs()
 
         def after_welcome() -> None:
-            if needs and howinstalled.self_contained():  # the RPM and the AppImage
+            if not howinstalled.fetches_engines():  # a distribution's package
+                if not llamacpp.server_binary(self.cfg):
+                    self._note(howinstalled.engine_hint(), theme.AMBER)
+                if needs:  # the voice: a file to read from, not a program
+                    QTimer.singleShot(300, lambda: self.offer_setup(needs))
+            elif needs and howinstalled.self_contained():  # the RPM and the AppImage
                 QTimer.singleShot(300, lambda: self.offer_setup(needs))
             elif needs and any(k == "engine" for k, _ in needs):
                 self.term.chat_print("The engine (llama.cpp) isn't here yet: /setup fetches "
@@ -1854,11 +1871,8 @@ class MainWindow(QMainWindow):
         def told(running) -> None:
             if running is not True:
                 return
-            try:
-                marker.parent.mkdir(parents=True, exist_ok=True)
-                marker.write_text(__version__ + "\n")
-            except OSError:
-                pass
+            with contextlib.suppress(OSError):
+                statefile.write(marker, __version__ + "\n")
             self.term.chat_print(f"SEARCH: a SearXNG is running on this computer "
                                  f"({tools_mod.SEARXNG_URL}). /search searxng sends web "
                                  "searches there instead of DuckDuckGo: no limit on how "
@@ -1969,20 +1983,28 @@ class MainWindow(QMainWindow):
                         part = dest.with_name("." + dest.name + ".part")
                         total = max(1, src.stat().st_size)
                         done, last = 0, 0.0
-                        with open(src, "rb") as fi, open(part, "wb") as fo:
-                            while True:
-                                chunk = fi.read(8 << 20)
-                                if not chunk:
-                                    break
-                                fo.write(chunk)
-                                done += len(chunk)
-                                if time.monotonic() - last > 1.0:
-                                    last = time.monotonic()
-                                    pct = 100 * done // total
-                                    self.bridge.call.emit(lambda n=src.name, pct=pct:
-                                                          self.statusBar().showMessage(
-                                                              f"Copying {n}: {pct}%", 3000))
-                        os.replace(part, dest)
+                        try:
+                            with open(src, "rb") as fi, open(part, "wb") as fo:
+                                while True:
+                                    chunk = fi.read(8 << 20)
+                                    if not chunk:
+                                        break
+                                    fo.write(chunk)
+                                    done += len(chunk)
+                                    if time.monotonic() - last > 1.0:
+                                        last = time.monotonic()
+                                        pct = 100 * done // total
+                                        self.bridge.call.emit(
+                                            lambda n=src.name, pct=pct:
+                                            self.statusBar().showMessage(
+                                                f"Copying {n}: {pct}%", 3000))
+                            statefile.sync_file(part)
+                            os.replace(part, dest)
+                        except OSError:
+                            # a full disk: don't leave half a model hidden in the folder
+                            with contextlib.suppress(OSError):
+                                part.unlink()
+                            raise
                         how = "copied"
                     self.bridge.call.emit(lambda n=src.name, how=how: self.statusBar()
                                           .showMessage(f"{n} {how} into your models folder.",
@@ -2390,11 +2412,8 @@ class MainWindow(QMainWindow):
             self.engine.reasoning_effort = t["effort"]
             self._show_effort()
         member = cast.member_of(card)
-        try:
-            (DATA_DIR / "character.json").write_text(json.dumps(
-                {"slug": card.slug, **({"cast": member.id} if member else {})}))
-        except OSError:
-            pass
+        statefile.save_json(DATA_DIR / "character.json",
+                            {"slug": card.slug, **({"cast": member.id} if member else {})})
         self._show_character()
         if say:
             if member is not None:
@@ -2434,11 +2453,11 @@ class MainWindow(QMainWindow):
     def _restore_character(self) -> None:
         from .. import story
         from .. import cast
-        try:
-            saved = json.loads((DATA_DIR / "character.json").read_text())
-            slug, member = saved.get("slug", ""), cast.BY_ID.get(saved.get("cast", ""))
-        except (OSError, ValueError, AttributeError):
-            return
+        saved = statefile.read_json(DATA_DIR / "character.json")
+        slug, who = saved.get("slug"), saved.get("cast")
+        member = cast.BY_ID.get(who) if isinstance(who, str) else None
+        if not isinstance(slug, str):
+            slug = ""
         card = member.card() if member is not None else story.find(slug) if slug else None
         if card is not None:
             self.use_character(card, say=False, opening=False)
@@ -2771,9 +2790,9 @@ class MainWindow(QMainWindow):
         b.setText(f"v{__version__}")
         b.setCursor(Qt.PointingHandCursor)
         b.setAutoRaise(True)
-        b.setToolTip(f"Phosphor Local AI {__version__}. Click to ask the Phosphor repository "
-                     "for a newer version (only when you click); updates install through "
-                     "GNOME Software."
+        b.setToolTip(f"Phosphor Local AI {__version__}. Click to ask this PC's software "
+                     "service whether a newer version is waiting (only when you click); "
+                     f"updates install through {howinstalled.software_name()}."
                      if howinstalled.kind() == howinstalled.RPM else
                      f"Phosphor {__version__}. Click to check GitHub for a newer version "
                      "(only when you click; /update does the same).")
@@ -2781,6 +2800,8 @@ class MainWindow(QMainWindow):
         self._update_state = "idle"  # idle, checking, fresh, downloading, ready
         self._update_check = None
         self._update_cancel = False
+        self._rpm_unsure = False  # a package's check couldn't be made: never "newest"
+        self._rpm_newer = None
         return b
 
     def _set_version_text(self, text: str, fresh: bool = False, tip: str = "") -> None:
@@ -2810,19 +2831,22 @@ class MainWindow(QMainWindow):
         if self._update_state in ("checking", "downloading"):
             return
         if howinstalled.kind() == howinstalled.RPM:
-            # The RPM updates through GNOME Software and dnf, like every other app, and
-            # nothing here may replace files dnf owns (0.19). The check asks the Phosphor
-            # repository through dnf, not GitHub, so it says exactly what Software will
-            # offer (0.19.1).
+            # A package updates through the desktop's software app and dnf, like every
+            # other app, and nothing here may replace files rpm owns (0.19). The check
+            # asks the service those apps use (PackageKit; dnf where it can't be asked),
+            # never GitHub, so it says what they will offer, and "couldn't look" is never
+            # shown as "newest" (0.21.0, SOFTWARE-MANAGERS.md).
             self._update_state = "checking"
             self._set_version_text("checking…")
 
             def rpm_work() -> None:
                 try:
-                    newer, error = howinstalled.rpm_newer_version(), ""
+                    answer, error = howinstalled.check_updates(), ""
                 except howinstalled.RpmCheckError as exc:
-                    newer, error = None, str(exc)
-                self.bridge.call.emit(lambda: self._rpm_checked(newer, error, then_install))
+                    answer, error = None, str(exc)
+                except Exception as exc:  # the thread must always answer the button
+                    answer, error = None, f"{type(exc).__name__}: {exc}"
+                self.bridge.call.emit(lambda: self._rpm_checked(answer, error, then_install))
             threading.Thread(target=rpm_work, daemon=True, name="update-check").start()
             return
         self._update_state = "checking"
@@ -2864,45 +2888,68 @@ class MainWindow(QMainWindow):
                               f"https://github.com/The-Cate-Tech/phosphor/releases/tag/"
                               f"v{result.latest}")
 
-    def _rpm_checked(self, newer, error: str, then_install: bool) -> None:
+    def _rpm_checked(self, answer, error: str, then_install: bool) -> None:
         self._update_state = "idle"
-        if error:
+        app = howinstalled.software_name()
+        by_hand = f"in a terminal: sudo dnf upgrade {howinstalled.PACKAGE}"
+        if error or answer is None:
+            # not "newest": nobody could say. The software app knows; it is offered
             self._set_version_text(f"v{__version__}")
-            self.commands.say(f"Couldn't ask the Phosphor repository: {error}. "
-                              f"In a terminal: sudo dnf upgrade {howinstalled.PACKAGE}")
+            self.commands.say(f"Couldn't check for an update: {error or 'no answer'}. "
+                              f"{app}'s updates page shows what is waiting (/update now opens "
+                              f"it), or {by_hand}")
+            self._rpm_unsure = True
+            if then_install:
+                self.offer_update()
             return
-        if newer is None:
+        self._rpm_unsure = False
+        if answer.newer is None:
             self._set_version_text("✓ newest")
             QTimer.singleShot(4000, self.version_btn,
                               lambda: self._update_state == "idle"
                               and self._set_version_text(f"v{__version__}"))
-            self.commands.say(f"Phosphor Local AI {__version__} is the newest in the "
-                              "Phosphor repository.")
+            if answer.asked == "PackageKit":
+                age = howinstalled.age_text(answer.age)
+                self.commands.say(
+                    f"Phosphor Local AI {__version__} is the newest this PC's software "
+                    "service knows of" + (f" (it last looked {age}; {app}'s refresh button "
+                                          "looks again)." if age else "."))
+            else:
+                self.commands.say(f"Phosphor Local AI {__version__} is the newest in this "
+                                  "PC's repositories (dnf just looked).")
             return
+        newer = answer.newer
         self._update_state = "fresh"
         self._update_check = None
         self._rpm_newer = newer
         self._set_version_text(f"↑ v{newer}", fresh=True,
                                tip=f"Phosphor Local AI {newer} is ready (you have {__version__}). "
-                                   "Click to open your software app's Updates.")
+                                   f"Click to open {app}'s updates page.")
         if then_install:
             self.offer_update()
         else:
             self.commands.say(f"Phosphor Local AI {newer} is ready (you have {__version__}). "
-                              f"Click ↑ v{newer} in the corner to open Software's Updates, or "
-                              f"in a terminal: sudo dnf upgrade {howinstalled.PACKAGE}")
+                              f"Click ↑ v{newer} in the corner to open {app}'s updates page, "
+                              f"or {by_hand}")
 
     def offer_update(self) -> None:
         from .. import updater
         if howinstalled.kind() == howinstalled.RPM:
-            if self._update_state != "fresh":
+            unsure = self._rpm_unsure
+            if self._update_state != "fresh" and not unsure:
                 self.check_for_update(then_install=True)
-            elif howinstalled.open_software_updates():
-                self.commands.say("Opened your software app's Updates: Phosphor Local AI is in the "
-                                  "list. Restart Phosphor after it updates.")
+                return
+            self._rpm_unsure = False  # one look in the software app per failed check
+            opened = howinstalled.open_software_updates()
+            if opened and unsure:
+                self.commands.say(f"Opened {opened}'s updates page: it shows whether Phosphor "
+                                  "Local AI has an update waiting.")
+            elif opened:
+                self.commands.say(f"Opened {opened}'s updates page: Phosphor Local AI is in "
+                                  "the list. Restart Phosphor after it updates.")
             else:
-                self.commands.say("No software app was found here. In a terminal: "
-                                  f"sudo dnf upgrade {howinstalled.PACKAGE}")
+                self.commands.say("Neither Software nor Discover is installed here. In a "
+                                  f"terminal: sudo dnf upgrade {howinstalled.PACKAGE}")
             return
         c = self._update_check
         if c is None:
@@ -3567,21 +3614,12 @@ def _task_path() -> Path:
 
 
 def saved_task() -> str | None:
-    import json
-    try:
-        name = json.loads(_task_path().read_text()).get("task")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return name if name in models.TASKS else None
+    name = statefile.read_json(_task_path()).get("task")
+    return name if isinstance(name, str) and name in models.TASKS else None
 
 
 def save_task(name: str | None) -> None:
-    import json
-    try:
-        _task_path().parent.mkdir(parents=True, exist_ok=True)
-        _task_path().write_text(json.dumps({"task": name}))
-    except OSError:
-        pass
+    statefile.save_json(_task_path(), {"task": name})
 
 
 def _view_path() -> Path:
@@ -3596,18 +3634,9 @@ def saved_view_chosen() -> bool:
 def saved_view() -> str:
     """'simple' or 'full'. Someone who never chose (everyone before 0.16) keeps Full: the
     welcome screen is where a new user picks."""
-    import json
-    try:
-        name = json.loads(_view_path().read_text()).get("view")
-    except (OSError, ValueError, AttributeError):
-        return "full"
+    name = statefile.read_json(_view_path()).get("view")
     return "simple" if name == "simple" else "full"
 
 
 def save_view(name: str) -> None:
-    import json
-    try:
-        _view_path().parent.mkdir(parents=True, exist_ok=True)
-        _view_path().write_text(json.dumps({"view": name}))
-    except OSError:
-        pass
+    statefile.save_json(_view_path(), {"view": name})

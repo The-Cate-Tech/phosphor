@@ -15,9 +15,7 @@ context, and whether a mixture of experts keeps its experts in system RAM.
 from __future__ import annotations
 
 import copy
-import os
 import html
-import shutil
 import threading
 from pathlib import Path
 
@@ -488,7 +486,7 @@ class ModelPicker(QDialog):
                        f"<p style='color:{theme.DIM}'>You can still double-click to try "
                        "it.</p>"))
             rows += row("engine", f"Phosphor's llama-server ({llamacpp.backend_of(exe)} build)"
-                        if exe else ("llama-server is not installed: /setup fetches it" if howinstalled.self_contained() else "llama-server is not installed: run install.sh again"),
+                        if exe else f"llama-server is not installed: {howinstalled.engine_fix()}",
                         theme.LABEL if exe else theme.RED)
             rows += row("makes", makes(p))
             if _looped(p):
@@ -628,10 +626,7 @@ class ModelPicker(QDialog):
         if folder == llamacpp.DEFAULT_FOLDER:
             llamacpp.ensure_default_folder()
         folder.mkdir(parents=True, exist_ok=True)
-        try:
-            oscompat.open_path(folder)
-        except OSError:
-            pass
+        oscompat.open_path(folder)
         self.status.setText(f"Your models folder is {folder}. Drop .gguf files in: Phosphor "
                             "picks them up by itself once they have finished copying.")
 

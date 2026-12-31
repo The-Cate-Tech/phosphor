@@ -1,0 +1,17 @@
+{
+ "linked": {
+  "doctor": {
+   "call": [
+    "/usr/bin/phosphor-doctor",
+    "--tool"
+   ],
+   "at": 1798000000,
+   "remote": [
+    "100.101.102.103"
+   ]
+  }
+ },
+ "asked": {
+  "doctor": 2
+ }
+}

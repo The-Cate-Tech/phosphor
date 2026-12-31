@@ -11,7 +11,6 @@ run: only add publishers you trust to this list.
 
 from __future__ import annotations
 
-import os
 import time
 import urllib.error
 import urllib.request
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 HF = "https://huggingface.co"
+from . import statefile
 from . import USER_AGENT  # noqa: E402  (the one plain User-Agent)
 
 
@@ -177,9 +177,11 @@ def _finish(starter, part: Path, dest: Path, h, expected: str | None,
         part.unlink(missing_ok=True)  # never resume from a damaged part
         raise OSError(f"{Path(starter.filename).name} arrived damaged: its checksum doesn't "
                       "match Hugging Face's, so it was deleted. Try again")
-    if dest.exists():
-        os.remove(dest)
+    # onto the disk first, then given its name in one step: after a power cut the file is
+    # either the checked download or not there, never a model that only looks complete
+    statefile.sync_file(part)
     part.replace(dest)
+    statefile.sync_folder(dest.parent)
     sums.record(dest, sha, {"repo": starter.repo, "file": starter.filename,
                             "source": "huggingface", "verified": bool(expected)})
     if report is not None:

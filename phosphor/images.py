@@ -39,6 +39,7 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import statefile
 from .config import DATA_DIR
 
 KINDS = {"comfyui": "ComfyUI", "a1111": "Automatic1111/Forge", "openai": "OpenAI-style server"}
@@ -497,9 +498,7 @@ def save(data: bytes, prompt: str, where: Path, model: str = "") -> Path:
     while path.exists():
         path = where / f"{stem}-{n}{ext}"
         n += 1
-    tmp = path.with_name("." + path.name + ".part")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    statefile.write(path, data)
     return path
 
 

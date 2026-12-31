@@ -38,6 +38,43 @@ from .chattape import ChatTape, tail_text
 
 # ------------------------------------------------------------------ process
 
+# What a terminal sends the programs in it: a hang-up when its window closes, Ctrl+C, Ctrl+\.
+_TERMINAL_SIGNALS = ("SIGHUP", "SIGINT", "SIGQUIT")
+
+
+def ignored_here() -> list[int]:
+    """The terminal's signals that Phosphor itself was started ignoring."""
+    numbers = [getattr(signal, name) for name in _TERMINAL_SIGNALS if hasattr(signal, name)]
+    return [n for n in numbers if signal.getsignal(n) is signal.SIG_IGN]
+
+
+def _heard_and_left(signum, frame) -> None:
+    pass
+
+
+def _spawn_hearing_the_terminal(spawn):
+    """Run spawn(), which starts a program, so that the program hears what a terminal sends
+    even when Phosphor doesn't. Phosphor started with `nohup phosphor &` ignores hang-ups,
+    and started with `phosphor &` from a script it ignores Ctrl+C; every program on CH1 then
+    did too. CLOSE SHELL, which hangs up the way a closed terminal window does, stopped
+    nothing, what ran there outlived Phosphor, and Ctrl+C did nothing (0.21.0). bash can't
+    undo that for itself ("signals ignored upon entry to the shell cannot be trapped or
+    reset"). An ignored signal stays ignored in a new program, a caught one goes back to
+    its default: so for the moment of the start Phosphor catches them (and does nothing
+    with them) instead of ignoring them. Only the main thread may do that; from any other,
+    the program starts as before."""
+    deaf = ignored_here()
+    try:
+        for number in deaf:
+            signal.signal(number, _heard_and_left)
+    except ValueError:
+        return spawn()
+    try:
+        return spawn()
+    finally:
+        for number in deaf:
+            signal.signal(number, signal.SIG_IGN)
+
 
 class PtyProcess(QObject):
     output = Signal(bytes)
@@ -67,15 +104,17 @@ class PtyProcess(QObject):
             # `setsid -c` makes the child a session leader with the pty as its terminal
             master, slave = os.openpty()
             self.resize_fd(slave, cols, rows)
-            self._popen = subprocess.Popen(
+            self._popen = _spawn_hearing_the_terminal(lambda: subprocess.Popen(
                 ["setsid", "-c", "bash", "-lc", command],
-                stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+                stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True))
             os.close(slave)
             self.pid, self.fd = self._popen.pid, master
         else:
             pid, fd = pty.fork()
             if pid == 0:
                 try:
+                    for number in ignored_here():  # as _spawn_hearing_the_terminal
+                        signal.signal(number, signal.SIG_DFL)
                     os.execvpe("bash", ["bash", "-lc", command], env)
                 finally:
                     os._exit(127)
@@ -171,11 +210,17 @@ class PtyProcess(QObject):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def terminate(self) -> None:
+        """Hang up, as closing a terminal window does: the program and what it started."""
         if self.pid and hasattr(os, "killpg"):
             try:
                 os.killpg(self.pid, signal.SIGHUP)
             except ProcessLookupError:
-                pass
+                # started this instant and not yet a group of its own: the program itself,
+                # or it would run on with nobody left to stop it
+                try:
+                    os.kill(self.pid, signal.SIGHUP)
+                except ProcessLookupError:
+                    pass
 
 
 HISTORY_LINES = 1000  # scrollback per channel

@@ -33,6 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import statefile
 from .tools import Tool, ToolError
 
 TOOLS_DIR = Path("/usr/share/phosphor/tools")
@@ -530,13 +531,7 @@ class Links:
         else:
             linked.pop(app.id, None)
         data["linked"] = linked
-        try:
-            self.state.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.state.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, indent=1))
-            tmp.replace(self.state)
-        except OSError:
-            pass
+        statefile.save_json(self.state, data)
 
     # -- the tools
     def tools(self, taken: set[str] | None = None) -> list[Tool]:

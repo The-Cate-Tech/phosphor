@@ -13,9 +13,9 @@ reordering), with its name to show and to fall back on.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
+from . import statefile
 from .config import DATA_DIR
 
 PATH = DATA_DIR / "cards.json"
@@ -26,20 +26,14 @@ def _key(gpu) -> str:
 
 
 def load(path: Path | None = None) -> list[dict]:
-    try:
-        data = json.loads((path or PATH).read_text())
-        return [c for c in data.get("off", []) if isinstance(c, dict) and c.get("key")]
-    except (OSError, ValueError, AttributeError):
-        return []
+    off = statefile.read_json(path or PATH).get("off")
+    return [c for c in off if isinstance(c, dict) and c.get("key")] \
+        if isinstance(off, list) else []
 
 
 def save(off: list[dict], path: Path | None = None) -> None:
     path = path or PATH
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"off": off}, indent=1) + "\n")
-    except OSError:
-        pass
+    statefile.save_json(path, {"off": off})
 
 
 def is_off(gpu, path: Path | None = None) -> bool:

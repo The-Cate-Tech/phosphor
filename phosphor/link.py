@@ -31,6 +31,7 @@ shows it as a QR code to scan; /link new-token replaces it, which unpairs every 
 from __future__ import annotations
 
 import base64
+import contextlib
 import email.parser
 import email.policy
 import hmac
@@ -54,6 +55,7 @@ from pathlib import Path
 
 from . import __version__
 from . import link_chats
+from . import statefile
 from .config import DATA_DIR
 
 DEFAULT_PORT = 8765
@@ -90,27 +92,27 @@ def _state_path() -> Path:
 
 
 def load_state() -> dict:
-    try:
-        j = json.loads(_state_path().read_text())
-        return j if isinstance(j, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return statefile.read_json(_state_path())
+
+
+def port_of(state: dict) -> int:
+    """The port kept in link.json, when it is one; else the usual one."""
+    port = state.get("port")
+    if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536:
+        return port
+    return DEFAULT_PORT
 
 
 def save_state(state: dict) -> None:
-    path = _state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(state, f, indent=1)
-    os.chmod(tmp, 0o600)
-    tmp.replace(path)
+    statefile.write_json(_state_path(), state, private=True)
 
 
 def token(state: dict | None = None, new: bool = False) -> str:
     state = load_state() if state is None else state
-    if new or not state.get("token"):
+    kept = state.get("token")
+    # anything but a long random word (a damaged file, a hand edit) is replaced: a weak
+    # token would be worse than pairing the devices again
+    if new or not isinstance(kept, str) or len(kept) < 32:
         state["token"] = secrets.token_urlsafe(32)
         save_state(state)
     return state["token"]
@@ -193,16 +195,32 @@ def parse_pairing(text: str) -> tuple[str, str, str]:
     return f"http://{host}:{u.port or DEFAULT_PORT}", tok, (q.get("n") or ["Phosphor"])[0]
 
 
+def qr_modules(data: str, border: int = 4) -> list[list[bool]]:
+    """The QR code for `data` as rows of modules (True = dark), with a quiet zone of
+    `border` light modules around it. Made with segno, or with python-qrcode where that is
+    what the system has (Fedora ships qrcode, not segno): the code is the same standard QR
+    either way. ImportError when neither is installed."""
+    try:
+        import segno
+    except ImportError:
+        import qrcode
+        from qrcode.constants import ERROR_CORRECT_M
+        qr = qrcode.QRCode(error_correction=ERROR_CORRECT_M, border=border, box_size=1)
+        qr.add_data(data)
+        qr.make(fit=True)
+        return [[bool(c) for c in row] for row in qr.get_matrix()]
+    qr = segno.make(data, error="m", micro=False)
+    return [[bool(c) for c in row] for row in qr.matrix_iter(scale=1, border=border)]
+
+
 def qr_text(data: str) -> str:
-    """The pairing code as a QR made of half blocks, for CH2. Needs segno.
+    """The pairing code as a QR made of half blocks, for CH2.
 
     The blocks are the code's LIGHT parts: a terminal draws characters light on dark, so
     drawing the dark modules as blocks made an inverted code (light on dark), which most
     scanners, ZXing among them, don't read (0.18.0). Four modules of quiet zone, as the
     QR standard asks, so the code stands clear of the dark screen around it."""
-    import segno
-    qr = segno.make(data, error="m", micro=False)
-    rows = [[not bool(c) for c in row] for row in qr.matrix_iter(scale=1, border=4)]
+    rows = [[not dark for dark in row] for row in qr_modules(data, border=4)]
     out = []
     for y in range(0, len(rows), 2):
         top, bottom = rows[y], rows[y + 1] if y + 1 < len(rows) else [True] * len(rows[y])
@@ -212,8 +230,25 @@ def qr_text(data: str) -> str:
 
 
 def qr_png(data: str, path: Path, scale: int = 8) -> Path:
-    import segno
-    segno.make(data, error="m", micro=False).save(str(path), scale=scale, border=3)
+    """The code as a PNG: black on white, each module `scale` pixels. Written here, so it
+    needs no imaging library whichever QR library made the code."""
+    import struct
+    import zlib
+    rows = qr_modules(data, border=3)
+    scale = max(1, int(scale))
+    raw = bytearray()
+    for row in rows:
+        line = b"\x00" + bytes(0 if dark else 255 for dark in row for _ in range(scale))
+        raw += line * scale
+
+    def chunk(tag: bytes, body: bytes) -> bytes:
+        return (struct.pack(">I", len(body)) + tag + body
+                + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF))
+
+    side = len(rows) * scale
+    statefile.write(path, b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
     return path
 
 
@@ -229,25 +264,71 @@ def wav_bytes(pcm: bytes, rate: int) -> bytes:
     return buf.getvalue()
 
 
+def _wav_samples(data: bytes):
+    """A WAV file of any rate, width or channel count as 16 kHz mono int16-range samples,
+    with nothing but numpy; None when it isn't plain PCM."""
+    import numpy as np
+    try:
+        with wave.open(BytesIO(data)) as w:
+            width, rate, chans = w.getsampwidth(), w.getframerate(), w.getnchannels()
+            raw = w.readframes(w.getnframes())
+    except (wave.Error, EOFError):
+        return None
+    if width == 2:
+        x = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+    elif width == 1:
+        x = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) * 256.0
+    elif width == 4:
+        x = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 65536.0
+    elif width == 3:
+        b = np.frombuffer(raw[:len(raw) // 3 * 3], dtype=np.uint8).reshape(-1, 3)
+        x = ((b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8)
+              | (b[:, 2].astype(np.int8).astype(np.int32) << 16)) / 256.0).astype(np.float32)
+    else:
+        return None
+    if chans > 1:
+        x = x[:len(x) // chans * chans].reshape(-1, chans).mean(axis=1)
+    if rate != 16000 and rate > 0 and len(x) > 1:
+        n = max(1, round(len(x) * 16000 / rate))
+        x = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x)
+    return x.astype(np.float32)
+
+
 def decode_audio(data: bytes, suffix: str = ".bin"):
     """Any audio a phone records (wav, m4a/aac, ogg/opus, webm, mp3, flac) as 16 kHz mono
-    int16-range samples, decoded with PyAV (part of faster-whisper)."""
+    int16-range samples. A plain WAV needs nothing; the rest is decoded with PyAV (part
+    of faster-whisper) or, where that isn't installed, with the ffmpeg command."""
     import numpy as np
     if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        samples = _wav_samples(data)
+        if samples is not None:
+            return samples
+    # closed before it is read by name: Windows can't open a file that is still open here
+    fd, name = tempfile.mkstemp(suffix=suffix if re.fullmatch(r"\.\w{1,8}", suffix) else ".bin")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
         try:
-            with wave.open(BytesIO(data)) as w:
-                if w.getsampwidth() == 2 and w.getframerate() == 16000:
-                    samples = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
-                    if w.getnchannels() > 1:
-                        samples = samples.reshape(-1, w.getnchannels()).mean(axis=1)
-                    return samples.astype(np.float32)
-        except wave.Error:
-            pass
-    from faster_whisper.audio import decode_audio as fw_decode
-    with tempfile.NamedTemporaryFile(suffix=suffix) as f:
-        f.write(data)
-        f.flush()
-        return fw_decode(f.name, sampling_rate=16000) * 32768.0
+            from faster_whisper.audio import decode_audio as fw_decode
+        except ImportError:
+            fw_decode = None
+        if fw_decode is not None:
+            return fw_decode(name, sampling_rate=16000) * 32768.0
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise RuntimeError("this computer can decode WAV recordings only: ffmpeg isn't "
+                               "installed (sudo dnf install ffmpeg-free)")
+        done = subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", name, "-f", "s16le",
+                               "-ac", "1", "-ar", "16000", "-"], capture_output=True,
+                              timeout=120, stdin=subprocess.DEVNULL)
+        if done.returncode != 0 or not done.stdout:
+            raise RuntimeError("ffmpeg couldn't read it: "
+                               + done.stderr.decode("utf-8", "replace").strip()[-200:])
+        return np.frombuffer(done.stdout[:len(done.stdout) // 2 * 2],
+                             dtype="<i2").astype(np.float32)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(name)
 
 
 def multipart_file(content_type: str, body: bytes) -> tuple[bytes, str, dict]:
@@ -617,6 +698,8 @@ class _Handler(BaseHTTPRequestHandler):
             ctype.split(";")[0].strip(), ".bin")
         try:
             samples = decode_audio(body, suffix)
+        except RuntimeError as exc:  # said in a sentence: what is missing, or why
+            raise LinkError(415, f"couldn't decode that audio: {exc}") from exc
         except Exception as exc:
             raise LinkError(415, f"couldn't decode that audio ({type(exc).__name__})") from exc
         text = self.link.host.transcribe(samples)
@@ -704,7 +787,8 @@ class _Handler(BaseHTTPRequestHandler):
         from . import story
         chat = self._chat(cid)
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-        name = re.sub(r"[^A-Za-z0-9._-]+", "-", chat.get("title") or "chat").strip("-")[:60] or "chat"
+        name = re.sub(r"[^A-Za-z0-9._-]+", "-", str(chat.get("title") or "chat")).strip("-")[:60] \
+            or "chat"
         if query.get("format", [""])[0] == "fountain":
             card = link_chats.card_of(chat)
             if card is None:
@@ -881,8 +965,8 @@ def start(host: Host, *, port: int = 0, bind: str | None = None, tok: str | None
                              "it (sudo systemctl enable --now tailscaled; tailscale up), "
                              "then /link on again")
     state = load_state()
-    return LinkServer(host, bind, port or int(state.get("port") or DEFAULT_PORT),
-                      tok or token(state), allow_local).start()
+    return LinkServer(host, bind, port or port_of(state), tok or token(state),
+                      allow_local).start()
 
 
 # ------------------------------------------------------------------ the other side
@@ -891,22 +975,33 @@ class Remote:
     """Another Phosphor's link, used as an engine (remote.py builds on this)."""
 
     def __init__(self, base: str, tok: str, timeout: float = 20.0) -> None:
-        self.base = base.rstrip("/")
-        self.token = tok
+        self.base = str(base).rstrip("/")
+        self.token = str(tok)
         self.timeout = timeout
 
     def _req(self, method: str, path: str, body: dict | None = None,
              timeout: float | None = None):
-        req = urllib.request.Request(
-            self.base + path, method=method,
-            data=json.dumps(body).encode() if body is not None else None,
-            headers={"Authorization": f"Bearer {self.token}",
-                     "Content-Type": "application/json"})
+        if urllib.parse.urlsplit(self.base).scheme not in ("http", "https"):
+            raise LinkError(400, f"{self.base!r} isn't the address of a Phosphor Link")
+        try:
+            req = urllib.request.Request(
+                self.base + path, method=method,
+                data=json.dumps(body).encode() if body is not None else None,
+                headers={"Authorization": f"Bearer {self.token}",
+                         "Content-Type": "application/json"})
+        except ValueError as exc:
+            raise LinkError(400, f"{self.base!r} isn't the address of a Phosphor Link") \
+                from exc
         try:
             with _local.open(req, timeout=timeout or self.timeout) as resp:
                 raw = resp.read()
-                return json.loads(raw) if resp.headers.get_content_type() == \
-                    "application/json" else raw
+                if resp.headers.get_content_type() != "application/json":
+                    return raw
+                try:
+                    return json.loads(raw)
+                except ValueError as exc:  # the other side isn't a Phosphor, or cut off
+                    raise LinkError(502, f"{self.base} answered something that isn't "
+                                         "a Phosphor Link's answer") from exc
         except urllib.error.HTTPError as exc:
             try:
                 msg = json.loads(exc.read())["error"]["message"]
@@ -918,13 +1013,26 @@ class Remote:
                 from exc
 
     def status(self) -> dict:
-        return self._req("GET", "/v1/link")
+        return self._answer("GET", "/v1/link")
+
+    def _answer(self, method: str, path: str, body: dict | None = None,
+                timeout: float | None = None) -> dict:
+        """_req for the calls that answer with a JSON object; anything else is the other
+        side's fault and is said as that, never an error of ours."""
+        got = self._req(method, path, body, timeout)
+        if not isinstance(got, dict):
+            raise LinkError(502, f"{self.base} answered something that isn't a Phosphor "
+                                 "Link's answer")
+        return got
 
     def models(self) -> list[dict]:
-        return self._req("GET", "/v1/models").get("data", [])
+        data = self._answer("GET", "/v1/models").get("data")
+        return [m for m in data if isinstance(m, dict) and isinstance(m.get("id"), str)] \
+            if isinstance(data, list) else []
 
     def load(self, model_id: str) -> str:
-        return self._req("POST", "/v1/models/load", {"model": model_id}, timeout=960)["model"]
+        got = self._answer("POST", "/v1/models/load", {"model": model_id}, timeout=960)
+        return str(got.get("model") or model_id)
 
 
 def b64_png(data: bytes) -> str:

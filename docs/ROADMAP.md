@@ -84,16 +84,38 @@ button. Each waits for the app's own side; in the order those are ready:
 4. **Tested only against stand-ins so far:** MTP with a real `-MTP` model, Strata with a
    card switched off, CH4's drive measurement with LM Studio and Strata. Each needs one
    run on real hardware.
-5. **Where people install from:** the Phosphor repository, since 0.19.0 (GNOME Software and
-   dnf on Rocky and RHEL 10). Flathub and the other package formats come after the RPMs
+5. **Where people install from:** the Phosphor repository, since 0.19.0 (Software, Discover
+   and dnf on Rocky and RHEL 10). Flathub and the other package formats come after the RPMs
    across the suite are settled (Dennis, 2026-12-30).
+6. **Fedora, what 0.21.0 left open.** The package builds, installs and runs on Fedora 45,
+   and is published nowhere. To decide and do, in this order:
+   - **Where it lives.** A COPR project pointed at this repository ("make srpm",
+     `.copr/Makefile`) is the plain route; it needs the maintainer's Fedora account.
+   - **NVIDIA on Fedora.** Fedora's llama.cpp has no CUDA and no Vulkan. Either the COPR
+     build is made `--with engine_downloads` (Phosphor fetches llama.cpp as elsewhere, which
+     Fedora itself wouldn't take), or NVIDIA owners are told to bring their own
+     llama-server. Not decided.
+   - **`phosphor-packages add` should take only EL 10 packages**, so a release page can
+     carry a Fedora RPM without it ever reaching the repository for RHEL and Rocky.
+   - **SOFTWARE-MANAGERS.md's wording** on pkcon's exit codes and `dnf -q` should follow
+     what was measured (DECISIONS, 0.21.0), since the other apps are built from it.
+   - **Fedora Workstation's own Software** uses a dnf5 plugin, not PackageKit; not tried.
+     The "ask the dnf5 daemon" step the rule mentions isn't written.
+   - **A real desktop.** Nobody has yet opened this package from GNOME or KDE on Fedora,
+     spoken into it, or run it on a card.
+7. **The smallest starter thinks, or doesn't.** Qwen3 0.6B gets "2+2" wrong with THINK off
+   and right with it on, and THINK starts off. Decide whether the starter turns it on.
+8. **faster-whisper's model, checked.** whisper.cpp's is checked since 0.21.0; the other
+   engine still uses its own downloader.
 
 Built, for the record: 0.16.0 (the Simple view and SearXNG, from Grok's handoff; see
 CHANGELOG and DECISIONS), 0.16.x (pictures from the chat, the drive in CH4, the audit,
 the icon), 0.17.0 (Link chats on the computer), 0.17.0 to 0.18.5 (Phosphor Link and Phosphor U,
 now in their own repositories: [Link](https://github.com/The-Cate-Tech/phosphor-link), [U](https://github.com/The-Cate-Tech/phosphor-u)),
 0.19.0 to 0.19.3 (the RPM, updates through the Phosphor repository, ROCm, checked downloads),
-0.20.0 (the other Phosphor apps as tools, their guides on CH7, CH8 CAST).
+0.20.0 (the other Phosphor apps as tools, their guides on CH7, CH8 CAST), 0.21.0 (the
+update check through the software service, a package for Fedora, speech on whisper.cpp,
+files that survive a power cut, no proxy between Phosphor and its own model).
 
 ## Ideas, not yet decided
 

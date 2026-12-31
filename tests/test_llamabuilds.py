@@ -3,15 +3,17 @@
 """/llama: which llama.cpp build Phosphor runs, updating to the newest, going back.
 get-llama.sh itself downloads from GitHub; here a stand-in does what it does on disk."""
 
+import pytest
 import os
 import textwrap
 
-import gguf
 import numpy as np
 
 from phosphor import compat, llamabuilds, llamacpp
 
 from test_pages import HW, app, page, printed, pump, win  # noqa: F401  (fixtures)
+
+gguf = pytest.importorskip("gguf")  # writes the test models (not in every distribution)
 
 FAKE_SCRIPT = textwrap.dedent('''\
     #!/usr/bin/env bash

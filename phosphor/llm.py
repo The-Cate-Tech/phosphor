@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from typing import Iterator
 
+from . import net
 from .textproc import TOOL_SEP, TagSplitter
 
 
@@ -100,7 +101,7 @@ class StrataClient:
 
     def list_models(self, timeout: float = 2.0) -> list[str]:
         req = urllib.request.Request(f"{self.base}/v1/models", headers=self._headers())
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             data = json.load(r)
         return [m.get("id", "") for m in data.get("data", [])]
 
@@ -175,7 +176,7 @@ class StrataClient:
         t0 = time.perf_counter()  # fine-grained on Windows too (monotonic: 15 ms steps)
         try:
             try:
-                resp = urllib.request.urlopen(req, timeout=self.timeout)
+                resp = net.urlopen(req, timeout=self.timeout)
             except urllib.error.HTTPError as exc:
                 detail = exc.read().decode("utf-8", "replace")[:600]
                 if "reasoning_effort" not in payload or "reasoning effort" not in detail.lower():
@@ -193,7 +194,7 @@ class StrataClient:
                     trace.update(request=json.loads(json.dumps(payload)),
                                  note="the template refused reasoning_effort; asked again "
                                       "without it")
-                resp = urllib.request.urlopen(req, timeout=self.timeout)
+                resp = net.urlopen(req, timeout=self.timeout)
         except urllib.error.HTTPError as exc:
             detail = (exc.msg if exc.fp is None and isinstance(exc.msg, str) and exc.msg
                       else exc.read().decode("utf-8", "replace"))[:300]

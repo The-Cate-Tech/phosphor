@@ -17,6 +17,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import statefile
 from . import config
 
 VOICES_DIR = config.DATA_DIR / "voices"
@@ -293,11 +294,7 @@ def saved() -> dict:
 
 def save(**choice: str) -> None:
     d = {**saved(), **{k: v for k, v in choice.items() if v is not None}}
-    try:
-        _choice_path().parent.mkdir(parents=True, exist_ok=True)
-        _choice_path().write_text(json.dumps(d, indent=1))
-    except OSError:
-        pass
+    statefile.save_json(_choice_path(), d)
 
 
 def apply_saved(cfg: dict) -> dict:

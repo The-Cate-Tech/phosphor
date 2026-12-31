@@ -429,3 +429,23 @@ def test_out_of_memory_retries_with_fit_then_a_shorter_context(fake_server, tmp_
     assert cmd[cmd.index("-c") + 1] == "8192"
     assert any("8,192-token" in s for s in said)
     llamacpp.stop_current()
+
+
+def test_a_systems_own_llama_server_is_found_and_its_kind_read(tmp_path, monkeypatch):
+    """Fedora's package (0.21.0): /usr/bin/llama-server with its libraries in /usr/lib64,
+    found on the PATH when Phosphor has no copy of its own."""
+    usr = tmp_path / "usr"
+    (usr / "bin").mkdir(parents=True)
+    (usr / "lib64").mkdir()
+    exe = usr / "bin" / "llama-server"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    assert llamacpp.backend_of(str(exe)) == "cpu"            # nothing says otherwise
+    for name in ("libggml-base.so.0", "libggml-cpu.so.0", "libggml-hip.so.0"):
+        (usr / "lib64" / name).write_text("")
+    assert llamacpp.backend_of(str(exe)) == "rocm"           # Fedora builds it with ROCm
+    assert llamacpp.build_of(str(exe)) == ""                 # and gives it no build number
+    monkeypatch.setenv("PATH", f"{usr / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("PHOSPHOR_LLAMA_SERVER", raising=False)
+    cfg = {"llamacpp": {"command": "auto"}}
+    assert llamacpp.server_binary(cfg, tmp_path / "no-copy-of-its-own") == str(exe)

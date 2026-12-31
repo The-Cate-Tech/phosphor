@@ -1,0 +1,9 @@
+{
+ "/mnt/models/tiny-Q4_K_M.gguf": {
+  "build": "b12977",
+  "size": 400000000,
+  "why": "error loading model: unknown architecture",
+  "crashed": true,
+  "at": 1798000000
+ }
+}

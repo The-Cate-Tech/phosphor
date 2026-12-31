@@ -11,10 +11,10 @@ the guide picks up where you left off.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import statefile
 from .config import DATA_DIR
 
 PATH = DATA_DIR / "firstrun.json"
@@ -72,20 +72,11 @@ STEPS = [
 
 
 def load(path: Path | None = None) -> dict:
-    try:
-        data = json.loads((path or PATH).read_text())
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return statefile.read_json(path or PATH)
 
 
 def save(state: dict, path: Path | None = None) -> None:
-    path = path or PATH
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(state))
-    except OSError:
-        pass
+    statefile.save_json(path or PATH, state)
 
 
 class Guide:
@@ -95,7 +86,9 @@ class Guide:
 
     @property
     def done(self) -> set[str]:
-        return set(self.state.get("done") or [])
+        # only words: a damaged file, or one from another version of Phosphor, can hold
+        # anything; a step this version doesn't know is kept and simply never asked for
+        return set(statefile.words(self.state.get("done")))
 
     @property
     def active(self) -> bool:
@@ -119,8 +112,9 @@ class Guide:
         hit = [s for s in STEPS if s.event == event and s.key not in self.done]
         if not hit:
             return []
+        order = {s.key: i for i, s in enumerate(STEPS)}
         done = sorted(self.done | {s.key for s in hit},
-                      key=lambda k: [s.key for s in STEPS].index(k))
+                      key=lambda k: (order.get(k, len(order)), k))
         self.state["done"] = done
         save(self.state, self.path)
         return hit

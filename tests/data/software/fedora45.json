@@ -1,0 +1,60 @@
+{
+ "captured": "Fedora 45, PackageKit 1.4.1 (its dnf5 backend), dnf5 5.4.10, as an ordinary account (LC_ALL=C, no input), against a signed test repository served over http: a stand-in phosphor-local-ai 0.20.0 installed, 0.21.0 offered. 2026-12-31. 'pk-silent': the repository's key file was missing, and PackageKit said 'no updates' all the same.",
+ "cases": {
+  "dnf-fatal": {
+   "rc": 1,
+   "out": "",
+   "err": "Updating and loading repositories:\n Phosphor apps                          100% | 539.1 KiB/s |   2.2 KiB |  00m00s\nFailed to read key from file:///etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor for repository \"phosphor\": cannot open file: (2) - No such file or directory [/etc/pki/rpm-gpg/RPM-GPG-KEY-phosphor]\n"
+  },
+  "dnf-from": {
+   "rc": 0,
+   "out": "<unknown>\n",
+   "err": ""
+  },
+  "dnf-none": {
+   "rc": 0,
+   "out": "",
+   "err": "Updating and loading repositories:\n Phosphor apps                          100% |   0.0   B/s |   1.5 KiB |  00m00s\nRepositories loaded.\n"
+  },
+  "dnf-skipped-key": {
+   "rc": 0,
+   "out": "",
+   "err": "Updating and loading repositories:\n Phosphor apps                          100% |   2.1 MiB/s |   2.2 KiB |  00m00s\n Phosphor apps                          100% |   0.0   B/s |   2.2 KiB |  00m00s\n>>> repomd.xml GPG signature verification error: Signing key not found\nRepositories loaded.\n"
+  },
+  "dnf-unreachable": {
+   "rc": 0,
+   "out": "",
+   "err": "Updating and loading repositories:\n Phosphor apps                          ???% |   0.0   B/s |  -1.0   B |  ?     \n>>> Curl error (7): Could not connect to server for http://127.0.0.1:8099/repodata/repomd.xml [Failed to connect to 127.0.0.1:8099 after 0 ms: Could not connect to server] - http://127.0.0.1:8099/repodata/repomd.xml\n>>> Curl error (7): Could not connect to server for http://127.0.0.1:8099/repodata/repomd.xml [Failed to connect to 127.0.0.1:8099 after 0 ms: Could not connect to server] - http://127.0.0.1:8099/repodata/repomd.xml\n>>> Curl error (7): Could not connect to server for http://127.0.0.1:8099/repodata/repomd.xml [Failed to connect to 127.0.0.1:8099 after 0 ms: Could not connect to server] - http://127.0.0.1:8099/repodata/repomd.xml\n>>> Curl error (7): Could not connect to server for http://127.0.0.1:8099/repodata/repomd.xml [Failed to connect to 127.0.0.1:8099 after 0 ms: Could not connect to server] - http://127.0.0.1:8099/repodata/repomd.xml\n>>> Usable URL not found\nRepositories loaded.\n"
+  },
+  "dnf-update": {
+   "rc": 100,
+   "out": "Upgrades\nphosphor-local-ai.noarch 0.21.0-1.fc45 phosphor\n",
+   "err": "Updating and loading repositories:\n Phosphor apps                          100% |   2.1 MiB/s |   2.2 KiB |  00m00s\nRepositories loaded.\n"
+  },
+  "pk-gone": {
+   "rc": 0,
+   "out": "Failed to contact PackageKit: Error calling StartServiceByName for org.freedesktop.PackageKit: Cannot launch daemon, file not found or permissions invalid\n",
+   "err": ""
+  },
+  "pk-none": {
+   "rc": 5,
+   "out": "Transaction:\tGetting updates\nStatus: \tWaiting in queue\nStatus: \tStarting\nStatus: \tFinished\nResults:\nThere are no updates available at this time.\n",
+   "err": ""
+  },
+  "pk-time": {
+   "rc": 0,
+   "out": "Failed to get the time since this action was last completed: could not get time\n",
+   "err": ""
+  },
+  "pk-update": {
+   "rc": 0,
+   "out": "Transaction:\tGetting updates\nStatus: \tWaiting in queue\nStatus: \tStarting\nStatus: \tFinished\nResults:\nAvailable    phosphor-local-ai-0.21.0-1.fc45.noarch (phosphor)\n",
+   "err": ""
+  },
+  "pk-silent": {
+   "rc": 5,
+   "out": "Transaction:\tGetting updates\nStatus: \tWaiting in queue\nStatus: \tStarting\nStatus: \tFinished\nResults:\nThere are no updates available at this time.\n",
+   "err": ""
+  }
+ }
+}

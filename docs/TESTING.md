@@ -401,6 +401,107 @@ at five, the flow in an offscreen window) and screenshots at 1280×800 and 900×
 MODERN and CRT looks, looked at by Claude. **Not run:** any model in a character's voice, a
 real screen, GLASS and SYNTHWAVE by eye.
 
+## Packages and updates (0.21.0)
+
+On RHEL or Rocky 10, with Phosphor Local AI installed from the Phosphor repository:
+
+- [ ] After the release is in the repository: **Software > Updates** lists Phosphor Local AI
+      0.21.0 (press its refresh button if not). Update it there and start Phosphor again:
+      the corner says v0.21.0.
+- [ ] Click the version in the corner. It says "✓ newest", and CH2 says who was asked
+      ("the newest this PC's software service knows of") and, when that answer is hours
+      old, how old it is.
+- [ ] Network off (`nmcli networking off`), click the version again. The answer is the
+      service's from its last look, and CH2 says so; it never claims to have just looked.
+      `nmcli networking on`.
+- [ ] With an older Phosphor installed (`sudo dnf downgrade phosphor-local-ai`): the click
+      shows "↑ v0.21.0" (press Software's refresh button first if it says newest), and the
+      next click opens Software on its Updates page. On KDE the same click opens Discover.
+- [ ] **Software** and **Discover** (`plasma-discover`, from EPEL, is enough): search
+      "phosphor". Phosphor Local AI is there with its own icon, its three pictures, and
+      version 0.21.0.
+- [ ] `man phosphor` shows the manual page.
+- [ ] In `~/.config/phosphor/config.toml` change `temperature = 0.7` to
+      `temperature = "hot"`. Phosphor starts, a red line on CH2 names the setting and says
+      0.7 is used, and `phosphor --check` names it too. Put the number back.
+- [ ] `http_proxy=http://127.0.0.1:9 phosphor` in a terminal, load a model, ask something:
+      it answers. (Before 0.21.0 it said the model wasn't answering.)
+- [ ] Pick a big model and type a message while it loads. The message is back on your line
+      with a note; Enter sends it once the model has loaded.
+- [ ] `nohup phosphor &` in a terminal, then close that terminal. On CH1 open **$ SHELL**,
+      run `sleep 300`, press Ctrl+C (it stops), then **CLOSE SHELL** (the shell closes).
+- [ ] On KDE, if you have one: **▤ OPEN FOLDER** in the MODEL window and **▤ FOLDER** on
+      CH6 open Dolphin, and a picture deleted on CH6 is in the trash.
+
+On Fedora, when there is a Fedora to try (the package is not published anywhere yet):
+
+- [ ] `make -f .copr/Makefile srpm outdir=/tmp/srpm` in a clone, then
+      `rpmbuild --rebuild /tmp/srpm/*.src.rpm` and
+      `sudo dnf install ~/rpmbuild/RPMS/noarch/phosphor-local-ai-*.rpm`.
+- [ ] `phosphor --check`: "the RPM built for Fedora" and `/usr/bin/llama-server` as the
+      engine. With an AMD card: the engine line says ROCm and a model loads onto the card.
+- [ ] `/llama update` and SET UP say that llama.cpp comes with the system and fetch nothing.
+- [ ] Hold F9 and talk: the first time, a whisper.cpp model is fetched and checked; after
+      that it hears you with the network off. `/whisper` names whisper.cpp.
+- [ ] Fedora Workstation's **Software** and Fedora KDE's **Discover**: the click on the
+      version opens the right one.
+
+What ran before release, and where. By Claude, in a cloud container with no screen, no
+sound hardware and no graphics card. Dennis has not tested any of it.
+
+- **The tests**: about 1,040 on Python 3.12 with PyPI's PySide6, and the same suite inside
+  the Fedora package's own build on Fedora 45 with Python 3.15 and Fedora's PySide6, with
+  no network (the tests that need the `gguf` module, a fetched engine or onnxruntime skip
+  there). No test looks a name up or connects anywhere but 127.0.0.1; a test fails if one
+  tries. GitHub runs them on Linux and Windows on every push.
+- **Which software managers were really asked.** PackageKit 1.2.8 (`pkcon`) and dnf 4.20 on
+  Rocky Linux 10.3; PackageKit 1.4.1 with its dnf5 backend and dnf5 5.4.10 on Fedora 45.
+  Each as an ordinary account, in a container, against a signed test repository served
+  over http, with Phosphor's own check: an update waiting; no PackageKit and a signed
+  repository (dnf must not say "newest", and doesn't); no PackageKit and an unsigned
+  repository (dnf answers); nothing newer; the repository unreachable; PackageKit's service
+  gone; a second, broken repository beside ours. Their raw answers are kept in
+  `tests/data/software/` and replayed by `tests/test_howinstalled.py`. Before that, on
+  2026-12-30 with Phosphor Mic on Rocky 10.3: `pkcon -p get-updates` reported a waiting
+  update where `dnf -q --assumeno check-update` ended with 0 and reported nothing.
+- **The real Phosphor repository**, on Rocky 10.3: 0.20.0 installed from it, upgraded to the
+  0.21.0 built here. Asked as an ordinary account: PackageKit said nothing newer (right:
+  the repository has 0.20.0); dnf left the repository out, and Phosphor said "dnf left out
+  the repository phosphor: this account doesn't have its signing key" where 0.19.1 to
+  0.20.0 said "newest".
+- **The package for RHEL and Rocky**: built with no network in a Rocky 10 container from the
+  vendored tarball; installed over the public 0.20.0; `rpm -V` clean; its Requires are the
+  same list as 0.20.0's (BaseOS and AppStream); the desktop file and the store listing
+  validate. In that install: llama.cpp b12977 fetched by the package's own script and
+  checked against the list it carries, Qwen3 0.6B (Q8) loaded and answered, `/stats`,
+  `/context`, `/vram`, `/llama`, `/model`, `/doctor`, `/bench`, `/unload`, a message typed
+  during the reload, `/reload`, and no engine left running on close. Kokoro's real weights
+  spoke a sentence and faster-whisper (tiny.en) heard it back word for word.
+- **The package for Fedora**: built on Fedora 45 as an ordinary account with no network
+  (rpmbuild, not mock), `rpmlint`, installed with dnf from Fedora's own repositories,
+  `rpm -V` clean, `phosphor --check`. In that install: the same model through **Fedora's
+  own llama.cpp** (b9840, on the processor) with the same list of commands; Kokoro's real
+  weights heard back word for word by **whisper.cpp** (tiny.en), whose model was fetched
+  and checked against Hugging Face's SHA-256.
+- **Damaged files**: every file Phosphor keeps, damaged in eleven ways each (empty, cut
+  short, not text, the wrong kind of thing, strangers' keys), and the whole app started on
+  each (`tests/damaged_state.py`).
+
+**Not run:**
+
+- Any desktop. No button was clicked in a real window against a real service (the window
+  is tested with the recorded answers). `gnome-software --mode=updates` and
+  `plasma-discover --mode update` were never started for real; which of the two is chosen
+  is tested with stand-ins. Opening folders on KDE the same.
+- The listing of 0.21.0 in GNOME Software and KDE Discover: it can be looked at only once
+  the package is in the repository (the first list above). The listing file validates.
+- Fedora Workstation's own Software (it uses a dnf5 plugin, not PackageKit), a Fedora with
+  no PackageKit at all, COPR, `mock`, Fedora 43 and 44, and a Fedora package review.
+- A graphics card of any make, so ROCm through Fedora's llama.cpp is untried; sound
+  hardware; a real phone sending sound; Windows by hand.
+- A real power cut. The order of the writes is tested (beside, to disk, then swapped in);
+  nobody pulled a plug.
+
 ## Offline (0.15.0)
 
 - [ ] Unplug the network (or `nmcli networking off`). Unpack the release and every
@@ -420,11 +521,3 @@ real screen, GLASS and SYNTHWAVE by eye.
 - [ ] `/testlog ok` (or `partial` / `fail` with a note) before closing, or next start.
 - [ ] Anything odd: `/copy raw` for a model problem, `/copy stats` and `/copy log` for an
       engine problem, and keep them with the note.
-
-## The update check after the change of 2026-12-30 (not released)
-
-By Claude, in a cloud container. Dennis has not tested it.
-
-- Tested: its tests for reading PackageKit's and dnf's answers pass (tests/test_howinstalled.py, 9 of 9).
-- Tested with Phosphor Mic, not with Phosphor Local AI: the two commands themselves, on Rocky 10.3 as an ordinary account with a signed test repository offering a newer version. `pkcon -p get-updates` reported it; `dnf -q --assumeno check-update` exited with 0 and reported nothing.
-- Not tested: the button clicked in Phosphor Local AI's window; opening Discover on KDE; Fedora. No RPM was built from this change.

@@ -187,7 +187,7 @@ def test_what_llama_server_is_sent_for_each_level(monkeypatch):
     def fake_urlopen(req, timeout=None):
         sent.append(json.loads(req.data))
         raise Stop
-    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(llm.net, "urlopen", fake_urlopen)
     c = llm.StrataClient("http://127.0.0.1:9", "m")
     c.think_switch = "template"
     for effort in ("low", "none"):

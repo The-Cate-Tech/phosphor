@@ -44,9 +44,12 @@ class Registry:
         self.tts[name] = factory
 
     def make_stt(self, cfg: dict):
-        name = cfg["stt"]["backend"]
+        name = stt_backend(cfg)
         if name not in self.stt:
             raise KeyError(f"Unknown STT backend '{name}'. Known: {', '.join(self.stt)}")
+        missing = stt_missing(name)
+        if missing:
+            raise RuntimeError(missing)
         return self.stt[name](cfg)
 
     def make_tts(self, cfg: dict):
@@ -75,11 +78,44 @@ class Registry:
             raise
 
 
+# the built-in speech-to-text engines and the Python module each needs
+STT_MODULES = {"faster-whisper": "faster_whisper", "whisper.cpp": "pywhispercpp"}
+
+
+def stt_backend(cfg: dict) -> str:
+    """The speech-to-text engine to use: the one config.toml names, when its library is
+    installed; otherwise the other built-in one, when that is. A distribution ships one or
+    the other (Fedora: whisper.cpp), and Phosphor should talk on both without a setting.
+    A backend of your own (a plugin) is always taken as named."""
+    name = str(cfg["stt"].get("backend") or "faster-whisper")
+    if name not in STT_MODULES or importlib.util.find_spec(STT_MODULES[name]) is not None:
+        return name
+    for other, module in STT_MODULES.items():
+        if other != name and importlib.util.find_spec(module) is not None:
+            return other
+    return name
+
+
+def stt_missing(name: str) -> str:
+    """'' when the engine's library is installed, else a sentence saying what to install
+    (instead of "ModuleNotFoundError: No module named 'faster_whisper'")."""
+    module = STT_MODULES.get(name)
+    if module is None or importlib.util.find_spec(module) is not None:
+        return ""
+    from .. import howinstalled
+    if howinstalled.system_build():
+        return ("speech to text needs whisper.cpp's Python binding, which isn't installed: "
+                "sudo dnf install python3-pywhispercpp")
+    return ("speech to text needs faster-whisper (pip install faster-whisper) or "
+            "whisper.cpp's Python binding (pywhispercpp); neither is installed")
+
+
 def load_registry(user_dir: Path | None = None) -> Registry:
-    from . import stt_faster_whisper, tts_espeak, tts_kokoro, tts_piper
+    from . import stt_faster_whisper, stt_whispercpp, tts_espeak, tts_kokoro, tts_piper
 
     reg = Registry()
     stt_faster_whisper.register(reg)
+    stt_whispercpp.register(reg)
     tts_kokoro.register(reg)
     tts_piper.register(reg)
     tts_espeak.register(reg)

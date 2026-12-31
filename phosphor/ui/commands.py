@@ -10,7 +10,6 @@ toward a real terminal.
 from __future__ import annotations
 
 import difflib
-import os
 import re
 import textwrap
 import threading
@@ -766,8 +765,8 @@ class Commands:
         lines = ["## PHOSPHOR APPS THE MODEL CAN USE"]
         if not links.apps:
             lines += ["  None on this PC. Phosphor Doctor, Rewind, Disk, Shield and Share can be",
-                      "  used this way once installed (GNOME Software, or sudo dnf install",
-                      "  phosphor-doctor). /apps find looks again; /manual apps says more."]
+                      f"  used this way once installed ({howinstalled.software_name()}, or sudo dnf",
+                      "  install phosphor-doctor). /apps find looks again; /manual apps says more."]
         for app in links.apps:
             linked = links.linked(app)
             ok, why = links.usable(app) if linked else (False, "")
@@ -940,10 +939,7 @@ class Commands:
         if arg.strip().lower() == "open":
             where = bugreport.folder()
             where.mkdir(parents=True, exist_ok=True)
-            try:
-                oscompat.open_path(where)
-            except OSError:
-                pass
+            oscompat.open_path(where)
             self.say(f"Your bug reports are in {where}.")
             return
         text = bugreport.build(self.win, arg)
@@ -1030,29 +1026,42 @@ class Commands:
     def cmd_whisper(self, arg: str) -> None:
         """/whisper lists the Whisper models Phosphor keeps; /whisper NAME switches."""
         from .. import whisper_models as wm
-        have = wm.installed()
+        from ..plugins import stt_backend, stt_missing, stt_whispercpp
+        engine = stt_backend(self.win.cfg)
+        cpp = engine == "whisper.cpp"
+        have = wm.installed(engine=engine)
         cur = str(self.win.cfg["stt"]["model"])
         name = arg.strip()
         if not name:
-            lines = ["## WHISPER (speech to text)"]
+            lines = [f"## WHISPER (speech to text, with {engine})"]
+            if stt_missing(engine):
+                lines.append(f"  ! {stt_missing(engine)}")
             for n in have:
                 about, mb = wm.ABOUT.get(n, ("", 0))
                 lines.append(f"  {'●' if n == cur else ' '} {n:<16} {mb / 1000:4.1f} GB  {about}")
-            if not have:
+            if not have and cpp:
+                lines.append(f"  none on this PC yet. '{cur}' is fetched from Hugging Face and "
+                             "checked the first time you talk.")
+                lines.append("  It can be: " + ", ".join(stt_whispercpp.NAMES))
+            elif not have:
                 lines.append("  none kept by Phosphor yet: the offline packs bring them "
                              f"(now: '{cur}', from faster-whisper's own cache)")
             lines.append("/whisper NAME switches; it loads the next time you talk.")
             self.out("\n".join(lines), "help")
             return
-        if name not in have and name not in wm.ABOUT:
-            self.out(f"No Whisper model '{name}'. /whisper lists the ones you have.", "error")
+        known = stt_whispercpp.NAMES if cpp else wm.ABOUT
+        if name not in have and name not in known:
+            self.out(f"No Whisper model '{name}'"
+                     + (f" for whisper.cpp. It has: {', '.join(stt_whispercpp.NAMES)}."
+                        if cpp else ". /whisper lists the ones you have."), "error")
             return
         wm.choose(name)
         self.win.cfg["stt"]["model"] = name
         eng = self.win.engine
         eng.stt = None  # the next turn loads the new one
-        where = "kept by Phosphor (offline)" if name in have else \
-            "not kept by Phosphor: faster-whisper fetches it the first time"
+        where = "kept by Phosphor (offline)" if name in have else (
+            "not on this PC yet: it is fetched and checked the first time you talk" if cpp
+            else "not kept by Phosphor: faster-whisper fetches it the first time")
         self.say(f"Whisper is now '{name}', {where}. It loads the next time you talk.")
 
     def cmd_pictures(self, arg: str) -> None:
@@ -1756,10 +1765,9 @@ class Commands:
             if folder == llamacpp.DEFAULT_FOLDER:
                 llamacpp.ensure_default_folder()
             folder.mkdir(parents=True, exist_ok=True)
-            try:
-                oscompat.open_path(folder)
+            if oscompat.open_path(folder):
                 self.say(f"Opened {folder}.")
-            except OSError:
+            else:
                 self.say(f"The folder is {folder}.")
             return
         if verb == "scan":
@@ -1784,7 +1792,7 @@ class Commands:
                 lines.append(f"      {p.name:<40} {p.size_gb:5.1f} GB")
         exe = llamacpp.server_binary(self.win.cfg)
         engine = (f"llama-server: {exe} ({llamacpp.backend_of(exe)} build)" if exe else
-                  ("llama-server: not installed (/setup fetches it)" if howinstalled.self_contained() else "llama-server: not installed (run install.sh again)"))
+                  f"llama-server: not installed ({howinstalled.engine_fix()})")
         self.out("## YOUR MODEL FOLDERS\n" + "\n".join(lines) + "\n  " + engine)
         self.say("To add a model: /get fetches a small free one; /import brings over what "
                  "LM Studio or Alpaca have; or put any .gguf in the folder and /folder scan. "
@@ -1880,7 +1888,9 @@ class Commands:
         """What a first start still has to fetch: [(step, what it is)]."""
         cfg = self.win.cfg
         needs = []
-        if not llamacpp.server_binary(cfg):
+        if not llamacpp.server_binary(cfg) and howinstalled.fetches_engines():
+            # (a distribution's package doesn't fetch it: the system's package brings it,
+            # and engine_hint() says how when it is missing)
             needs.append(("engine", "the engine: llama.cpp's llama-server, about 40 MB from "
                                     "github.com/ggml-org/llama.cpp (kept with its source)"))
         b = cfg["tts"]["backend"]
@@ -1895,10 +1905,15 @@ class Commands:
     def cmd_setup(self, arg: str) -> None:
         from PySide6.QtCore import QTimer
         needs = self.setup_needs()
+        no_engine = not llamacpp.server_binary(self.win.cfg) \
+            and not howinstalled.fetches_engines()
+        if no_engine:
+            self.out(howinstalled.engine_hint(), "error")
         if not needs:
-            self.say("Nothing to fetch: the engine and the voice are here. Whisper downloads "
-                     "its model the first time you talk (about 75 to 500 MB, once). Next: "
-                     "MODEL > PICK FOR ME.")
+            if not no_engine:
+                self.say("Nothing to fetch: the engine and the voice are here. Whisper "
+                         "downloads its model the first time you talk (about 75 to 500 MB, "
+                         "once). Next: MODEL > PICK FOR ME.")
             return
         if getattr(self.win, "_setting_up", False):
             self.say("Setting up already...")
@@ -2138,8 +2153,8 @@ class Commands:
             except ImportError:
                 code = ""
             self.out("## PAIR A DEVICE   scan this with the Phosphor app"
-                     + ("\n" + code if code else "\n  (install segno for a QR code: "
-                        "pip install segno)"))
+                     + ("\n" + code if code else "\n  (no QR code: neither segno nor "
+                        "qrcode is installed. The code below pairs just as well.)"))
             copied = False
             try:  # the code is long and the screen wraps it: the clipboard has it whole
                 from PySide6.QtWidgets import QApplication
@@ -2463,6 +2478,12 @@ class Commands:
                 return
             self.llama_job(tag, archive_only=True)
             return
+        if verb in ("check", "settings", "window", "builds") \
+                and not howinstalled.fetches_engines():
+            self.say(howinstalled.no_downloads_text() + "There are no llama.cpp releases "
+                     "to check for or keep: the system's package brings it. /llama shows "
+                     "the one in use.")
+            return
         if verb == "check":
             what = words[1].lower() if len(words) > 1 else "now"
             if what in ("on", "off"):
@@ -2581,6 +2602,13 @@ class Commands:
         """Run get-llama.sh in the background: switch to `tag` (or only archive it). Its
         lines go to CH2 and to `listener` (the settings window)."""
         win = self.win
+        if not howinstalled.fetches_engines():
+            # a distribution's package: its llama.cpp comes from the distribution
+            self.say(howinstalled.no_downloads_text() + "llama.cpp comes from the "
+                     f"{howinstalled.engine_package()} package and updates with the system "
+                     f"(sudo dnf upgrade {howinstalled.engine_package()}). /llama shows the "
+                     "one in use.")
+            return False
         if getattr(win, "_llama_job", None) is not None:
             self.say("A llama.cpp job is already running.")
             return False

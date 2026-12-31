@@ -31,8 +31,11 @@ def scrub(text: str) -> str:
     except OSError:
         host = ""
     for name, stand_in in ((host, "this-computer"), (host.split(".")[0], "this-computer")):
-        if name and len(name) > 3 and name not in ("localhost", "localhost.localdomain"):
-            text = re.sub(re.escape(name), stand_in, text)
+        if name and len(name) > 3 and name.lower() not in ("localhost",
+                                                           "localhost.localdomain"):
+            # whatever its capitals: a computer called Workstation is "workstation" in its
+            # network names (workstation.local, workstation.tail1234.ts.net)
+            text = re.sub(re.escape(name), stand_in, text, flags=re.I)
     if user and len(user) > 2 and user not in ("root", "user"):
         text = re.sub(rf"(?<![\w.-]){re.escape(user)}@", "you@", text)  # shell prompts
         text = re.sub(rf"/home/{re.escape(user)}\b", "~", text)

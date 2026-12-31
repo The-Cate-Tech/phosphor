@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import statefile
 from . import story
 from . import turn as turns
 from .config import DATA_DIR
@@ -47,11 +48,7 @@ def _root() -> Path:
 def _write_private(path: Path, data: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(data)
-    tmp.replace(path)
+    statefile.write(path, data, private=True)
 
 
 def title_from(text: str, limit: int = 48) -> str:
@@ -85,12 +82,18 @@ class ChatStore:
     # -- reading
     def get(self, chat_id: str) -> dict:
         with self._lock:
-            try:
-                chat = json.loads(self._path(chat_id).read_text())
-            except (OSError, ValueError) as exc:
-                raise KeyError(chat_id) from exc
-            if not isinstance(chat, dict):
+            chat = statefile.read_json(self._path(chat_id))
+            if chat.get("id") != chat_id:  # missing, cut short, or not this chat
                 raise KeyError(chat_id)
+            # whatever happened to the file, a chat is a title and a list of messages
+            msgs = chat.get("messages")
+            chat["messages"] = [
+                m if isinstance(m.get("content", ""), str) else {**m, "content": ""}
+                for m in msgs if isinstance(m, dict) and isinstance(m.get("role"), str)] \
+                if isinstance(msgs, list) else []
+            chat["title"] = str(chat.get("title") or "New chat")
+            if not isinstance(chat.get("character"), dict):
+                chat.pop("character", None)
             return chat
 
     def list(self) -> list[dict]:
@@ -98,19 +101,23 @@ class ChatStore:
         out = []
         with self._lock:
             for p in self.chats_dir.glob("*.json"):
-                try:
-                    c = json.loads(p.read_text())
-                except (OSError, ValueError):
-                    continue
-                msgs = c.get("messages") or []
-                last = next((m.get("content", "") for m in reversed(msgs)
-                             if m.get("role") == "assistant" and m.get("content")), "")
-                out.append({"id": c.get("id"), "title": c.get("title") or "New chat",
+                c = statefile.read_json(p)
+                if not isinstance(c.get("id"), str):
+                    continue  # empty, cut short or not a chat: left alone, not listed
+                msgs = c.get("messages")
+                msgs = [m for m in msgs if isinstance(m, dict)] if isinstance(msgs, list) else []
+                last = next((m["content"] for m in reversed(msgs)
+                             if m.get("role") == "assistant"
+                             and isinstance(m.get("content"), str) and m["content"]), "")
+                who = c.get("character")
+                out.append({"id": c["id"], "title": str(c.get("title") or "New chat"),
                             "created": c.get("created"), "updated": c.get("updated"),
-                            "model": c.get("model") or "", "messages": len(msgs),
+                            "model": str(c.get("model") or ""), "messages": len(msgs),
                             "preview": " ".join(last.split())[:120],
-                            "character": (c.get("character") or {}).get("name", "")})
-        out.sort(key=lambda c: c.get("updated") or 0, reverse=True)
+                            "character": str(who.get("name") or "")
+                            if isinstance(who, dict) else ""})
+        out.sort(key=lambda c: c["updated"] if isinstance(c["updated"], int | float) else 0,
+                 reverse=True)
         return out
 
     # -- writing

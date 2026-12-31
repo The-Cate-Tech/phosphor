@@ -240,9 +240,7 @@ class EngineDialog(QDialog):
     def _open_archive(self) -> None:
         root = llamabuilds.archive_root()
         root.mkdir(parents=True, exist_ok=True)
-        try:
-            oscompat.open_path(root)
-        except OSError:
+        if not oscompat.open_path(root):
             self.log.append(f"The archive is at {root}")
 
 

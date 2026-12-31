@@ -17,10 +17,11 @@ Each token is a string QColor understands: "#RRGGBB", or "#AARRGGBB" for see-thr
 
 from __future__ import annotations
 
-import json
 import os
 
 from PySide6.QtGui import QColor
+
+from .. import statefile
 
 PHOSPHOR = {
     "green": QColor("#33ff8a"),
@@ -299,24 +300,13 @@ def _state_path():
 
 
 def saved(path=None) -> str:
-    try:
-        with open(path or _state_path()) as fh:
-            name = json.load(fh).get("theme", "")
-        return name if name in THEMES else ""
-    except (OSError, ValueError, AttributeError):
-        return ""
+    name = statefile.read_json(path or _state_path()).get("theme")
+    return name if isinstance(name, str) and name in THEMES else ""
 
 
 def save(name: str, path=None) -> None:
     path = path or _state_path()
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = str(path) + ".tmp"
-        with open(tmp, "w") as fh:
-            json.dump({"theme": name}, fh)
-        os.replace(tmp, path)
-    except OSError:
-        pass
+    statefile.save_json(path, {"theme": name})
 
 
 def resolve(cfg: dict | None, path=None, data_dir=None) -> str:

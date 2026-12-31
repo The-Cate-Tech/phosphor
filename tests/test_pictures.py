@@ -16,12 +16,13 @@ import threading
 import zipfile
 from pathlib import Path
 
-import gguf
 import numpy as np
 import pytest
 from fakeprog import python_program
 
 from phosphor import gguf_info, pictures
+
+gguf = pytest.importorskip("gguf")  # writes the test models (not in every distribution)
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")

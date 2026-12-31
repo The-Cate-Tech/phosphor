@@ -1,0 +1,100 @@
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.\" Copyright (C) 2026 Dennis Godowsky
+.TH PHOSPHOR 1 "December 2026" "Phosphor Local AI" "User Commands"
+.SH NAME
+phosphor \- chat, talk and draw with AI models that run on this computer
+.SH SYNOPSIS
+.B phosphor
+[\fIOPTION\fR]...
+.SH DESCRIPTION
+With no option,
+.B phosphor
+opens the Phosphor Local AI window: type or talk to a model, read its answers or have
+them read aloud, and draw pictures. The model runs here, on this computer's processor and
+graphics card, with llama.cpp. Nothing is sent anywhere unless you switch on a tool that
+says it does (web search, for one), and there is no account and no telemetry.
+.PP
+Inside the window, lines that begin with a slash are commands;
+.B /help
+lists them and
+.B /manual
+opens the manual.
+.SH OPTIONS
+.TP
+.B \-\-check
+Check what Phosphor needs (the engine, a voice, the microphone and speaker) and say what
+is missing, then exit.
+.TP
+.BI \-\-get\-model " NAME"
+Download a small starter model into your models folder:
+.B auto
+(one that suits this machine),
+.B list
+(show them), or a name from the list. The file is checked against its publisher's SHA-256.
+.TP
+.BI \-\-get\-voice " NAME"
+Download a voice for reading answers aloud:
+.B kokoro
+(the default), a Kokoro voice such as
+.BR kokoro:am_michael ,
+or a Piper voice.
+.TP
+.BI \-\-pick " TASK"
+List models that suit this computer for
+.BR chat ", " write ", " code ", " study " or " story .
+.TP
+.BI \-\-import " SOURCE"
+Bring models into your Phosphor folder from
+.BR lmstudio ", " alpaca " (" ollama ") or " all .
+A dry run unless
+.B \-\-yes
+is given. With
+.BI \-\-mode " move" "\fR|\fP" link "\fR|\fP" copy \fR,\fP
+.BI \-\-from " PATH"
+and
+.BI \-\-to " PATH" \fR.\fP
+.TP
+.B \-\-import\-undo
+Put the last import back exactly as it was.
+.TP
+.B \-\-bench\-all
+Benchmark every model in your folders, one after another, and save the table to your
+Downloads folder.
+.B \-\-full
+runs the full benchmark.
+.TP
+.B \-\-manifest
+Write SHA256SUMS in your models folder.
+.TP
+.B \-\-verify
+Check every model against SHA256SUMS; the exit status is 1 if any changed. With
+.BR \-\-online ,
+also compare with Hugging Face where a model's source is known.
+.TP
+.BI \-\-config " FILE"
+Use this settings file instead of the default.
+.TP
+.B \-\-launch
+Start the Strata engine right away, where it is installed.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH FILES
+.TP
+.I ~/.config/phosphor/config.toml
+Your settings. A mistake in it never stops Phosphor: the setting falls back to its default
+and Phosphor says which one.
+.TP
+.I ~/.local/share/phosphor/
+What Phosphor keeps: your choices, chats from paired devices, voices and speech models.
+.TP
+.I ~/Phosphor/models/
+Your models (.gguf files). Any folder can be added.
+.SH ENVIRONMENT
+.TP
+.B PHOSPHOR_LLAMA_SERVER
+The llama-server program to run, instead of the one Phosphor finds.
+.SH SEE ALSO
+.BR llama\-server (1)
+.PP
+https://github.com/The-Cate-Tech/phosphor

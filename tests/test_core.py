@@ -483,8 +483,12 @@ def test_whisper_load_failure_is_reported_with_the_reason():
 def test_starting_never_downloads_whisper_talking_does(monkeypatch):
     """The preload at startup loads Whisper only when its model is on disk; the first
     time you talk fetches it (what the SET UP screen promises)."""
-    from phosphor.plugins import stt_faster_whisper
+    from phosphor.plugins import stt_faster_whisper, stt_whispercpp
     made = []
+
+    def cached(yes: bool) -> None:  # whichever speech engine this system has
+        monkeypatch.setattr(stt_faster_whisper, "is_cached", lambda cfg: yes)
+        monkeypatch.setattr(stt_whispercpp, "is_cached", lambda cfg: yes)
 
     class Reg:
         def make_stt(self, cfg):
@@ -497,7 +501,7 @@ def test_starting_never_downloads_whisper_talking_does(monkeypatch):
     cfg = config.load(config.CONFIG_DIR / "does-not-exist.toml")
     cfg["tts"]["backend"] = "none"
     infos = []
-    monkeypatch.setattr(stt_faster_whisper, "is_cached", lambda cfg: False)
+    cached(False)
     eng = VoiceEngine(cfg, Reg(), Callbacks(info=infos.append), recorder_factory=FakeRecorder,
                       player=FakePlayer())
     try:
@@ -507,7 +511,7 @@ def test_starting_never_downloads_whisper_talking_does(monkeypatch):
         eng.ptt_press()  # talking: now it loads (and would download)
         assert _wait(lambda: eng.stt is not None) and made == ["stt"]
         eng.ptt_release()
-        monkeypatch.setattr(stt_faster_whisper, "is_cached", lambda cfg: True)
+        cached(True)
         eng2 = VoiceEngine(cfg, Reg(), Callbacks(), recorder_factory=FakeRecorder,
                            player=FakePlayer())
         try:

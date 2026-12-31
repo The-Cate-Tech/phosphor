@@ -11,7 +11,6 @@ Nothing private goes on it: no user or computer name, no paths.
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, \
     QRadialGradient
 
+from .. import statefile
 from .. import brand
 from . import theme
 from ..config import DATA_DIR
@@ -45,21 +45,18 @@ def downloads_dir() -> Path:
 
 def card_dir() -> Path:
     """Where a stats image goes: the folder you saved the last one to, else Downloads."""
-    try:
-        folder = Path(json.loads(STATE_PATH.read_text()).get("folder", ""))
-        if str(folder) not in ("", ".") and folder.is_dir():
-            return folder
-    except (OSError, ValueError, AttributeError):
-        pass
+    kept = statefile.read_json(STATE_PATH).get("folder")
+    if isinstance(kept, str) and kept.strip():
+        try:
+            if Path(kept).is_dir():
+                return Path(kept)
+        except (OSError, ValueError):  # a path the system refuses (a NUL in it)
+            pass
     return downloads_dir()
 
 
 def remember_dir(folder: Path) -> None:
-    try:
-        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        STATE_PATH.write_text(json.dumps({"folder": str(folder)}))
-    except OSError:
-        pass
+    statefile.save_json(STATE_PATH, {"folder": str(folder)})
 
 
 def default_name() -> str:

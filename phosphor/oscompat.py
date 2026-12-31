@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import signal
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -148,14 +149,39 @@ def uid() -> int:
     return os.getuid() if hasattr(os, "getuid") else 0
 
 
-def open_path(path: str | Path) -> None:
-    """Open a file or folder in the desktop's own program for it."""
+# what opens a file in the desktop's own program for it: xdg-open hands over to GNOME's or
+# KDE's opener by itself; the others are for a system without xdg-utils
+OPENERS = (["xdg-open"], ["gio", "open"], ["kde-open"], ["kde-open5"], ["exo-open"])
+
+
+def open_path(path: str | Path) -> bool:
+    """Open a file or folder in the desktop's own program for it. False when nothing on
+    this system could be started for it (the caller then shows the path instead)."""
     if WINDOWS:
-        os.startfile(str(path))  # noqa: S606 (the user's own file, by their click)
-        return
-    subprocess.Popen(["xdg-open", str(path)], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+        try:
+            os.startfile(str(path))  # noqa: S606 (the user's own file, by their click)
+        except OSError:
+            return False
+        return True
+    for cmd in OPENERS:
+        exe = shutil.which(cmd[0])
+        if not exe:
+            continue
+        try:
+            subprocess.Popen([exe, *cmd[1:], str(path)], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError:
+            continue
+        return True
+    try:  # last: Qt's own way (it needs a running app, which the window is)
+        from PySide6.QtCore import QCoreApplication, QUrl
+        from PySide6.QtGui import QDesktopServices
+        if QCoreApplication.instance() is not None:
+            return bool(QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))))
+    except ImportError:
+        pass
+    return False
 
 
 def quiet_consoles() -> None:

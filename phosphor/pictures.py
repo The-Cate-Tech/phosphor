@@ -40,6 +40,7 @@ from typing import Callable
 
 
 HF = "https://huggingface.co"
+from . import statefile
 from . import USER_AGENT, oscompat  # noqa: E402  (the one plain User-Agent)
 
 # ------------------------------------------------------------------ the engine
@@ -77,13 +78,28 @@ def server_binary(cfg: dict | None = None) -> Path | None:
         exe = engine_dir(backend) / "sd-server"
         if exe.is_file():
             return exe
-    return None
+    found = shutil.which("sd-server")  # one of your own, or your distribution's
+    return Path(found) if found else None
+
+
+def engine_refused() -> str:
+    """Why the picture engine can't be downloaded here ('' when it can): a distribution's
+    package fetches no programs."""
+    from . import howinstalled
+    if howinstalled.fetches_engines():
+        return ""
+    return (howinstalled.no_downloads_text("stable-diffusion.cpp")
+            + "Pictures work with an sd-server of your own: put it on your PATH, or name it "
+            "in config.toml, [pictures] command = \"/path/to/sd-server\" "
+            f"({SDCPP_PAGE})")
 
 
 def install_engine(backend: str = "vulkan", progress: Callable[[int, int], None] | None = None,
                    cancel: threading.Event | None = None, timeout: float = 60.0) -> Path:
     """Download the pinned sd.cpp release, check its SHA-256, unpack it. Returns sd-server.
     Raises OSError with a readable message."""
+    if engine_refused():
+        raise OSError(engine_refused())
     name, size, sha = SDCPP_ASSETS[backend]
     dest = engine_dir(backend)
     dest.mkdir(parents=True, exist_ok=True)
@@ -141,7 +157,9 @@ def _fetch(url: str, dest: Path, sha256: str, size: int, progress, cancel, timeo
         part.unlink(missing_ok=True)
         raise OSError(f"{dest.name} arrived damaged (its SHA-256 doesn't match the pinned "
                       "one), so it was deleted")
+    statefile.sync_file(part)
     part.replace(dest)
+    statefile.sync_folder(dest.parent)
 
 
 def missing_libraries(exe: Path) -> list[str]:
@@ -569,7 +587,7 @@ def unfold_comfy(path: Path, backup: Path) -> int:
     exactly (a folded quantised tensor whose rows don't fit its blocks)."""
     import struct
 
-    import gguf
+    from .gguf_info import QUANT_SIZES
     kvs, tensors, data_start, align, version = _header(path)
     shapes = {k[len(ORIG_SHAPE):]: list(v) for k, _, v in kvs if k.startswith(ORIG_SHAPE)}
     if not shapes:
@@ -590,7 +608,10 @@ def unfold_comfy(path: Path, backup: Path) -> int:
         if have != need:
             raise ValueError(f"{t['name']}: {t['dims']} doesn't hold {want}")
         if t["type"] not in _FLOAT_TYPES:
-            block = gguf.GGML_QUANT_SIZES[gguf.GGMLQuantizationType(t["type"])][0]
+            if t["type"] not in QUANT_SIZES:
+                raise ValueError(f"{t['name']}: a tensor type this Phosphor doesn't know "
+                                 f"({t['type']})")
+            block = QUANT_SIZES[t["type"]][0]
             if dims[0] % block:
                 raise ValueError(f"{t['name']}: rows of {dims[0]} don't fit its quant blocks")
         name = t["name"].encode()
@@ -982,11 +1003,9 @@ def save(data: bytes, ext: str, prompt: str, where: Path, settings: dict) -> Pat
         while path.exists():
             path = where / f"{stem}-{n}{ext}"
             n += 1
-        tmp = path.with_name("." + path.name + ".part")
-        tmp.write_bytes(data)
-        tmp.replace(path)
+        statefile.write(path, data)
     side = path.with_suffix(path.suffix + ".json")
-    side.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    statefile.write_json(side, settings, indent=2)
     return path
 
 
@@ -1007,23 +1026,37 @@ def gallery(where: Path, limit: int = 500) -> list[Path]:
 
 
 def settings_of(path: Path) -> dict:
-    side = path.with_suffix(path.suffix + ".json")
+    return statefile.read_json(path.with_suffix(path.suffix + ".json"))
+
+
+def to_trash(p: Path) -> bool:
+    """Move one file into the desktop's trash. Qt does it itself, the same way on GNOME,
+    KDE and Windows; gio is asked where Qt can't (a folder with no trash of its own)."""
     try:
-        return json.loads(side.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+        from PySide6.QtCore import QFile
+        if QFile.moveToTrash(str(p)) and not p.exists():
+            return True
+    except (ImportError, RuntimeError):
+        pass
+    gio = shutil.which("gio")
+    if gio and p.exists():
+        try:
+            r = subprocess.run([gio, "trash", str(p)], capture_output=True, timeout=15,
+                               stdin=subprocess.DEVNULL)
+        except (subprocess.TimeoutExpired, OSError):
+            return False
+        return r.returncode == 0 and not p.exists()
+    return False
 
 
 def delete(path: Path, trash: bool = True) -> None:
-    """Into the desktop's trash when there is one (gio), else removed. The .json too."""
+    """Into the desktop's trash when there is one, else removed. The .json too."""
     side = path.with_suffix(path.suffix + ".json")
     for p in (path, side):
         if not p.exists():
             continue
-        if trash and shutil.which("gio"):
-            r = subprocess.run(["gio", "trash", str(p)], capture_output=True, timeout=15)
-            if r.returncode == 0:
-                continue
+        if trash and to_trash(p):
+            continue
         p.unlink(missing_ok=True)
 
 

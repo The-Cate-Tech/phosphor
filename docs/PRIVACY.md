@@ -21,16 +21,33 @@ A model reaches the network in exactly two ways, and Phosphor shows both:
 | Web search | DuckDuckGo (`html.duckduckgo.com`), or your own SearXNG; Wikipedia's search if DuckDuckGo refuses | the model searches (TOOLS on) |
 | Wikipedia | `en.wikipedia.org` | the model looks up a topic (TOOLS on) |
 | Vatican documents | `www.vatican.va`: its document lists (kept a week on this computer) and the document opened; the search engine when nothing on the lists matches | the model asks for a Church document (TOOLS on) |
-| Read web pages | the site of the link the model picks | the model opens a page (TOOLS on) |
+| Read web pages | the site of the link the model picks; never this computer, your home network or your tailnet (below) | the model opens a page (TOOLS on) |
 | Model downloads | `huggingface.co` | `/get`, PICK FOR ME, picture models you choose |
-| Voices and Whisper | `huggingface.co` | `/setup`, `/voice` downloads, the installer; Whisper fetches its model the first time you talk if Phosphor doesn't keep a copy (`/whisper` says which) |
+| Voices and Whisper | `huggingface.co` | `/setup`, `/voice` downloads, the installer; Whisper (faster-whisper or whisper.cpp, whichever this copy has) fetches its model the first time you talk if Phosphor doesn't keep a copy (`/whisper` says which) |
 | llama.cpp updates | `github.com`; `api.github.com` for the checksum of the release you asked for | `/llama update`, or the daily check if you switched it on (off by default) |
-| Phosphor updates | `github.com`: where `/releases/latest` points, then the release's AppImage, `SHA256SUMS` and signature | you click the version in the status bar's corner, or type `/update`. Never on its own |
+| The picture engine (stable-diffusion.cpp) | `github.com` | the first picture on CH6 asks whether to fetch it; only after your yes |
+| Phosphor updates, the AppImage and copies from the repository | `github.com`: where `/releases/latest` points, then the release's AppImage, `SHA256SUMS` and signature | you click the version in the status bar's corner, or type `/update`. Never on its own |
+| Phosphor updates, a Phosphor installed as a package (RPM) | nowhere, when this PC's software service (PackageKit) answers: it reads the lists it already has. Where it can't be asked, `dnf` fetches the indexes of the repositories this PC uses from their servers, as `dnf check-update` does. Never GitHub, and nothing is installed | the same click. Never on its own |
 | Phosphor Link | listens on your Tailscale address only | while `/link` is on; it never connects out |
 | SearXNG setup | the container registry Podman uses | `scripts/setup-searxng.sh`, when you run it |
 
 Nothing else. No telemetry, no crash reports, no update checks you didn't ask for, no
 account.
+
+**In a distribution's own package** (Fedora's way, 0.21.0) the llama.cpp and picture
+engine rows don't exist: programs come from the distribution, and Phosphor downloads none.
+
+**Proxies (0.21.0).** What you type goes to the model's engine. When that engine is on this
+computer, your home network or your tailnet, Phosphor connects to it directly, whatever
+`http_proxy` says: a prompt is never handed to a proxy to deliver to your own machine.
+Downloads and the web tools use the system's proxy when one is set, and a model at a
+provider on the internet does too.
+
+**The web tools and your own machines (0.21.0).** A page the model reads can tell it to
+open another address. Phosphor refuses addresses on this computer, your home network, and
+tailnet or VPN ranges, and connects only to the address it checked, so a name that answers
+"public" once and "127.0.0.1" the next time gets nowhere. Through a proxy, the proxy looks
+names up itself; the check is then made on the name's address as this computer sees it.
 
 ## The other Phosphor apps (0.20.0)
 

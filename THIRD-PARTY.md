@@ -61,6 +61,14 @@ Since 0.18.7 it also carries libxcb-cursor (xcb-util-cursor, MIT; its copyright 
 in `usr/share/doc/phosphor/licenses/libxcb-cursor/`), which Qt needs to open a window on
 X11 and which some Debian, Ubuntu and Mint installs lack.
 
+**The package for Fedora (0.21.0) carries none of the above.** It is Phosphor's own code and
+the four fonts Fedora doesn't have (VT323, Share Tech Mono, Creepster, Nosifer; OFL-1.1),
+and it uses Fedora's packages for everything else, under the licences Fedora lists for
+them. Three of those are parts the other packages don't use: **pywhispercpp** with
+**whisper.cpp** (MIT) in place of faster-whisper and CTranslate2, **qrcode** (BSD-3-Clause)
+in place of segno, and Fedora's **llama-cpp** (MIT) in place of a fetched llama.cpp.
+Phosphor ships none of the three; its code uses them when they are installed.
+
 ## In the phone apps
 
 Phosphor Link and Phosphor U have their own repositories since 0.18.6; each lists the

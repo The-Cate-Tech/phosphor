@@ -158,17 +158,94 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _number(value):
+    """A number written as a word in config.toml ("12", "0.7"): the number; else None."""
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            try:
+                return float(value)
+            except ValueError:
+                return None
+    return None
+
+
+def _kind(default) -> str:
+    return ("a table" if isinstance(default, dict) else
+            "true or false" if isinstance(default, bool) else
+            "a number" if isinstance(default, int | float) else
+            "a list" if isinstance(default, list) else "text in quotes")
+
+
+def _fitting(user: dict, defaults: dict, problems: list[str], where: str = "") -> dict:
+    """The part of the user's settings that can be used: a value of the wrong kind (text
+    where a table or a number belongs...) is left out and named in `problems`, so one slip
+    in config.toml costs that one setting, not the start. Settings Phosphor doesn't know
+    (a plugin's, a newer version's) pass through untouched."""
+    out = {}
+    for key, value in user.items():
+        name = f"{where}{key}"
+        if key not in defaults:
+            out[key] = value
+            continue
+        default = defaults[key]
+        if isinstance(default, dict):
+            if isinstance(value, dict):
+                out[key] = _fitting(value, default, problems, f"{name}.")
+                continue
+        elif isinstance(default, bool):
+            if isinstance(value, bool):
+                out[key] = value
+                continue
+        elif isinstance(default, int | float):
+            if isinstance(value, int | float) and not isinstance(value, bool):
+                out[key] = value
+                continue
+            if _number(value) is not None:
+                out[key] = _number(value)
+                continue
+        elif isinstance(default, list):
+            if isinstance(value, list):
+                out[key] = value
+                continue
+        elif isinstance(default, str):
+            # "auto" settings also take a number (cpu_threads = 4)
+            if isinstance(value, str) or (isinstance(value, int | float)
+                                          and not isinstance(value, bool)):
+                out[key] = value
+                continue
+        else:
+            out[key] = value
+            continue
+        problems.append(f"{name} should be {_kind(default)}; using {default!r} instead")
+    return out
+
+
 def load(path: Path | None = None) -> dict:
-    """Return defaults merged with the user's config file, if it exists."""
+    """Return defaults merged with the user's config file, if it exists. A file that can't
+    be read, or a setting of the wrong kind, never stops Phosphor: the defaults stand in,
+    and cfg["_problems"] says in sentences what was wrong (shown at the start and by
+    phosphor --check)."""
     path = path or CONFIG_PATH
     cfg = copy.deepcopy(DEFAULTS)
+    problems: list[str] = []
     if path.exists():
-        with open(path, "rb") as fh:
-            cfg = _merge(cfg, tomllib.load(fh))
+        try:
+            with open(path, "rb") as fh:
+                user = tomllib.load(fh)
+        except (OSError, ValueError) as exc:  # a TOML or text error is a ValueError
+            why = getattr(exc, "strerror", None) or str(exc) or type(exc).__name__
+            problems.append(f"{path} can't be read ({why}). Phosphor is running on its "
+                            "default settings until that is fixed; nothing in the file "
+                            "was changed")
+            user = {}
+        cfg = _merge(cfg, _fitting(user, DEFAULTS, problems))
     cfg["tts"]["piper_voice"] = os.path.expanduser(cfg["tts"]["piper_voice"])
     from . import whisper_models  # /whisper's choice outranks config.toml's [stt] model
     cfg["stt"]["model"] = whisper_models.chosen(cfg)
     cfg["_path"] = str(path)
+    cfg["_problems"] = problems
     return cfg
 
 

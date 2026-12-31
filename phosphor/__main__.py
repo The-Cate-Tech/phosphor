@@ -20,7 +20,11 @@ def _fetch_hint(what: str) -> str:
     """How to get what is missing: the AppImage's first-start SET UP (or /setup), or
     install.sh for an install from source."""
     from . import howinstalled
-    if howinstalled.self_contained():  # the RPM and the AppImage fetch it on the first start
+    if howinstalled.system_build() and "llama" in what:  # the distribution's own llama.cpp
+        return f"sudo dnf install {howinstalled.engine_package()} ({what})"
+    if howinstalled.self_contained() or howinstalled.system_build():
+        # the RPMs and the AppImage fetch it on the first start (voices; the engine too,
+        # except in a distribution's package)
         return f"start Phosphor and press SET UP, or /setup ({what})"
     return f"run install.sh again ({what})"
 
@@ -38,14 +42,17 @@ def check(cfg: dict) -> int:
 
     print(f"Phosphor {__version__} by Cate-Tech  config: {cfg['_path']}"
           f"{'' if Path(cfg['_path']).exists() else ' (not created yet, using defaults)'}\n")
+    for problem in cfg.get("_problems") or []:
+        line(False, "settings", problem)
     for mod, label in (("PySide6", "Qt GUI (PySide6)"), ("pyte", "terminal emulator"),
                        ("numpy", "numpy")):
         line(importlib.util.find_spec(mod) is not None, label)
 
-    stt = cfg["stt"]["backend"]
-    if stt == "faster-whisper":
-        line(importlib.util.find_spec("faster_whisper") is not None, "whisper (STT)",
-             f"{cfg['stt']['model']} on {cfg['stt']['device']}")
+    from .plugins import STT_MODULES, stt_backend, stt_missing
+    stt = stt_backend(cfg)
+    if stt in STT_MODULES:
+        line(not stt_missing(stt), "whisper (STT)",
+             stt_missing(stt) or f"{stt}: {cfg['stt']['model']} on {cfg['stt']['device']}")
     tts = cfg["tts"]["backend"]
     if tts in ("kokoro", "piper"):
         from . import voices
@@ -184,11 +191,16 @@ def check(cfg: dict) -> int:
         cuda = ctranslate2.get_cuda_device_count() > 0
     except Exception:
         cuda = False
-    device, idx = hardware.whisper_placement(hw, str(cfg["stt"]["device"]), cuda_ok=cuda)
-    where = f"GPU {idx}" if device == "cuda" else \
-        f"CPU, {hardware.cpu_threads(hw, cfg['stt']['cpu_threads'])} threads"
-    line(True, "whisper runs on", where + ("" if cuda or not hw.gpus or len(hw.gpus) < 2
-                                           else "  (install.sh --gpu-whisper to use a spare GPU)"))
+    if stt == "whisper.cpp":
+        line(True, "whisper runs on",
+             f"CPU, {hardware.cpu_threads(hw, cfg['stt']['cpu_threads'])} threads (whisper.cpp)")
+    else:
+        device, idx = hardware.whisper_placement(hw, str(cfg["stt"]["device"]), cuda_ok=cuda)
+        where = f"GPU {idx}" if device == "cuda" else \
+            f"CPU, {hardware.cpu_threads(hw, cfg['stt']['cpu_threads'])} threads"
+        line(True, "whisper runs on", where + (
+            "" if cuda or not hw.gpus or len(hw.gpus) < 2
+            else "  (install.sh --gpu-whisper to use a spare GPU)"))
     if strata or (cfg["strata"].get("command") or "auto") != "auto":
         print(f"\nPicking Strata under MODEL will run:\n  {config.strata_command(cfg, hw)}")
     tools_on = [k for k in ("web_search", "wikipedia", "vatican", "read_page")
@@ -462,7 +474,11 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Phosphor")
     # the RPM's menu entry is named after the app ID, so GNOME matches the window to it
-    app.setDesktopFileName(os.environ.get("PHOSPHOR_DESKTOP_ID") or "phosphor")
+    from . import howinstalled
+    # the name of the menu entry, so the desktop shows this window under its icon: the
+    # Phosphor repository's launcher names it; a distribution's package has no launcher
+    app.setDesktopFileName(os.environ.get("PHOSPHOR_DESKTOP_ID") or (
+        howinstalled.DESKTOP_ID if howinstalled.kind() == howinstalled.RPM else "phosphor"))
     from . import journal
     journal.install_hooks()  # errors nothing caught go to crashes.log, for /bug
     win = MainWindow(cfg, load_registry(config.CONFIG_DIR / "plugins"), launch=args.launch)

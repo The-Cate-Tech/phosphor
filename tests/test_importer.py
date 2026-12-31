@@ -5,6 +5,8 @@
 import json
 import os
 
+import pytest
+
 from phosphor import importer
 
 
@@ -145,7 +147,7 @@ def test_two_models_sharing_one_mmproj_move_without_a_failure(tmp_path):
 
 
 def test_fast_header_reader_matches_the_reference_reader(tmp_path):
-    import gguf
+    gguf = pytest.importorskip("gguf")
 
     from make_gguf import write_tiny
     from phosphor import gguf_info
@@ -158,3 +160,73 @@ def test_fast_header_reader_matches_the_reference_reader(tmp_path):
     assert fast.fields["general.architecture"].contents() == arch
     assert fast.fields[f"{arch}.block_count"].contents() == \
            ref.fields[f"{arch}.block_count"].contents()
+
+
+def test_a_move_to_another_drive_never_leaves_half_a_model(tmp_path, monkeypatch):
+    """Across drives a move is a copy: it went straight to the model's name, so a full disk
+    or a power cut left a cut-off file there that looked like a model. Now the bytes take
+    the name only when they are all there (0.21.0)."""
+    import errno
+    src = tmp_path / "a" / "model.gguf"
+    gguf(src, 4096)
+    dst = tmp_path / "b" / "model.gguf"
+    dst.parent.mkdir()
+
+    def other_drive(a, b):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(importer.os, "rename", other_drive)
+    seen = []
+    real_copy = importer.shutil.copyfile
+
+    def copy(a, b):
+        seen.append(str(b))
+        return real_copy(a, b)
+
+    monkeypatch.setattr(importer.shutil, "copyfile", copy)
+    importer._transfer(src, dst, "move")
+    assert dst.read_bytes()[:4] == b"GGUF" and not src.exists()
+    assert seen == [str(dst.parent / ".model.gguf.part")]      # never the model's own name
+    assert [p.name for p in dst.parent.iterdir()] == ["model.gguf"]
+    # the disk fills up halfway: the original stays, nothing is left under the name
+    gguf(src, 4096)
+    dst.unlink()
+
+    def full(a, b):
+        open(b, "wb").write(b"GG")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(importer.shutil, "copyfile", full)
+    with pytest.raises(OSError):
+        importer._transfer(src, dst, "move")
+    assert src.exists() and list(dst.parent.iterdir()) == []
+    with pytest.raises(OSError):
+        importer._transfer(src, dst, "copy")
+    assert src.exists() and list(dst.parent.iterdir()) == []
+    # a real problem (not "another drive") is said, not worked around
+    monkeypatch.setattr(importer.os, "rename",
+                        lambda a, b: (_ for _ in ()).throw(PermissionError(13, "denied")))
+    with pytest.raises(PermissionError):
+        importer._transfer(src, dst, "move")
+
+
+def test_undo_still_works_when_the_log_ends_mid_line(tmp_path):
+    """The log is written just before each file moves. A power cut there leaves a last
+    line cut short, and that one line used to make undo find nothing at all."""
+    lms = lmstudio_tree(tmp_path / "lms")
+    folder = tmp_path / "Phosphor" / "models"
+    log = tmp_path / "imports.jsonl"
+    res = importer.run(importer.plan(importer.find_lmstudio([lms]), folder, "move"),
+                       log_path=log)
+    assert res["done"] >= 1 and not res["failed"]
+    with open(log, "a") as f:
+        f.write('{"batch": "' + res["batch"] + '", "mode": "move", "src": "/x/y.gg')  # cut
+    with open(log, "a") as f:
+        f.write('\n[1, 2]\n"word"\n{"batch": 5}\n\x00\x01\n')                          # junk
+    batch, rows = importer.last_batch(log)
+    assert batch == res["batch"] and rows
+    back = importer.undo(log)
+    assert back["batch"] == res["batch"] and back["restored"] >= 1 and not back["failed"]
+    assert (lms / "unsloth" / "Big-GGUF" / "Big-Q4_K_M-00002-of-00002.gguf").exists()
+    assert importer.undo(log)["batch"] == ""          # undone already, and the log is whole
+    assert all(json.loads(line)["undone"] for line in log.read_text().splitlines())

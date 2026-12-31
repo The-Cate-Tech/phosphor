@@ -1,0 +1,43 @@
+{
+ "active": "Tiny Q4",
+ "folders": [
+  "~/Phosphor/models",
+  "/mnt/models"
+ ],
+ "sources": [
+  "phosphor",
+  "lmstudio",
+  "strata",
+  "other"
+ ],
+ "strata_mtp": "auto",
+ "profiles": [
+  {
+   "name": "Tiny Q4",
+   "url": "http://127.0.0.1:8083",
+   "model": "tiny",
+   "kind": "llamacpp",
+   "source": "saved",
+   "persona": "custom",
+   "system_prompt": "Be brief.",
+   "temperature": 0.6,
+   "top_p": 0.9,
+   "max_tokens": 700,
+   "tools": true,
+   "reasoning": false,
+   "extra": {
+    "min_p": 0.05
+   },
+   "path": "/mnt/models/tiny-Q4_K_M.gguf",
+   "size_gb": 0.4,
+   "context": 8192,
+   "device": "auto"
+  },
+  {
+   "name": "Remote",
+   "url": "http://100.101.102.103:8765/v1",
+   "kind": "openai",
+   "api_key": "k"
+  }
+ ]
+}

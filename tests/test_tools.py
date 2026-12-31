@@ -23,6 +23,10 @@ def web(monkeypatch):
     monkeypatch.setattr(tools, "DDG_LITE", f"{base}/ddg/lite/")
     monkeypatch.setattr(tools, "WIKI_API", f"{base}/wiki/api.php")
     monkeypatch.setattr(tools, "VATICAN_HOSTS", ("127.0.0.1",))
+    # vatican.va's own lists are a stand-in too (empty: the search finds the documents).
+    # Without this the tests that read a document read the real site when it could be
+    # reached, and failed when it couldn't.
+    monkeypatch.setattr(tools, "vatican_index", lambda timeout=12.0: [])
     yield base
     srv.shutdown()
 
@@ -427,6 +431,9 @@ def test_a_429_is_tried_again_once_after_the_wait_the_site_asks_for(monkeypatch)
             raise urllib.error.HTTPError(req.full_url, 429, "Too Many", h, None)
         return Resp()
     monkeypatch.setattr(tools._opener, "open", fake_open)
+    # the name stands for a public address here; no name server is asked
+    monkeypatch.setattr(tools, "_addresses", lambda host, port: [
+        (2, 1, 6, "", ("93.184.215.14", port))])
     monkeypatch.setattr(tools.time, "sleep", lambda s: slept.append(s))
     _, text = tools.fetch("https://en.wikipedia.org/w/api.php?x=1")
     assert text == '{"ok": 1}' and len(calls) == 2 and slept == [1.0]

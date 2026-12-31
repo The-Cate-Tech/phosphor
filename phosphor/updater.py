@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from . import statefile
 from . import USER_AGENT, __version__
 
 REPO = "The-Cate-Tech/phosphor"
@@ -272,6 +273,12 @@ def apply(version: str, target: Path, *, progress: Progress | None = None,
     """Download release `version`, check it, and put it where `target` (the running
     AppImage) is, keeping the old file as TARGET.old. Returns a line on how it was checked.
     Raises UpdateError, leaving target untouched, when anything fails."""
+    from . import howinstalled
+    if howinstalled.kind() == howinstalled.RPM:
+        # nothing here may replace files a package owns: the window never asks for this
+        # in a package, and if anything else ever does, it is refused here too
+        raise UpdateError("this Phosphor was installed as a package: it updates through "
+                          "your software app or dnf, never by downloading itself")
     if use_key and key is None:
         key = load_key()
     base = f"{RELEASES}/download/v{version}"
@@ -302,13 +309,26 @@ def apply(version: str, target: Path, *, progress: Progress | None = None,
         else:
             how += "; this Phosphor has no release key, so no signature was checked"
         new.chmod(0o755)
+        statefile.sync_file(new)  # on the disk before it takes the running file's place
         old = target.with_name(target.name + ".old")
-        os.replace(target, old)
         try:
+            # the old file gets its second name first, so the swap is one step and there
+            # is no moment (a power cut, a crash) with nothing at the AppImage's place
+            old.unlink(missing_ok=True)
+            os.link(target, old)
+            linked = True
+        except OSError:  # a file system without links (a USB stick): the two-step way
+            linked = False
+        if linked:
             os.replace(new, target)
-        except OSError:
-            os.replace(old, target)
-            raise
+        else:
+            os.replace(target, old)
+            try:
+                os.replace(new, target)
+            except OSError:
+                os.replace(old, target)
+                raise
+        statefile.sync_folder(target.parent)
     except BaseException:
         new.unlink(missing_ok=True)
         raise
