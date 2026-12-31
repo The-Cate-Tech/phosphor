@@ -137,12 +137,14 @@ def test_ch8_is_a_channel_with_text_of_its_own(app, win, home):
     # the eight buttons fit under the screen: shortened to CH1..CH8 when it's narrow
     wide = [label for _n, label, _r in win.term._channel_buttons()]
     assert max(r.right() for _n, _l, r in win.term._channel_buttons()) < win.term.width() - 52
-    size = win.term.size()
-    win.term.resize(win.term.minimumWidth(), size.height())
-    narrow = win.term._channel_buttons()
+    least = win.term.minimumWidth()
+    win.term.width = lambda: least  # as wide as the smallest screen, without resizing it
+    try:
+        narrow = win.term._channel_buttons()
+    finally:
+        del win.term.width
     assert [label for _n, label, _r in narrow] == [f"CH{i}" for i in range(1, 9)]
-    assert max(r.right() for _n, _l, r in narrow) < win.term.minimumWidth() - 52
-    win.term.resize(size)
+    assert max(r.right() for _n, _l, r in narrow) < least - 52
     assert "CH8 CAST" in wide or wide[-1] == "CH8"
     # the picker covers the glass, and leaves when the channel does
     assert win.cast.picker.geometry() == win.term._inner_rect().toAlignedRect()

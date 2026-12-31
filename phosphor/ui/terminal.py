@@ -745,7 +745,7 @@ class CRTTerminal(QWidget):
             # the slow part, so it waits until the window stops changing size.
             self.chat_screen.resize(rows - 1, cols)
             _history_screen_init(self.chat_screen, rows - 1)
-            for scr in self.page_screens.values():
+            for scr in list(self.page_screens.values()):  # a page can be added meanwhile
                 scr.resize(rows, cols)
                 _history_screen_init(scr, rows)
             self._clear_selection()
