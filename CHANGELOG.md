@@ -15,6 +15,10 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
+## Unreleased
+
+- **Check for updates gives a real answer.** It asked `dnf`, which silently skips the signed Phosphor repository when an ordinary account runs it, and then said "the newest". It now asks the system's package service (PackageKit, the one behind GNOME Software and KDE Discover) first and dnf only where that isn't running, and it never calls a skipped repository "the newest". With an update waiting it opens Discover on KDE and GNOME Software elsewhere.
+
 ## 0.20.0 (2026-12-30): the other Phosphor apps, and a cast to talk to
 
 **The model can use the other Phosphor apps on this PC.**

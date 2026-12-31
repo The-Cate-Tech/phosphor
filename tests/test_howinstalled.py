@@ -123,6 +123,7 @@ def test_rpm_check_reads_dnf(monkeypatch):
         return answers.pop(0)
 
     answers = [(100, "\nphosphor-local-ai.x86_64   0.19.2-1.el10   phosphor\n", "")]
+    monkeypatch.setattr(howinstalled, "_ask_packagekit", lambda *a, **k: (False, None))
     monkeypatch.setattr(howinstalled, "_dnf_check", lambda a, t: fake(a, t, answers))
     assert howinstalled.rpm_newer_version() == "0.19.2"
     assert "--enablerepo=phosphor" in calls[0]
@@ -142,7 +143,32 @@ def test_rpm_check_reads_dnf(monkeypatch):
 
 
 def test_rpm_check_without_dnf(monkeypatch):
+    monkeypatch.setattr(howinstalled, "_ask_packagekit", lambda *a, **k: (False, None))
     import shutil as _sh
     monkeypatch.setattr(_sh, "which", lambda name: None)
     with pytest.raises(howinstalled.RpmCheckError, match="dnf"):
         howinstalled.rpm_newer_version()
+
+def test_update_check_asks_packagekit_first(monkeypatch):
+    """The suite's rule (SOFTWARE-MANAGERS.md in phosphor-packages): PackageKit, then dnf."""
+    h = howinstalled
+    pkg = h.PACKAGE
+    assert h.read_packagekit(5, "There are no updates available at this time.\n") == (True, None)
+    assert h.read_packagekit(0, f"Results:\nAvailable    {pkg}-1:0.9.1-1.el10.x86_64 (phosphor)\n") == (True, "0.9.1")
+    # other packages' updates, and one that only starts with our name, aren't ours
+    assert h.read_packagekit(0, f"Security bash-5.2-1.el10.x86_64 (baseos)\nAvailable {pkg}-extras-1.0-1.noarch (x)\n") == (True, None)
+    assert h.read_packagekit(7, "") == (False, None)      # PackageKit not running: dnf gets the question
+    monkeypatch.setattr(h, "_ask_packagekit", lambda *a, **k: (True, "0.9.1"))
+    assert h.rpm_newer_version() == "0.9.1"
+
+
+def test_a_repository_dnf_skipped_is_never_the_newest(monkeypatch):
+    h = howinstalled
+    assert h.dnf_skipped("Importing GPG key 0xA53D7305:\n") and h.dnf_skipped("Ignoring repositories: phosphor")
+    assert not h.dnf_skipped("")
+    monkeypatch.setattr(h, "_ask_packagekit", lambda *a, **k: (False, None))
+    monkeypatch.setattr(h.shutil if hasattr(h, "shutil") else __import__("shutil"), "which", lambda p: "/usr/bin/" + p)
+    monkeypatch.setattr(h, "_dnf_check", lambda a, t: (0, "", "Importing GPG key 0xA53D7305:\n"))
+    with pytest.raises(h.RpmCheckError, match="from this account"):
+        h.rpm_newer_version()
+

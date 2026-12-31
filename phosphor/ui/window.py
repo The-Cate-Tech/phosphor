@@ -2884,7 +2884,7 @@ class MainWindow(QMainWindow):
         self._rpm_newer = newer
         self._set_version_text(f"↑ v{newer}", fresh=True,
                                tip=f"Phosphor Local AI {newer} is ready (you have {__version__}). "
-                                   "Click to open GNOME Software's Updates.")
+                                   "Click to open your software app's Updates.")
         if then_install:
             self.offer_update()
         else:
@@ -2898,10 +2898,10 @@ class MainWindow(QMainWindow):
             if self._update_state != "fresh":
                 self.check_for_update(then_install=True)
             elif howinstalled.open_software_updates():
-                self.commands.say("Opened GNOME Software's Updates: Phosphor Local AI is in the "
+                self.commands.say("Opened your software app's Updates: Phosphor Local AI is in the "
                                   "list. Restart Phosphor after it updates.")
             else:
-                self.commands.say("GNOME Software isn't installed here. In a terminal: "
+                self.commands.say("No software app was found here. In a terminal: "
                                   f"sudo dnf upgrade {howinstalled.PACKAGE}")
             return
         c = self._update_check

@@ -420,3 +420,11 @@ real screen, GLASS and SYNTHWAVE by eye.
 - [ ] `/testlog ok` (or `partial` / `fail` with a note) before closing, or next start.
 - [ ] Anything odd: `/copy raw` for a model problem, `/copy stats` and `/copy log` for an
       engine problem, and keep them with the note.
+
+## The update check after the change of 2026-12-30 (not released)
+
+By Claude, in a cloud container. Dennis has not tested it.
+
+- Tested: its tests for reading PackageKit's and dnf's answers pass (tests/test_howinstalled.py, 9 of 9).
+- Tested with Phosphor Mic, not with Phosphor Local AI: the two commands themselves, on Rocky 10.3 as an ordinary account with a signed test repository offering a newer version. `pkcon -p get-updates` reported it; `dnf -q --assumeno check-update` exited with 0 and reported nothing.
+- Not tested: the button clicked in Phosphor Local AI's window; opening Discover on KDE; Fedora. No RPM was built from this change.
