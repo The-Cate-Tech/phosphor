@@ -18,10 +18,16 @@ def _settle(app):
 
 
 @pytest.fixture
-def home(tmp_path, monkeypatch):
+def home(request, tmp_path, monkeypatch):
     from phosphor.ui import window as window_mod
     monkeypatch.setattr(story, "DATA_DIR", tmp_path)
     monkeypatch.setattr(window_mod, "DATA_DIR", tmp_path)
+    if "win" in request.fixturenames:
+        # A first start greets on CH2 a moment (0.3 s) after the window opens. Let it, or it
+        # takes the screen back from CH8 in the middle of a test: it did on GitHub's runner
+        # with 0.21.0's first push, where the timing fell that way for the first time.
+        from PySide6.QtWidgets import QApplication
+        assert pump(QApplication.instance(), lambda: (tmp_path / "welcomed").exists(), 10)
     return tmp_path
 
 

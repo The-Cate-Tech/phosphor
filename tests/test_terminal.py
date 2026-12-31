@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dennis Godowsky
 import os
+import re
 import time
 
 import pytest
@@ -80,6 +81,23 @@ def test_exit_detected_even_if_background_child_holds_pty(app):
     assert "started" in _text(term)
 
 
+def _ended(pid: int, wait: float = 3.0) -> bool:
+    """No longer running: gone, or ended and waiting to be collected. In a container with no
+    init (GitHub's, some build systems') nobody collects an orphan, and it stays in the
+    process table for good, so "is it still listed" would be the wrong question."""
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as f:
+                state = f.read().rsplit(")", 1)[1].split()[0]
+        except (OSError, IndexError):
+            return True
+        if state in "ZX":
+            return True
+        time.sleep(0.05)
+    return False
+
+
 @pytest.mark.parametrize("under_nohup", [False, True])
 def test_closing_the_shell_stops_what_it_ran(app, under_nohup):
     """CLOSE SHELL hangs up, as closing a terminal window does. Phosphor started with
@@ -93,16 +111,14 @@ def test_closing_the_shell_stops_what_it_ran(app, under_nohup):
         term.resize(600, 400)
         finished = []
         term.process_finished.connect(finished.append)
-        term.run("echo up; sleep 60 & wait")
-        assert _pump(app, term, lambda t: "up" in _text(t)), _text(term)
-        sleeper = term.proc.pid
+        term.run("sleep 60 & echo child:$!:; wait")
+        started = []
+        assert _pump(app, term, lambda t: started.extend(re.findall(r"child:(\d+):", _text(t)))
+                     or bool(started)), _text(term)
         term.terminate()
         assert _pump(app, term, lambda t: bool(finished), timeout=5.0), "it ran on"
         assert finished == [128 + signal.SIGHUP]
-        with pytest.raises(ProcessLookupError):  # the sleep it started is gone with it
-            for _ in range(50):
-                os.killpg(sleeper, 0)
-                time.sleep(0.05)
+        assert _ended(int(started[0])), "the sleep it started ran on"
     finally:
         signal.signal(signal.SIGHUP, before)
 

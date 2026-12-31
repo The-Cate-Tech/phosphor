@@ -431,6 +431,7 @@ def test_out_of_memory_retries_with_fit_then_a_shorter_context(fake_server, tmp_
     llamacpp.stop_current()
 
 
+@pytest.mark.linux_only  # a distribution's /usr/bin and /usr/lib64
 def test_a_systems_own_llama_server_is_found_and_its_kind_read(tmp_path, monkeypatch):
     """Fedora's package (0.21.0): /usr/bin/llama-server with its libraries in /usr/lib64,
     found on the PATH when Phosphor has no copy of its own."""
