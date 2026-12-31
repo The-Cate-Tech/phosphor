@@ -79,8 +79,12 @@ def test_every_face_draws_at_every_size_and_moves(app):
             assert img.pixelColor(0, 0).alpha() == 0  # a round face: the corners stay clear
         assert shot(m.id, 120, 0.6) != shot(m.id, 120, 1.5)  # it moves
         assert shot(m.id, 120, 0.6) != shot(m.id, 120, 0.6, talking=True)  # its mouth too
-    castview.draw(QPainter(QImage(4, 4, QImage.Format_ARGB32)), "nobody", QRectF(0, 0, 4, 4),
-                  castview.pose(0))  # an unknown id draws nothing, and doesn't fail
+    blank = QImage(8, 8, QImage.Format_ARGB32)  # an unknown id draws nothing, and doesn't fail
+    blank.fill(0)
+    p = QPainter(blank)
+    castview.draw(p, "nobody", QRectF(0, 0, 8, 8), castview.pose(0))
+    p.end()
+    assert blank.pixelColor(4, 4).alpha() == 0
 
 
 def test_the_picker_chooses_with_the_keys_and_the_mouse(app):
