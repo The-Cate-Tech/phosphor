@@ -10,16 +10,23 @@ warning before every link, and CH7 showing and searching the guides of the insta
 [docs/APPS.md](APPS.md) is how it works. Still open from Dennis's two requests (2026-12-29
 and 2026-12-30):
 
-1. **A guide in every app.** Only Share ships one. Doctor, Rewind, Disk and Shield come
+1. **A guide in every app.** Share and Show ship one. Doctor, Rewind, Disk and Shield come
    first, because the model can already use them. Local AI reads whatever is there, so
    nothing waits for the last app.
 2. **The measurement.** Done when: with three apps installed, a small model (about 4B)
    answers twenty how-to questions from their guides without inventing a button, and says so
    when a guide doesn't have the answer. `scripts/guides-dataset.py` makes the questions; it
    needs a real model and three guides. Not run yet.
-3. **"For a local AI" sections in the guides**: when to use an app's tools, when not to, and
-   what to ask the person first. Local AI already hands a guide's passages to the model;
-   no app has written this section yet.
+3. **"Load this app's instructions first"** (Dennis, 2026-12-30, asked for with Phosphor Show):
+   a switch beside each linked app, **optional and off by default**. When it's on, the "For a
+   local AI" section of the app's guide goes to the model as its first input, so it knows the
+   app's tools before the first question. Say what it costs (Show's is about 800 tokens). When
+   it's off, nothing changes: the model gets the passages that fit a question. Small models
+   need it most. Show's guide has that section; the other apps still need one: when to use the
+   tools, when not to, and what to ask the person first.
+   With it, **a how-to page for controlling an app**, from the app's row under TOOLS: how to
+   allow it on both sides, what you can say, what it can't do. Show's guide has it under
+   "Phosphor Show and a local AI". To be built after Dennis has tested the other apps.
 4. **Finding by meaning.** "How do I get photos off my phone?" doesn't find Share's "files
    from my phone", because the lookup matches words. A small embedding model would; it has
    to run on the processor in milliseconds and ship offline, or it isn't worth it.
