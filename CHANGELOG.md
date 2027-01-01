@@ -20,9 +20,12 @@ Versions follow [semantic versioning](https://semver.org/) loosely, as is usual 
 A release without a new screen. It went through what Phosphor already does looking for the
 ways it could let you down: a power cut, a proxy, a damaged file, a page that lies to the
 model, an update check that says "newest" when it couldn't look. Each fix has a test, and
-this time a real model ran on a real engine ("What was tested, and what wasn't" in the
-README, and `docs/TESTING.md`). One thing is new: a web search that fails can be handed
+this time a real model ran on a real engine ("What was tested, and what wasn't" in
+`docs/TESTING.md`). One thing is new: a web search that fails can be handed
 to Phosphor Search, if you switch that on.
+
+The README is a short front page now. Everything that was in it is in `docs/`, a page for
+each subject, and the packages carry those pages.
 
 **Updates, for a Phosphor installed as a package**
 

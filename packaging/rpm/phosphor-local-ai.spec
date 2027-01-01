@@ -152,6 +152,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{appid}.metai
 %files
 %license LICENSE THIRD-PARTY.md TRADEMARKS.md
 %doc README.md CHANGELOG.md docs/PRIVACY.md docs/LICENSING.md docs/PACKAGING.md
+%doc docs/INSTALL.md docs/USING.md docs/MODELS.md docs/PICTURES.md docs/CHARACTERS.md docs/WEB-TOOLS.md
 %{_bindir}/phosphor
 %{_libdir}/%{name}/
 %{_datadir}/applications/%{appid}.desktop

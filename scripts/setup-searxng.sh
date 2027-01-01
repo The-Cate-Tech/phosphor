@@ -26,7 +26,7 @@ CACHE="$HOME/.cache/searxng"
 if ! command -v podman >/dev/null 2>&1; then
     echo "Podman isn't installed: sudo dnf install podman (Fedora, Rocky, RHEL),"
     echo "sudo apt install podman (Debian, Ubuntu, Mint) or sudo pacman -S podman (Arch)."
-    echo "(Docker works too: the README shows the same command with docker.)"
+    echo "(Docker works too: docs/WEB-TOOLS.md shows the same command with docker.)"
     exit 1
 fi
 if podman container exists searxng 2>/dev/null; then

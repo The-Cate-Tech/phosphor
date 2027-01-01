@@ -180,3 +180,31 @@ Phosphor is written by Dennis Godowsky with Claude, Anthropic's AI model, as a
 programming assistant. Commits made that way say so in a `Co-Authored-By` line. Dennis
 directs the design, decides, tests on his own machines and owns the result. This note is
 here because "as legitimate as possible" includes saying how the work is done.
+
+## The short version
+
+Phosphor is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](../LICENSE).
+
+Copyright (C) 2026 Dennis Godowsky. "Phosphor by Cate-Tech" and the logo are not covered by the GPL: a fork you distribute needs its own name ([TRADEMARKS.md](../TRADEMARKS.md)). Why GPL-3.0, what every part is licensed under, and how the tests keep that true: the rest of this page. `/licence` says the short version. Contributing: [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+Phosphor Link and Phosphor U are GPL-3.0-or-later too; each APK carries its own licence texts and notices, shown on its Licences screen (how: [Link's](https://github.com/The-Cate-Tech/phosphor-link/blob/main/docs/LICENSING.md), [U's](https://github.com/The-Cate-Tech/phosphor-u/blob/main/docs/LICENSING.md)). The AppImage's release page carries `Phosphor-<version>-sources.tar`, the source of the GPL and LGPL parts inside it, and [THIRD-PARTY.md](../THIRD-PARTY.md) has the written offer. Releases before 0.12 were private development builds and aren't offered ([why](#development-before-012)). The source history is all public, and every version is in [CHANGELOG.md](../CHANGELOG.md).
+
+Phosphor is written by Dennis Godowsky with Claude (Anthropic) as a programming assistant. Commits say so.
+
+## Credits
+
+Everything Phosphor uses, with versions, licences and sources: [THIRD-PARTY.md](../THIRD-PARTY.md). The main parts:
+
+- [PySide6](https://pypi.org/project/PySide6/) (LGPL-3.0)
+- [pyte](https://github.com/selectel/pyte) (LGPL-3.0)
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT), which runs OpenAI Whisper models (MIT)
+- [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0), with [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) inside
+- [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), the default voice, as [exported to ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX)
+- The light voice was trained on LibriTTS-R (Koizumi et al., 2023, CC BY 4.0)
+- [Strata](https://github.com/Niko1221/Strata) (MIT) is a separate project. Phosphor talks only to its local API.
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT): `llama-server` is downloaded from its releases and run as a separate program; the `gguf` Python package (MIT) reads model headers.
+- Starter models keep their own licenses (all Apache-2.0): [Qwen3 0.6B](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF), [Qwen3 1.7B](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF), [Avalon 2B](https://huggingface.co/nuroai/Avalon-2B-GGUF).
+
+Search results come from DuckDuckGo, Wikipedia (CC BY-SA) and vatican.va. Their content belongs to them.
+
+Why things are built the way they are, release by release: `docs/DECISIONS.md`. Testing a release on a machine: `docs/TESTING.md`.

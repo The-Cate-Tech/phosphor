@@ -649,8 +649,8 @@ class Commands:
             "is a search engine you run on this computer (searxng.org): it asks Brave, "
             "Mojeek, Bing, Wikipedia and others and merges the results, so no single "
             "engine sees all your searches, and it needs no account or key. Phosphor only "
-            "ever talks to it on 127.0.0.1 and never starts it for you; the README's "
-            "\"Search on your own computer\" section has the one Podman command.\n\n"
+            "ever talks to it on 127.0.0.1 and never starts it for you; docs/WEB-TOOLS.md, "
+            "under \"Search on your own computer\", has the one Podman command.\n\n"
             + (f"A SearXNG is running at {tools_mod.SEARXNG_URL} now: /search searxng "
                "uses it." if running and engine != "searxng" else
                "/search searxng switches to it; /search duckduckgo goes back.")

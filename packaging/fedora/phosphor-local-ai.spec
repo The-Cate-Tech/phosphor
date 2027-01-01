@@ -133,6 +133,7 @@ print(h.describe())"
 
 %files -f %{pyproject_files}
 %doc README.md CHANGELOG.md docs/PRIVACY.md docs/LICENSING.md docs/PACKAGING.md
+%doc docs/INSTALL.md docs/USING.md docs/MODELS.md docs/PICTURES.md docs/CHARACTERS.md docs/WEB-TOOLS.md
 %{_bindir}/phosphor
 %{python3_sitelib}/%{srcname}/build.json
 %if %{with engine_downloads}
