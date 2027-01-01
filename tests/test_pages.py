@@ -72,6 +72,11 @@ def win(app, tmp_path, monkeypatch, request):
     if "fresh" not in request.keywords:  # most tests: Strata was picked last time
         models.set_active("Strata", tmp_path / "models.json")
     w = window_mod.MainWindow(cfg, load_registry(), hw=HW)
+    # The start-up notice about the web tools is on a timer of 0.8 s. A test that is about
+    # the notice asks for it itself; left running, the timer opened a real notice before
+    # the test's stand-in for it was in place whenever a runner was slow enough, and
+    # every notice after it was then skipped ("one at a time").
+    w._web_notice_timer.stop()
     w.handler = handler
     w.folder = folder
     w.resize(1280, 820)

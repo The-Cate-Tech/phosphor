@@ -223,9 +223,10 @@ def app_link_dialog(parent, app, remote: str, done) -> None:
 
 
 def web_notice_dialog(parent, names: list[str], yes: str, no: str, done) -> None:
-    """What the web tools send, before they are used. Not modal: the window keeps
-    working, and done(True) or done(False) comes when a button is pressed (nothing, if
-    the box is closed: it is shown again next time)."""
+    """What the web tools send, before they are used. It sits on this window and returns
+    at once: done(True) or done(False) comes when a button is pressed (Esc is the "no"
+    button), done(None) when the box is closed by its corner, which is no answer: it is
+    shown again next time."""
     from .. import tools as tools_mod
     box = QMessageBox(parent)
     box.setObjectName("webNotice")
@@ -237,11 +238,21 @@ def web_notice_dialog(parent, names: list[str], yes: str, no: str, done) -> None
     box.addButton(no, QMessageBox.RejectRole)
     box.setAttribute(Qt.WA_DeleteOnClose, True)
 
+    said = []
+
     def answered(button) -> None:
         role = box.buttonRole(button)
         if role in (QMessageBox.AcceptRole, QMessageBox.RejectRole):
+            said.append(button)
             done(button is ok)
+
+    def closed(_result) -> None:
+        # Qt sends the button first and this after it, so "said" is set when there was
+        # an answer. Without this, whoever opened the notice never learned it was gone.
+        if not said:
+            done(None)
     box.buttonClicked.connect(answered)
+    box.finished.connect(closed)
     box.open()
 
 
@@ -415,8 +426,12 @@ class MainWindow(QMainWindow):
         if self._pending_note:
             QTimer.singleShot(200, lambda: self._note(self._pending_note, theme.DIM))
         QTimer.singleShot(2000 if animate else 300, self._greet)
-        # what the web tools send, once, before they are first used (0.18.10)
-        QTimer.singleShot(3500 if animate else 800, self._startup_web_notice)
+        # what the web tools send, once, before they are first used (0.18.10). A timer
+        # with a name, so that it can be stopped: the tests ask for the notice themselves
+        self._web_notice_timer = QTimer(self)
+        self._web_notice_timer.setSingleShot(True)
+        self._web_notice_timer.timeout.connect(self._startup_web_notice)
+        self._web_notice_timer.start(3500 if animate else 800)
         QTimer.singleShot(1200, self.refresh_apps)
         # load the voice and Whisper in the background now, so the first time you
         # talk nothing has to wait (set stt.preload = false to load Whisper on demand)
@@ -3168,8 +3183,15 @@ class MainWindow(QMainWindow):
         if getattr(self, "_web_notice_open", False):
             return  # one notice at a time
 
-        def done(agreed: bool) -> None:
+        def done(agreed) -> None:
             self._web_notice_open = False
+            if agreed is None:
+                # Closed by its corner: not an answer. Nothing is remembered and nothing
+                # changes; the notice comes again the next time it is needed. (Up to
+                # 0.20.0 the window went on believing a notice was open, and no notice
+                # could be shown until Phosphor was started again: switching a web tool
+                # on then did nothing at all.)
+                return
             tools_mod.mark_notice_seen(names)
             if agreed:
                 then()

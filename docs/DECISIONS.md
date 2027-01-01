@@ -1770,6 +1770,31 @@ his to change.
   `statefile.py` is tried again there for about a second. Untried on a real Windows: the
   test plays the refusal.
 
+**A notice that was closed, and the test that found it**
+
+- **Found because a test failed on GitHub's runner and nowhere else.** The start-up notice
+  about the web tools is on a timer of 0.8 seconds. On a slow runner it fired while the
+  test's window was still being set up, before the test's stand-in for the notice was in
+  place, so a real notice opened. The test then asked for its own notice and got none:
+  "one notice at a time". Replayed here by letting the timer fire early: the same failure,
+  the same message.
+- **The bug behind it was in Phosphor, not in the test.** A real notice that nobody
+  answers blocks every later one, and a person can do that too: the notice has two
+  buttons, and a corner with an X. Closed by the corner it sent no answer, which was
+  meant ("it is shown again next time"), but the window was never told it had gone. From
+  then until the next start, `/tools wikipedia on` or the search fallback's switch did
+  nothing and said nothing. Measured with the real notice in a test before the fix: asked
+  again, 0 notices.
+- **Closed is no answer.** The notice now reports that it was closed; nothing is
+  remembered and nothing changes, and it is asked again next time. Esc is different: it
+  presses the "no" button, and "no" is an answer that is remembered, as before.
+- **The timer has a name** (`_web_notice_timer`) so the test windows can stop it; the tests
+  about the notice ask for it themselves. Nothing changes for a person: 0.8 seconds, once.
+- **The first-start greeting was the same kind of race**, twice: 0.3 seconds after the
+  window opens it switches to CH2, and it took the screen from a test that had gone to
+  CH8, then from one on CH6. The test windows now wait for the greeting before a test
+  begins. Measured here: it came 130 to 260 ms into a test.
+
 **Found, and left alone on purpose**
 
 - **Qwen3 0.6B, the first starter model, answers "2" to "What is 2+2?" with THINK off**

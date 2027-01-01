@@ -428,6 +428,10 @@ On RHEL or Rocky 10, with Phosphor Local AI installed from the Phosphor reposito
       it answers. (Before 0.21.0 it said the model wasn't answering.)
 - [ ] Pick a big model and type a message while it loads. The message is back on your line
       with a note; Enter sends it once the model has loaded.
+- [ ] `/tools wikipedia off`, delete `~/.local/share/phosphor/privacy.json`, then `/tools
+      wikipedia on`: the notice "What Phosphor's web tools send" opens. Close it with the X
+      in its corner. `/tools wikipedia on` again: the notice opens again (up to 0.20.0
+      nothing happened until Phosphor was restarted). **Turn it on** this time.
 - [ ] `nohup phosphor &` in a terminal, then close that terminal. On CH1 open **$ SHELL**,
       run `sleep 300`, press Ctrl+C (it stops), then **CLOSE SHELL** (the shell closes).
 - [ ] On KDE, if you have one: **▤ OPEN FOLDER** in the MODEL window and **▤ FOLDER** on

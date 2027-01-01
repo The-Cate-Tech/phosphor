@@ -199,6 +199,59 @@ def test_switching_off_never_asks(app, win, answer):
     assert answer.shown == []
 
 
+def _notices(win):
+    from PySide6.QtWidgets import QMessageBox
+    return [b for b in win.findChildren(QMessageBox)
+            if b.objectName() == "webNotice" and b.isVisible()]
+
+
+@pytest.mark.web_notice
+def test_the_start_up_notice_is_on_a_timer_with_a_name(app, win, answer):
+    """0.21.0: the window fixture stops this timer, so that a test about the notice isn't
+    overtaken by it on a slow machine (on GitHub's runner it opened a real notice before
+    the stand-in above was in place, and the test's own notice was then skipped)."""
+    timer = win._web_notice_timer
+    assert timer.isSingleShot() and timer.interval() == 800 and not timer.isActive()
+    timer.timeout.emit()  # what it does when it fires
+    assert answer.shown and set(answer.shown[0]) == set(tools.WEB_NOTICE)
+
+
+@pytest.mark.web_notice
+def test_a_notice_closed_by_its_corner_is_no_answer_and_comes_again(app, win):
+    """Found for 0.21.0, with the real notice and not a stand-in: closed by its corner it
+    told nobody, the window went on believing a notice was open, and no notice could be
+    shown until Phosphor was started again. Switching a web tool on then did nothing."""
+    from PySide6.QtWidgets import QMessageBox
+    box = win.engine.toolbox
+    box.set_mode("wikipedia", "off")
+    win.commands.handle("/tools wikipedia on")
+    (first,) = _notices(win)
+    first.close()  # the corner's X
+    assert not win._web_notice_open
+    assert box.modes["wikipedia"] == "off" and "wikipedia" not in tools.notice_seen()
+    win.commands.handle("/tools wikipedia on")  # asked again, as if never asked
+    (second,) = _notices(win)
+    yes = next(b for b in second.buttons() if second.buttonRole(b) == QMessageBox.AcceptRole)
+    yes.click()
+    assert box.modes["wikipedia"] == "on" and "wikipedia" in tools.notice_seen()
+    assert not win._web_notice_open and _notices(win) == []  # an answer is told once
+
+
+@pytest.mark.web_notice
+def test_esc_on_a_notice_is_its_no_button(app, win):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    box = win.engine.toolbox
+    box.set_mode("wikipedia", "off")
+    win.commands.handle("/tools wikipedia on")
+    (notice,) = _notices(win)
+    QTest.keyClick(notice, Qt.Key_Escape)
+    assert not win._web_notice_open and box.modes["wikipedia"] == "off"
+    assert "wikipedia" in tools.notice_seen()  # "no" is an answer: it isn't asked again
+    win.commands.handle("/tools wikipedia on")
+    assert _notices(win) == [] and box.modes["wikipedia"] == "on"
+
+
 @pytest.mark.web_notice
 def test_a_closed_window_never_shows_the_notice(app, win, answer):
     """The startup notice is on a timer: a window closed before it fires shows nothing
