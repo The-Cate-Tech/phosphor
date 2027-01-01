@@ -379,7 +379,10 @@ def get_voice(name: str, cfg: dict | None = None) -> int:
     if not files:
         print(f"{label}: already here")
         return 0
-    print(f"{label}: {voices.size_mb(files)} MB from Hugging Face into {voices.VOICES_DIR}")
+    # (flushed: with the output going into a pipe or a log, an error printed after this
+    # line used to arrive before it)
+    print(f"{label}: {voices.size_mb(files)} MB from Hugging Face into {voices.VOICES_DIR}",
+          flush=True)
     shown = {"pct": -10}
 
     def progress(done: int, total: int) -> None:

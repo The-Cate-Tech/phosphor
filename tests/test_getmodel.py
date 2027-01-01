@@ -17,6 +17,24 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    # A Hugging Face that publishes no checksum for the file, said the way it says it:
+    # the link answers without an X-Linked-Etag, and the API lists nothing for it. (Up to
+    # 0.20.0 this stand-in answered both with an error, 501, and Phosphor read an error as
+    # "none published", which is how a "too many requests" went unnoticed.)
+    def do_HEAD(self):
+        Handler.hits.append(("HEAD " + self.path, None))
+        self.send_response(200)
+        self.end_headers()
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        Handler.hits.append(("POST " + self.path, None))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"[]")
+
     def do_GET(self):
         Handler.hits.append((self.path, self.headers.get("Range")))
         if Handler.fail:
@@ -58,7 +76,8 @@ def test_download_fresh_and_progress(server, tmp_path):
     assert path.read_bytes() == BLOB and path.name == s.filename
     assert not (tmp_path / "models" / (s.filename + ".part")).exists()
     assert seen[-1] == (len(BLOB), len(BLOB))
-    assert Handler.hits[0] == (f"/{s.repo}/resolve/main/{s.filename}", None)
+    fetched = [h for h in Handler.hits if not h[0].startswith(("HEAD ", "POST "))]
+    assert fetched[0] == (f"/{s.repo}/resolve/main/{s.filename}", None)
 
 
 def test_download_resumes_a_partial_file(server, tmp_path):
@@ -200,6 +219,109 @@ def test_a_file_that_couldnt_be_checked_isnt_used_but_is_kept(hf, tmp_path, monk
     report = {}  # trying again only has to check it
     getmodel.download(e, tmp_path, report=report)
     assert report["verified"] and (tmp_path / e.filename).read_bytes() == BLOB
+
+
+class BusyHF(HFHandler):
+    """Hugging Face refusing the checksum question (its own trouble, or too many requests)
+    while the download still works: its files come from another service."""
+    code = 429
+    busy = True
+
+    def do_HEAD(self):
+        if not BusyHF.busy:
+            return super().do_HEAD()
+        Handler.hits.append(("HEAD " + self.path, None))
+        self.send_response(BusyHF.code)
+        self.end_headers()
+
+    def do_POST(self):
+        if not BusyHF.busy:
+            return super().do_POST()
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.send_response(BusyHF.code)
+        self.end_headers()
+
+
+@pytest.fixture
+def busy_hf(monkeypatch):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), BusyHF)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(getmodel, "HF", f"http://127.0.0.1:{srv.server_address[1]}")
+    Handler.hits, Handler.fail = [], False
+    HFHandler.etag = hashlib.sha256(BLOB).hexdigest()
+    BusyHF.code, BusyHF.busy = 429, True
+    yield srv
+    srv.shutdown()
+
+
+@pytest.mark.parametrize("code, says", [
+    (429, "too many requests from this address right now. Wait a few minutes"),
+    (503, "HTTP 503: the fault is at its end. Try again later"),
+    (500, "HTTP 500: the fault is at its end"),
+    (408, "HTTP 408: the fault is at its end"),
+])
+def test_a_refused_checksum_question_is_not_a_missing_checksum(busy_hf, tmp_path, code, says):
+    """0.21.0, found when Hugging Face answered 429 to this project's own tests. "Too many
+    requests" and a server's own errors were read as "Hugging Face publishes no checksum":
+    the model was then used unchecked, and the person was told it had none. 0.19.3 had
+    closed this for a connection that fails, not for an answer that says "not now"."""
+    BusyHF.code = code
+    e = catalog.by_key("qwen3.5-2b")
+    with pytest.raises(OSError) as failed:
+        getmodel.download(e, tmp_path, report={})
+    said = str(failed.value)
+    assert "its checksum couldn't be fetched from Hugging Face" in said and says in said
+    assert "publishes no checksum" not in said
+    assert not (tmp_path / e.filename).exists()  # not used
+    assert sums.read_sums(tmp_path) == {}  # and not written down as a model of yours
+    assert (tmp_path / (e.filename + ".part")).read_bytes() == BLOB  # but kept
+    BusyHF.busy = False  # a few minutes later
+    gets = sum(1 for path, _ in Handler.hits if not path.startswith(("HEAD", "POST")))
+    report = {}
+    getmodel.download(e, tmp_path, report=report)
+    assert report["verified"] and (tmp_path / e.filename).read_bytes() == BLOB
+    # trying again only checks it: the megabytes aren't fetched a second time
+    again = [rng for path, rng in Handler.hits if not path.startswith(("HEAD", "POST"))][gets:]
+    assert again == [f"bytes={len(BLOB)}-"]
+
+
+def test_a_voice_refused_the_same_way_is_told_the_true_reason(busy_hf, tmp_path):
+    with pytest.raises(OSError) as failed:
+        getmodel.download(getmodel.STARTERS[0], tmp_path, require=True)
+    assert "couldn't be fetched" in str(failed.value) and "Wait a few minutes" in str(failed.value)
+    assert "publishes no checksum" not in str(failed.value)
+
+
+def test_a_refusal_that_ends_before_the_download_does_costs_nothing(busy_hf, tmp_path, monkeypatch):
+    """Asked first: refused. Asked again when the file has arrived: answered. Checked."""
+    real, asked = sums.remote_sha256, []
+
+    def ask(*a, **k):
+        asked.append(a)
+        if len(asked) == 2:
+            BusyHF.busy = False
+        return real(*a, **k)
+    monkeypatch.setattr(sums, "remote_sha256", ask)
+    report = {}
+    getmodel.download(catalog.by_key("qwen3.5-2b"), tmp_path, report=report)
+    assert report["verified"] and len(asked) == 2
+
+
+def test_which_answers_mean_ask_again_later():
+    assert all(sums.cant_say(c) for c in (408, 425, 429, 500, 502, 503, 504, 599))
+    assert not any(sums.cant_say(c) for c in (200, 206, 302, 400, 401, 403, 404, 416))
+
+
+def test_a_download_refused_for_too_many_requests_says_so_and_what_to_do(server, tmp_path, monkeypatch):
+    def refuse(self):
+        self.send_response(429)
+        self.end_headers()
+    monkeypatch.setattr(Handler, "do_GET", refuse)
+    with pytest.raises(OSError) as failed:
+        getmodel.download(getmodel.STARTERS[0], tmp_path)
+    said = str(failed.value)
+    assert said.startswith("Hugging Face answered HTTP 429: too many requests from this address")
+    assert getmodel.STARTERS[0].filename in said and "what has arrived is kept" in said
 
 
 def test_voices_and_parts_need_a_published_checksum(server, tmp_path):

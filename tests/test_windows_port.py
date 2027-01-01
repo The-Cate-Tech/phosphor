@@ -56,7 +56,15 @@ def test_checking_a_process_never_ends_it():
         for _ in range(3):
             assert oscompat.alive(p.pid)
         assert p.poll() is None
-        assert any("python" in a.lower() for a in oscompat.command_line(p.pid)[:1])
+        # A program that has only just been started can have no command line yet: on Linux
+        # /proc/PID/cmdline is empty for a moment while the program is put in place. This
+        # test failed on that once in about twenty full runs; asked straight after the
+        # start, 9 of 400 answers were empty. Phosphor itself only asks this of a
+        # llama-server that an earlier start left behind, never of a new one.
+        deadline = time.monotonic() + 5
+        while not (argv := oscompat.command_line(p.pid)) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert any("python" in a.lower() for a in argv[:1])
     finally:
         p.kill()
         p.wait()

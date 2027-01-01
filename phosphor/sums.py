@@ -275,10 +275,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def cant_say(code: int) -> str | None:
+    """An HTTP answer that means "ask again later", as words for the person, or None for
+    any other answer. "Too many requests", a timeout and every error of the server's own
+    say nothing about whether a checksum exists. Up to 0.20.0 they were read as "Hugging
+    Face publishes none": a model fetched while Hugging Face was refusing requests was
+    then used unchecked and said to have no checksum (found when Hugging Face answered
+    429 to this project's own tests)."""
+    if code == 429:
+        return ("Hugging Face answered HTTP 429: too many requests from this address right "
+                "now. Wait a few minutes")
+    if code in (408, 425) or code >= 500:
+        return f"Hugging Face answered HTTP {code}: the fault is at its end. Try again later"
+    return None
+
+
 def remote_sha256(repo: str, filename: str, timeout: float = 20.0) -> str | None:
     """Hugging Face's SHA-256 for a file: the X-Linked-Etag of its download link (the LFS
     object id), else the API's paths-info. None when it publishes none. Raises OSError
-    when Hugging Face can't be reached."""
+    when Hugging Face can't be reached or can't say right now (cant_say)."""
     from .getmodel import HF, USER_AGENT
     url = f"{HF}/{repo}/resolve/main/{urllib.parse.quote(filename)}"
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
@@ -292,6 +307,8 @@ def remote_sha256(repo: str, filename: str, timeout: float = 20.0) -> str | None
             headers = exc.headers
         elif exc.code in (401, 403, 404):
             raise OSError(f"Hugging Face answered HTTP {exc.code} for {repo}/{filename}") from exc
+        elif cant_say(exc.code):
+            raise OSError(cant_say(exc.code)) from exc
     except urllib.error.URLError as exc:
         raise OSError(f"could not reach Hugging Face: {exc.reason}") from exc
     tag = (headers.get("X-Linked-Etag") or "") if headers is not None else ""
@@ -305,7 +322,9 @@ def remote_sha256(repo: str, filename: str, timeout: float = 20.0) -> str | None
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             info = json.loads(resp.read())
-    except urllib.error.HTTPError:
+    except urllib.error.HTTPError as exc:
+        if cant_say(exc.code):
+            raise OSError(cant_say(exc.code)) from exc
         return None
     except (urllib.error.URLError, ValueError) as exc:
         raise OSError(f"could not reach Hugging Face: {exc}") from exc
@@ -329,7 +348,7 @@ def git_oid(path: Path) -> str:
 def remote_git_oid(repo: str, filename: str, timeout: float = 20.0) -> str | None:
     """"git:<sha1>" for a small file Hugging Face keeps in git (no LFS, so no SHA-256),
     from the API's paths-info. None when there is none. Raises OSError when Hugging Face
-    can't be reached."""
+    can't be reached or can't say right now (cant_say)."""
     from .getmodel import HF, USER_AGENT
     api = f"{HF}/api/models/{repo}/paths-info/main"
     body = json.dumps({"paths": [filename]}).encode()
@@ -338,7 +357,9 @@ def remote_git_oid(repo: str, filename: str, timeout: float = 20.0) -> str | Non
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             info = json.loads(resp.read())
-    except urllib.error.HTTPError:
+    except urllib.error.HTTPError as exc:
+        if cant_say(exc.code):
+            raise OSError(cant_say(exc.code)) from exc
         return None
     except (urllib.error.URLError, ValueError) as exc:
         raise OSError(f"could not reach Hugging Face: {exc}") from exc

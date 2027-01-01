@@ -160,6 +160,13 @@ on both.
   isn't a long random word (a damaged file) is replaced, never used.
 - **The computer's name is taken out of copies for sharing whatever its capitals** (a PC
   called Workstation is `workstation.tail1234.ts.net` on its tailnet).
+- **A refused checksum question is no longer a missing checksum.** Before a downloaded
+  model is used, Phosphor asks Hugging Face for its checksum. When Hugging Face answered
+  "too many requests" (or had trouble of its own), Phosphor took that for "it publishes
+  none": the model was used unchecked and said to have no checksum, and a voice was
+  refused for a reason that wasn't true. Now the file waits, unused, and Phosphor says
+  what happened and to try again in a few minutes; trying again only checks it, nothing
+  is fetched twice. Found when Hugging Face refused this project's own test downloads.
 
 **Smaller things**
 

@@ -131,7 +131,7 @@ WHATS_NEW = """## NEW IN PHOSPHOR 0.12: THE FIRST PUBLIC RELEASE
                 pictures and settings; "Open full panel" comes back. The model
                 and the conversation stay as they are (0.16)
   /search       web searches on a SearXNG of your own, on this computer: no
-                limits, no account (README: one Podman command) (0.16)
+                limits, no account (docs/WEB-TOOLS.md: one Podman command) (0.16)
   CH6 PICTURES  Alt+6 or ▣ PICTURES / VIDEO: draw with Z-Image, Qwen Image
                 or Wan from your folder (stable-diffusion.cpp, asked first) (0.14)
   GPU BUTTONS   one per card under MODEL: click to switch a card off or on

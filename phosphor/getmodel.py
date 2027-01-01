@@ -119,7 +119,10 @@ def download(starter, folder: Path, progress: Callable[[int, int], None] | None 
         if exc.code == 416 and have:  # the part is already complete
             return _finish(starter, part, dest, _hash_part(part, h), expected, report,
                            lookup, require)
-        raise OSError(f"Hugging Face answered HTTP {exc.code} for {starter.filename}") from exc
+        from . import sums
+        later = sums.cant_say(exc.code)  # "too many requests": said as that, with what to do
+        raise OSError(f"{later} ({starter.filename}; what has arrived is kept)" if later else
+                      f"Hugging Face answered HTTP {exc.code} for {starter.filename}") from exc
     except urllib.error.URLError as exc:
         raise OSError(f"could not reach Hugging Face: {exc.reason}") from exc
     with resp:

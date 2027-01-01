@@ -541,7 +541,7 @@ def searxng_search(query: str, url: str = SEARXNG_URL, n: int = 6,
     except urllib.error.HTTPError as exc:
         if exc.code == 403:
             raise ToolError(f"SearXNG at {url} refuses JSON: add  formats: [html, json]  "
-                            "under  search:  in its settings.yml (the README shows it)"
+                            "under  search:  in its settings.yml (docs/WEB-TOOLS.md shows it)"
                             ) from None
         raise ToolError(f"SearXNG at {url} answered HTTP {exc.code}") from None
     except (urllib.error.URLError, OSError) as exc:

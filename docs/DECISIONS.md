@@ -1871,6 +1871,32 @@ or a container. What that meant for this release:
   CH8, then from one on CH6. The test windows now wait for the greeting before a test
   begins. Measured here: it came 130 to 260 ms into a test.
 
+**"Not now" is not "there is none"**
+
+- **Found by being rate-limited.** The last check of the Fedora package fetched the voice
+  and a speech model several times in an hour, and Hugging Face answered HTTP 429 (too
+  many requests). The voice didn't arrive and the check fell back to espeak. Reading why
+  led to `sums.remote_sha256`: on the link it treated 401, 403 and 404 as errors and every
+  other status as "go on", and from the API it took any HTTP error as "no checksum is
+  published".
+- **What that did, measured with a stand-in that answers 429 to the checksum questions and
+  serves the file:** a model was used with `verified: False` and the words "NOT checked:
+  Hugging Face publishes no checksum for it"; a voice was refused with "publishes no
+  checksum". Both statements were false, and the first put an unchecked file to use.
+  0.19.3 had closed this for a connection that fails; an answer that says "not now" went
+  through.
+- **Decision:** 408, 425, 429 and every 5xx mean "ask again later". They raise the same
+  error as an unreachable Hugging Face, so the rule of 0.19.3 takes over: the checksum is
+  asked for again when the file has arrived, and if that fails too the file is kept but
+  not used, and trying again only checks it. "None published" is left for what says so:
+  the link answers without a checksum and the API lists none.
+- **The tests' stand-in had the same mistake in it.** It answered the checksum questions
+  with an error (501) and the tests called that "no checksum published". It now answers
+  the way Hugging Face does for such a file.
+- `phosphor --get-voice` flushes its first line: with its output in a pipe, the error came
+  out before the line that introduces it, which is how this first looked like a download
+  that stopped without a word.
+
 **Found, and left alone on purpose**
 
 - **Qwen3 0.6B, the first starter model, answers "2" to "What is 2+2?" with THINK off**

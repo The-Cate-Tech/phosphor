@@ -353,7 +353,7 @@ class Commands:
     def cmd_help(self, arg: str) -> None:
         self.out(HELP)
 
-    cmd_commands = cmd_help  # the README says "/commands": typing it should work
+    cmd_commands = cmd_help  # the docs say "/commands": typing it should work
 
     def cmd_tour(self, arg: str) -> None:
         self.out(TOUR)

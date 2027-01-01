@@ -269,7 +269,7 @@ phone against a real model.
 - [ ] ⚙ → Look → each look: colours change, no scanlines. ⚙ → Open the full panel, then
       ▭ SIMPLE VIEW, several times in the middle of an answer: the answer carries on,
       nothing reloads, no message lost. Close and start again: the same view comes back.
-- [ ] SearXNG: run the README's Podman command, restart Phosphor: it says once that
+- [ ] SearXNG: run the Podman command in docs/WEB-TOOLS.md, restart Phosphor: it says once that
       SearXNG is running. `/search searxng`, ask something current with web tools on:
       results come back; `podman stop searxng` and ask again: "SearXNG isn't answering"
       (not DuckDuckGo). `/search duckduckgo` goes back.
@@ -543,7 +543,8 @@ sound hardware and no graphics card. Dennis has not tested any of it.
     `browser_search` with Google chosen returned results with where each sealed link leads;
   - with a proxy named in the session (one that writes down who was asked for, on
     127.0.0.1): as first built, the search succeeded and the proxy was asked 0 times;
-    with the proxy settings passed on, 23 times, for the three search sites.
+    with the proxy settings passed on, 23 times, for the three search sites (24 times in
+    a later run).
 - **The package for Fedora**: built on Fedora 45 as an ordinary account with no network
   (rpmbuild, not mock), `rpmlint`, installed with dnf from Fedora's own repositories,
   `rpm -V` clean, `phosphor --check`. In that install: the same model through **Fedora's
@@ -552,7 +553,11 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   and checked against Hugging Face's SHA-256. The same stand-in check of the search
   fallback as on Rocky. `rpmlint` with the filter beside the spec (two program names it
   takes for misspellings) reports no errors. GitHub builds, installs and starts this
-  package in a Fedora container on every push (the `fedora` job).
+  package in a Fedora container on every push (the `fedora` job). The first time the
+  voice check ran on the last build, Hugging Face answered "too many requests" (HTTP 429)
+  and the voice didn't arrive; it passed when repeated. Reading why led to a fault that is
+  fixed in this version: a refused checksum question was taken for a missing checksum
+  (CHANGELOG, "Privacy and safety").
 - **Both stores, before release** (the suite's store check, `tests/store` in
   phosphor-packages): a Rocky Linux 10.3 container with GNOME Software 47.5 and KDE Discover
   6.7.5 on a virtual display, and a throwaway copy of the Phosphor repository made with the
@@ -592,8 +597,11 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   - the search fallback against the real Phosphor Search under KDE's compositor as under
     GNOME's: results from Startpage in 3 seconds, `browser_read`, and a stop halfway that
     left nothing running.
-  A compositor is not a desktop: there was no GNOME Shell and no Plasma, no panel, no
-  real screen, and nobody clicked. The Fedora package was not started on a compositor.
+  On both, Qt printed one line about the desktop's portal ("Failed to register with host
+  portal ... Connection already associated with an application ID"); nothing followed
+  from it. A compositor is not a desktop: there was no GNOME Shell and no Plasma, no
+  panel, no real screen, and nobody clicked. The Fedora package was not started on a
+  compositor.
 - **The search fallback's tests**: against a stand-in program, because the tests can't go
   online. It is held to the real one: the tools file and the tool list are Phosphor Search
   0.1.0's own, taken from its package (`tests/data/phosphor-search-0.1.0`), and its
