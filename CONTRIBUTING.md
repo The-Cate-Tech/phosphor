@@ -37,7 +37,7 @@ with where you read its licence.
 ## AI-assisted work
 
 Phosphor itself is written with an AI programming assistant, and says so. If you use one,
-that's fine. Say so in the commit (a `Co-Authored-By:` line), and make sure you
+that's fine. Say so in the commit (an `Assisted-by:` line), and make sure you
 understand and have tested what you send. You answer for it, not the tool.
 
 ## Before you send it
@@ -54,3 +54,5 @@ Then add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased", and an entry
 
 Forks are welcome under the GPL. A fork you distribute needs its own name and icon
 ([TRADEMARKS.md](TRADEMARKS.md)).
+
+AI-assisted work is welcome when it says so: see [AI-POLICY.md](AI-POLICY.md).
