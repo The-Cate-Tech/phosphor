@@ -137,6 +137,17 @@ in a Rocky 10 container on every `v*` tag, installs the RPM it built, starts it,
 the metainfo, removes it, and hands it to the release step. The release then has the RPM,
 the vendored tarball, the AppImage and its sources, all in one `SHA256SUMS`.
 
+**The tag** is made on the maintainer's computer with `scripts/tag-release.sh`. Since
+0.21.0 it refuses while GitHub's checks are red or still running on the commit, and for a
+commit that names an AI tool as its author (`--anyway` skips the wait for the checks and
+nothing else).
+
+**The release notes** end with "How this release was made" (`scripts/how_made.py`, the
+suite's rule since 2026-12-31): the commit, what the RPM and the AppImage were built on,
+the RPM's SHA-256, which tests ran in the build and on the commit, and what wasn't
+tested. The workflow stops if the RPM in `SHA256SUMS` isn't the file the RPM job built and
+tried. No build log is quoted there.
+
 **Into the Phosphor repository**, on the maintainer's computer, after the release is up:
 
 ```bash

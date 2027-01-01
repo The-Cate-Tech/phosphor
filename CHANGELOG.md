@@ -15,7 +15,7 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
-## 0.21.0 (2026-12-31): a second package, for Fedora, and a sturdier Phosphor
+## 0.21.0 (2027-01-01): a second package, for Fedora, and a sturdier Phosphor
 
 A release without a new screen. It went through what Phosphor already does looking for the
 ways it could let you down: a power cut, a proxy, a damaged file, a page that lies to the
@@ -39,6 +39,28 @@ to Phosphor Search, if you switch that on.
   (`plasma-discover --mode update` or `gnome-software --mode=updates`); with neither
   installed, Phosphor shows the `dnf upgrade` command. This follows the suite's rule for
   software managers (SOFTWARE-MANAGERS.md in phosphor-packages).
+
+**On GNOME and on KDE alike**
+
+The suite's rule since 2026-12-31: what comes out is made for both desktops, and is tried
+on both.
+
+- **Started on both.** The package was started on GNOME's compositor (mutter) and on KDE's
+  (KWin), a first start on each, in a container without a screen. Its window came up on
+  both, its own functions opened Software on GNOME and Discover on KDE, a folder opened
+  in each desktop's file manager, and a deleted picture went to the trash. A compositor is
+  not a whole desktop, and nobody clicked: `docs/TESTING.md` has what was tried and what
+  wasn't.
+- **A first start asks one thing at a time.** Seen there, on both: a tenth of a second
+  after "Welcome to Phosphor" opened, the notice about the web tools opened on top of it,
+  and the offer to set up then opened beside the notice. Now the welcome comes first,
+  then the offer to set up, then the notice.
+- **Opening a folder without xdg-utils follows the desktop that is running.** `xdg-open`
+  still comes first. Where it isn't installed (a KDE desktop from EPEL doesn't bring it),
+  KDE's own `kde-open` is asked before `gio` on KDE, and `gio` first elsewhere. `gio` is on
+  every system, so KDE's opener was never reached before.
+- **The install steps name both stores**: Software on GNOME and Discover on KDE, in the
+  README, the manual and on the release page.
 
 **A last resort for a web search that fails: Phosphor Search**
 
@@ -164,8 +186,18 @@ to Phosphor Search, if you switch that on.
 - **Model files are read without the `gguf` module** (Phosphor's own table of tensor sizes;
   a test keeps it equal to the module's). A header with a damaged length is refused at
   128 MB instead of being read, all 40 GB of it, into memory.
-- **Opening a folder and the trash work on KDE**: `xdg-open`, then `gio`, then `kde-open`,
-  then Qt; deleting a picture goes to the trash through Qt, which needs no `gio`.
+- **Opening a folder and the trash work on KDE**: `xdg-open`, then the running desktop's
+  own opener (`kde-open` on KDE, `gio` elsewhere), then the other one, then Qt; deleting a
+  picture goes to the trash through Qt, which needs no `gio`.
+- **A release says how it was made.** Its notes end with the commit, what the RPM and the
+  AppImage were built on, the RPM's SHA-256, which tests ran in the build and on the
+  commit, and what wasn't tested (`scripts/how_made.py`; the suite's rule since
+  2026-12-31). The release stops if the RPM in `SHA256SUMS` isn't the one that was built
+  and tried.
+- **No tag on a red commit.** `scripts/tag-release.sh` refuses while GitHub's checks are
+  red or still running on the commit, and for a commit that names an AI tool as its
+  author. Four times while this version was made, a test failed on GitHub's machines and
+  nowhere else.
 - **`man phosphor`**: a manual page in both packages.
 - **The tests reach nothing outside this computer.** No test looks a name up or connects
   anywhere but 127.0.0.1, so the suite gives the same answers on a laptop, in CI and in a

@@ -253,6 +253,61 @@ def test_esc_on_a_notice_is_its_no_button(app, win):
 
 
 @pytest.mark.web_notice
+@pytest.mark.welcome
+def test_at_a_first_start_the_notice_waits_for_the_welcome(app, win, answer):
+    """0.21.0. Seen with the packaged app, a first start on GNOME's compositor and one on
+    KDE's: a tenth of a second after "Welcome to Phosphor" opened, the notice about the web
+    tools opened on top of it. One question at a time now: the welcome, the set-up offer,
+    then the notice."""
+    assert pump(app, lambda: getattr(win, "_welcome", None) is not None
+                and win._welcome.isVisible(), 10)
+    timer = win._web_notice_timer
+    timer.timeout.emit()  # what the timer does when it fires
+    assert answer.shown == [] and timer.isActive()  # not now: it asks again in a moment
+    timer.stop()
+    win._welcome.later.click()  # the welcome is answered
+    assert pump(app, lambda: not win._first_questions, 10)
+    timer.timeout.emit()
+    assert answer.shown and set(answer.shown[0]) == set(tools.WEB_NOTICE)
+
+
+@pytest.mark.web_notice
+def test_the_notice_waits_for_the_set_up_offer_too(app, win, answer, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    seen = []
+
+    def opened(box):  # the offer is open, and the notice's timer fires
+        seen.append(box.windowTitle())
+        win._web_notice_timer.timeout.emit()
+        seen.append(list(answer.shown))
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", opened)
+    win._first_questions = True  # as the start leaves it until the offer is answered
+    win.offer_setup([("voice", "the voice")])
+    assert seen == ["Set up Phosphor", []]  # not on top of the offer
+    assert not win._first_questions  # answered: the notice may come
+    win._web_notice_timer.stop()
+    win._web_notice_timer.timeout.emit()
+    assert answer.shown and set(answer.shown[0]) == set(tools.WEB_NOTICE)
+
+
+@pytest.mark.web_notice
+def test_a_notice_that_nobody_releases_is_shown_anyway(app, win, answer):
+    """The web tools are on from the first start, and this notice is where a person is
+    told what they send. If the welcome's answer never arrives (an error on the way), the
+    notice must not be lost with it: with no question open for three seconds, it comes."""
+    win._first_questions = True
+    timer = win._web_notice_timer
+    for _ in range(5):  # nothing is open to wait for
+        timer.timeout.emit()
+        assert answer.shown == [] and timer.isActive()
+        timer.stop()
+    timer.timeout.emit()
+    assert answer.shown and not win._first_questions
+
+
+@pytest.mark.web_notice
 def test_a_closed_window_never_shows_the_notice(app, win, answer):
     """The startup notice is on a timer: a window closed before it fires shows nothing
     (in the test suite, such notices were left open and slowed every test after them)."""

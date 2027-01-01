@@ -24,16 +24,28 @@ def test_open_path_uses_whatever_opener_is_installed(monkeypatch, tmp_path):
     started = []
     monkeypatch.setattr(oscompat.subprocess, "Popen",
                         lambda cmd, **kw: started.append((cmd, kw)))
-    _only(monkeypatch, oscompat, "xdg-open", "gio", "kde-open")
-    assert oscompat.open_path(tmp_path) is True
-    assert started[-1][0] == ["/usr/bin/xdg-open", str(tmp_path)]
-    assert started[-1][1]["stdin"] == subprocess.DEVNULL  # it can't wait on a question
-    _only(monkeypatch, oscompat, "gio")                   # GNOME without xdg-utils
+    for desktop in ("GNOME", "KDE"):  # xdg-open first on both: it knows each desktop
+        monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop)
+        _only(monkeypatch, oscompat, "xdg-open", "gio", "kde-open")
+        assert oscompat.open_path(tmp_path) is True
+        assert started[-1][0] == ["/usr/bin/xdg-open", str(tmp_path)]
+        assert started[-1][1]["stdin"] == subprocess.DEVNULL  # it can't wait on a question
+    # Without xdg-utils, the running desktop's own opener. Both are installed here, as on
+    # a PC with both desktops, and gio is on every system anyway.
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    _only(monkeypatch, oscompat, "gio", "kde-open")
     assert oscompat.open_path(tmp_path) is True
     assert started[-1][0] == ["/usr/bin/gio", "open", str(tmp_path)]
-    _only(monkeypatch, oscompat, "kde-open")              # KDE without xdg-utils
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
     assert oscompat.open_path(tmp_path) is True
     assert started[-1][0] == ["/usr/bin/kde-open", str(tmp_path)]
+    _only(monkeypatch, oscompat, "gio")  # KDE with neither xdg-utils nor KDE's own opener
+    assert oscompat.open_path(tmp_path) is True
+    assert started[-1][0] == ["/usr/bin/gio", "open", str(tmp_path)]
+    monkeypatch.delenv("XDG_CURRENT_DESKTOP")  # a bare session: still an answer
+    _only(monkeypatch, oscompat, "kde-open5")
+    assert oscompat.open_path(tmp_path) is True
+    assert started[-1][0] == ["/usr/bin/kde-open5", str(tmp_path)]
 
 
 @posix_only
@@ -55,7 +67,8 @@ def test_open_path_says_so_when_nothing_can_open_it(monkeypatch, tmp_path):
 
 @posix_only
 def test_a_deleted_picture_goes_to_the_trash_without_gio(monkeypatch, tmp_path):
-    """Qt moves it to the trash itself: KDE has no gio, and the picture must not just vanish."""
+    """Qt moves it to the trash itself, the same way on GNOME and on KDE: nothing is asked
+    of gio, and the picture must not just vanish."""
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     _only(monkeypatch, pictures)  # no gio on this system
     pic = tmp_path / "pics" / "a.png"

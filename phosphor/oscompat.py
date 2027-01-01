@@ -149,9 +149,15 @@ def uid() -> int:
     return os.getuid() if hasattr(os, "getuid") else 0
 
 
-# what opens a file in the desktop's own program for it: xdg-open hands over to GNOME's or
-# KDE's opener by itself; the others are for a system without xdg-utils
-OPENERS = (["xdg-open"], ["gio", "open"], ["kde-open"], ["kde-open5"], ["exo-open"])
+def openers() -> tuple:
+    """What opens a file in the desktop's own program for it, in the order to try.
+    xdg-open hands over to GNOME's or KDE's opener by itself. The others are for a system
+    without xdg-utils, and there the running desktop's own opener comes first: gio is on
+    every system, a KDE one too, and follows GNOME's choice of program, so on KDE kde-open
+    is asked before it (0.21.0; a KDE desktop from EPEL doesn't bring xdg-utils)."""
+    kde = "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    own, gio = (["kde-open"], ["kde-open5"]), (["gio", "open"],)
+    return (["xdg-open"], *(own + gio if kde else gio + own), ["exo-open"])
 
 
 def open_path(path: str | Path) -> bool:
@@ -163,7 +169,7 @@ def open_path(path: str | Path) -> bool:
         except OSError:
             return False
         return True
-    for cmd in OPENERS:
+    for cmd in openers():
         exe = shutil.which(cmd[0])
         if not exe:
             continue

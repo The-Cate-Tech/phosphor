@@ -17,7 +17,10 @@
 # The phone apps are released from their own repositories since 0.18.6:
 # The-Cate-Tech/phosphor-link and The-Cate-Tech/phosphor-u. The notes link them.
 # The release notes are that version's CHANGELOG.md entry (scripts/release_notes.py),
-# then a downloads table and how to install each file.
+# then a downloads table and how to install each file, then "How this release was made"
+# (scripts/how_made.py; the suite's rule since 2026-12-31): the commit, what each file was
+# built on, the RPM's SHA-256, which tests ran in the build and on the commit, and what
+# wasn't tested.
 #
 # Built here, in public, from the tagged source: anyone can read this file and the build
 # log and see exactly what went into the download. Only GitHub's own actions are used.
@@ -37,7 +40,8 @@ on:
         required: true
 
 permissions:
-  contents: write  # to create the Release and upload its files; nothing else
+  contents: write  # to create the Release and upload its files
+  actions: read    # to read whether the checks passed on the tagged commit, for the notes
 
 jobs:
   # The RPM for Rocky Linux and RHEL 10, built in a Rocky 10 container from the same tag, with no
@@ -80,6 +84,18 @@ jobs:
           rpm -V phosphor-local-ai
           appstreamcli validate --no-net /usr/share/metainfo/io.github.the_cate_tech.Phosphor.metainfo.xml
           dnf remove -y -q phosphor-local-ai
+
+      - name: Write down what it was built on (for the release notes)
+        # a few plain lines, not the build log: scripts/how_made.py reads them in the next job
+        run: |
+          cd out
+          {
+            echo "os=$(cat /etc/rocky-release)"
+            echo "rpmbuild=$(rpmbuild --version | sed 's/^RPM version //')"
+            echo "rpm=$(ls phosphor-local-ai-*.x86_64.rpm)"
+            echo "sha256=$(sha256sum phosphor-local-ai-*.x86_64.rpm | cut -d' ' -f1)"
+          } > how-made-rpm.txt
+          cat how-made-rpm.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -128,9 +144,9 @@ jobs:
             echo
             echo "On its first start it asks before fetching anything (llama.cpp, the voice, Whisper's model). The full install from source (\`./install.sh\`, with CUDA for Whisper) is in the README."
             echo
-            echo "### Rocky Linux and RHEL 10: from GNOME Software"
+            echo "### Rocky Linux and RHEL 10: from Software (GNOME) or Discover (KDE)"
             echo
-            echo "Add the Phosphor repository once, then search Software for **Phosphor Local AI** (updates come with your other updates):"
+            echo "Add the Phosphor repository once, then search Software or Discover for **Phosphor Local AI** (updates come with your other updates):"
             echo
             echo '```bash'
             echo "sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm && sudo dnf install phosphor-local-ai"
@@ -184,6 +200,24 @@ jobs:
           ( cd dist && sha256sum *.AppImage *-sources.tar *.rpm *-vendored.tar "phosphor-$TAG.tar.gz" > SHA256SUMS )
           rm "dist/phosphor-$TAG.tar.gz"  # GitHub already offers it on the release page
           cat dist/SHA256SUMS
+
+      - name: How this release was made (the last part of the notes)
+        # It stops the release if the RPM in SHA256SUMS isn't the one the RPM job built and
+        # tried. The checks' result is read from GitHub; when it can't be read, the notes
+        # say exactly that.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit="$(git rev-parse HEAD)"
+          checks="$(gh run list --workflow check.yml --commit "$commit" --limit 1 \
+            --json conclusion,url -q '.[0] | "\(.conclusion) \(.url)"' 2>/dev/null || true)"
+          python3 scripts/how_made.py --tag "$TAG" --commit "$commit" \
+            --rpm-info dist/how-made-rpm.txt --sums dist/SHA256SUMS \
+            --appimage-on "$(. /etc/os-release && echo "$PRETTY_NAME")" --checks "$checks" \
+            --build-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            >> notes.md
+          rm dist/how-made-rpm.txt  # it was for the notes; it isn't a download
+          tail -n 12 notes.md
 
       - name: Publish the Release
         env:

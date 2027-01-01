@@ -1796,18 +1796,29 @@ class MainWindow(QMainWindow):
             for line in moved:
                 self.term.chat_print("MENU: " + line + ".", "note")
         needs = self.commands.setup_needs()
+        # One question at a time at a start: the welcome, then the set-up offer, then the
+        # notice about the web tools, which waits while this is set. (Up to 0.20.0 the
+        # notice opened on top of the welcome a tenth of a second after it: seen with the
+        # packaged app on GNOME's and on KDE's compositor, a first start on each.)
+        self._first_questions = True
 
         def after_welcome() -> None:
-            if not howinstalled.fetches_engines():  # a distribution's package
-                if not llamacpp.server_binary(self.cfg):
-                    self._note(howinstalled.engine_hint(), theme.AMBER)
-                if needs:  # the voice: a file to read from, not a program
+            offer = False
+            try:
+                if not howinstalled.fetches_engines():  # a distribution's package
+                    if not llamacpp.server_binary(self.cfg):
+                        self._note(howinstalled.engine_hint(), theme.AMBER)
+                    offer = bool(needs)  # the voice: a file to read from, not a program
+                elif needs and howinstalled.self_contained():  # the RPM and the AppImage
+                    offer = True
+                elif needs and any(k == "engine" for k, _ in needs):
+                    self.term.chat_print("The engine (llama.cpp) isn't here yet: /setup "
+                                         "fetches it.", "note")
+            finally:
+                if offer:  # offer_setup says when it has been answered
                     QTimer.singleShot(300, lambda: self.offer_setup(needs))
-            elif needs and howinstalled.self_contained():  # the RPM and the AppImage
-                QTimer.singleShot(300, lambda: self.offer_setup(needs))
-            elif needs and any(k == "engine" for k, _ in needs):
-                self.term.chat_print("The engine (llama.cpp) isn't here yet: /setup fetches "
-                                     "it.", "note")
+                else:
+                    self._first_questions = False
         from . import welcomedlg
         if welcomedlg.ENABLED and (not seen or (app is not None and not desktop.asked())):
             # the view question only on a true first start (and /welcome): someone who has
@@ -1935,7 +1946,10 @@ class MainWindow(QMainWindow):
                                "fetches its own model the first time you speak.")
         go = box.addButton("SET UP", QMessageBox.AcceptRole)
         box.addButton("LATER", QMessageBox.RejectRole)
-        box.exec()
+        try:
+            box.exec()
+        finally:
+            self._first_questions = False  # the web notice may come now
         if box.clickedButton() is go:
             self.term.show_channel("chat")
             self.commands.cmd_setup("")
@@ -3219,6 +3233,20 @@ class MainWindow(QMainWindow):
             return
         if not self.isVisible():  # closed (or never shown) before the timer fired
             return
+        if getattr(self, "_first_questions", False):
+            # After the welcome and the set-up offer, never on top of them. While one of
+            # them is open this waits however long it takes. If none is open for three
+            # seconds, nobody is going to say they are done (something went wrong on the
+            # way), and the notice must not be lost for that: it is shown.
+            waited = getattr(self, "_notice_waits", 0)
+            if QApplication.activeModalWidget() is not None:
+                waited = 0
+            elif waited >= 5:
+                self._first_questions = False
+            if self._first_questions:
+                self._notice_waits = waited + 1
+                self._web_notice_timer.start(600)
+                return
         unseen = self.unseen_web_tools()
         if not unseen:
             return

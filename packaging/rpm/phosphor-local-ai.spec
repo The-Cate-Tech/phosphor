@@ -160,7 +160,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{appid}.metai
 %{_mandir}/man1/phosphor.1*
 
 %changelog
-* Thu Dec 31 2026 Dennis Godowsky - 0.21.0-1
+* Fri Jan 01 2027 Dennis Godowsky - 0.21.0-1
 - The update check asks the software service (Software and Discover); a second package, for Fedora
 - What Phosphor keeps survives a power cut; the model server is never asked through a proxy
 

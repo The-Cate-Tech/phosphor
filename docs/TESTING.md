@@ -437,8 +437,13 @@ On RHEL or Rocky 10, with Phosphor Local AI installed from the Phosphor reposito
       warning opens again.
 - [ ] `nohup phosphor &` in a terminal, then close that terminal. On CH1 open **$ SHELL**,
       run `sleep 300`, press Ctrl+C (it stops), then **CLOSE SHELL** (the shell closes).
-- [ ] On KDE, if you have one: **▤ OPEN FOLDER** in the MODEL window and **▤ FOLDER** on
-      CH6 open Dolphin, and a picture deleted on CH6 is in the trash.
+- [ ] A first start, without touching your own files: `HOME=$(mktemp -d) phosphor`. Three
+      questions come one after the other, never one on top of another: **Welcome to
+      Phosphor**, then **Set up Phosphor**, then **What Phosphor's web tools send**.
+      Answer each with its "later" or "keep" button and close Phosphor.
+- [ ] On KDE, if you have one: the same first start; the click on the version opens
+      **Discover**; **▤ OPEN FOLDER** in the MODEL window and **▤ FOLDER** on CH6 open
+      Dolphin; a picture deleted on CH6 is in the trash.
 
 The search fallback, with Phosphor Search installed (`sudo dnf install phosphor-search`).
 It ran against the real Phosphor Search 0.1.0 by its functions, in a container ("What
@@ -484,7 +489,7 @@ On Fedora, when there is a Fedora to try (the package is not published anywhere 
 What ran before release, and where. By Claude, in a cloud container with no screen, no
 sound hardware and no graphics card. Dennis has not tested any of it.
 
-- **The tests**: about 1,080 on Python 3.12 with PyPI's PySide6, and the same suite inside
+- **The tests**: about 1,100 on Python 3.12 with PyPI's PySide6, and the same suite inside
   the Fedora package's own build on Fedora 45 with Python 3.15 and Fedora's PySide6, with
   no network (the tests that need the `gguf` module, a fetched engine or onnxruntime skip
   there). No test looks a name up or connects anywhere but 127.0.0.1; a test fails if one
@@ -562,6 +567,33 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   the signature checks on, `rpm -V` was clean, and the installed 0.21.0's check said
   nothing newer. The pictures of the windows were looked at; nobody clicked. The store
   pictures came from the test copy, not from GitHub.
+- **On both desktops' compositors** (the suite's rule since 2026-12-31: GNOME and KDE
+  count the same, and this page says what was tried on each). A Rocky Linux 10.3
+  container, an ordinary account, no screen: GNOME's compositor (mutter 49.4, headless)
+  with `XDG_CURRENT_DESKTOP=GNOME`, then KDE's (KWin 6.7.5, its virtual screen) with
+  `XDG_CURRENT_DESKTOP=KDE`. Installed beside the package: GNOME Software 47.5 and Files
+  47.6, Discover 6.7.5, Dolphin 26.08 and KDE's own opener (`kde-open`), PackageKit
+  running, no xdg-utils. The package was started the way its launcher starts it, a first
+  start each time, and after nine seconds it looked at its own windows and used its own
+  functions. The same on both unless said:
+  - Qt chose Wayland and the window was shown on the compositor's screen (1440 by 900);
+    the window's picture was looked at: the Modern look, every panel, no missing letters;
+  - **found there:** "Welcome to Phosphor" and "What Phosphor's web tools send" were
+    open at once, and after the welcome "Set up Phosphor" opened with the notice still
+    there. With the fix the three came one after the other, each alone;
+  - the notice, closed by its corner, left the window free for the next one;
+  - `open_software_updates()` started Software on GNOME and Discover on KDE, and each was
+    still running nine seconds later;
+  - the models folder opened in Files on GNOME. On KDE it opened in Dolphin once KDE's
+    list of default programs was there (the one file `kde-mimeapps.list` from the
+    plasma-desktop package; a real KDE desktop has it). Without that file, KDE's own
+    opener chose Files, in a container that had both file managers;
+  - a picture went to the trash (`~/.local/share/Trash`) through Qt;
+  - the search fallback against the real Phosphor Search under KDE's compositor as under
+    GNOME's: results from Startpage in 3 seconds, `browser_read`, and a stop halfway that
+    left nothing running.
+  A compositor is not a desktop: there was no GNOME Shell and no Plasma, no panel, no
+  real screen, and nobody clicked. The Fedora package was not started on a compositor.
 - **The search fallback's tests**: against a stand-in program, because the tests can't go
   online. It is held to the real one: the tools file and the tool list are Phosphor Search
   0.1.0's own, taken from its package (`tests/data/phosphor-search-0.1.0`), and its
@@ -580,15 +612,16 @@ sound hardware and no graphics card. Dennis has not tested any of it.
 
 - **The search fallback in a real window, with a model.** It ran against the real
   Phosphor Search by Phosphor's own functions, in a container (above). Nobody switched it
-  on in TOOLS or read the notice on a screen, no model asked for the search, Phosphor
-  Search's own window was never opened, and KDE wasn't tried with it. The search sites saw
-  a data centre's address: Startpage refused it once (error 403) and Brave Search showed
-  no results, which a home address may not see.
-- A real desktop. No button was clicked in a real window against a real service (the
-  window is tested with the recorded answers). `gnome-software --mode=updates` and
-  `plasma-discover --mode update` were started on a virtual display in a container, not by
-  Phosphor's own click; which of the two is chosen is tested with stand-ins. Opening
-  folders on KDE the same.
+  on in TOOLS or read the notice on a screen, no model asked for the search, and Phosphor
+  Search's own window was never opened, on GNOME or on KDE. The search sites saw a data
+  centre's address: Startpage refused it once (error 403) and Brave Search showed no
+  results, which a home address may not see.
+- **A real desktop, GNOME or KDE.** Everything above ran in containers: on each desktop's
+  compositor, without its shell, its panel or a screen. No button was clicked in a real
+  window against a real service (the window is tested with the recorded answers).
+  Software, Discover, Files and Dolphin were started by Phosphor's own functions, not by
+  a click on the version or on **▤ OPEN FOLDER**. Phosphor's look beside each desktop's
+  own (window frame, file picker, dark and light) was not looked at.
 - The listing in the live repository, with the real key and the pictures at their real
   addresses: it can be looked at only once the package is published (the first list
   above).

@@ -7,11 +7,20 @@
 # build is done, scripts/sign-release.sh signs it (it waits, and asks for the passphrase).
 #
 #   scripts/tag-release.sh          run from your copy of the repository, on main
+#   scripts/tag-release.sh --anyway the same, without waiting for GitHub's checks
 #
 # It refuses when there's no CHANGELOG entry for the version, when the tag exists, when
-# you have uncommitted changes, or when your main isn't exactly GitHub's main.
+# you have uncommitted changes, or when your main isn't exactly GitHub's main. Since
+# 0.21.0 also when a commit since the last release names an AI tool as its author
+# (AI-POLICY.md: a person answers for a release; a cloud workspace that had lost its git
+# identity once published another app's commit as "Claude"), and when GitHub's checks
+# haven't passed on the commit: four times while 0.21.0 was made, a test failed only on
+# GitHub's machines. When the checks can't be read (no gh, not signed in), it says so
+# and goes on.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+ANYWAY=0
+[ "${1:-}" = "--anyway" ] && ANYWAY=1
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' phosphor/__init__.py)"
 TAG="v$VERSION"
 die() { echo "tag-release: $*" >&2; exit 1; }
@@ -21,6 +30,36 @@ git fetch -q origin main --tags
     || die "your copy isn't GitHub's main: git pull --ff-only origin main"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && die "$TAG already exists"
 notes="$(python3 scripts/release_notes.py "$VERSION")" || die "no CHANGELOG.md entry for $VERSION"
+
+# who wrote what is about to be released
+last="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
+since=("HEAD")
+[ -n "$last" ] && since=("$last..HEAD")
+tools='claude|anthropic|chatgpt|openai|codex|copilot|gemini|cursor|\[bot\]'
+bad="$(git log --format='%an <%ae>' "${since[@]}" | sort -u | grep -Ei "$tools|^phosphor <" || true)"
+[ -z "$bad" ] || die "a commit since ${last:-the start} names a tool as its author, not a person:
+$bad
+The author of a release is whoever answers for it (AI-POLICY.md). Nothing was tagged."
+if git log --format='%B' "${since[@]}" | grep -Eiq "^co-authored-by:.*($tools)"; then
+    die "a commit since ${last:-the start} has Co-Authored-By: for an AI tool; the suite uses Assisted-by: (AI-POLICY.md). Nothing was tagged."
+fi
+
+# GitHub's checks on this very commit
+if [ "$ANYWAY" = 1 ]; then
+    echo "tag-release: not waiting for GitHub's checks (--anyway)."
+elif ! command -v gh >/dev/null 2>&1; then
+    echo "tag-release: gh isn't installed, so GitHub's checks weren't read. Going on."
+else
+    state="$(gh run list --workflow check.yml --commit "$(git rev-parse HEAD)" --limit 1 \
+        --json status,conclusion -q '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null || true)"
+    case "$state" in
+        "completed success") echo "GitHub's checks passed on this commit." ;;
+        "") echo "tag-release: GitHub's checks for this commit couldn't be read (is gh signed in?). Going on." ;;
+        "null null") die "GitHub has no check run for this commit yet. Try again in a minute; scripts/tag-release.sh --anyway doesn't wait." ;;
+        completed*) die "GitHub's checks did not pass on this commit (${state#completed }). Look at the Actions tab; scripts/tag-release.sh --anyway tags it all the same." ;;
+        *) die "GitHub's checks are still running on this commit (${state%% *}). Try again in a few minutes; scripts/tag-release.sh --anyway doesn't wait." ;;
+    esac
+fi
 printf '%s\n' "$notes" | sed '1s/\*\*//g' | git tag -a "$TAG" -F -
 git push origin "$TAG"
 echo "Pushed $TAG. GitHub is building it: https://github.com/The-Cate-Tech/phosphor/actions"

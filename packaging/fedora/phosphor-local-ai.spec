@@ -144,5 +144,5 @@ print(h.describe())"
 %{_mandir}/man1/phosphor.1*
 
 %changelog
-* Thu Dec 31 2026 Dennis Godowsky <328848235+The-Cate-Tech@users.noreply.github.com> - 0.21.0-1
+* Fri Jan 01 2027 Dennis Godowsky <328848235+The-Cate-Tech@users.noreply.github.com> - 0.21.0-1
 - First package for Fedora: the system's Python, Qt, llama.cpp and whisper.cpp

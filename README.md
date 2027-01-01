@@ -868,7 +868,7 @@ Plugins run as your user with full access, so only use code you trust. A broken 
 
 ## What was tested, and what wasn't
 
-Tested in a Linux sandbox (`python -m pytest`, about 1,080 tests, plus offscreen screenshots and CPU measurements):
+Tested in a Linux sandbox (`python -m pytest`, about 1,100 tests, plus offscreen screenshots and CPU measurements):
 
 - turn detection on synthetic speech, pauses, blips and over-long speech
 - the streaming client against a mock Strata, for both reasoning formats and both tool-call formats (native `tool_calls` and raw `<tool_call>` text), cancelling, and a server that refuses tools
@@ -913,7 +913,7 @@ Tested in a Linux sandbox (`python -m pytest`, about 1,080 tests, plus offscreen
 - Whisper on a GPU
 - the real hardware gauges on your machines
 - 0.21.0: the search fallback in a real window. It ran against the real Phosphor Search by its functions, in a container: nobody switched it on in TOOLS, no model asked for the search, and the search sites saw a data centre's address, not a home's
-- 0.21.0: no real desktop. Nobody clicked the version button in a real window. GNOME Software and KDE Discover showed the new version and the update from 0.20.0 only in a container, on a virtual display, from a test copy of the repository; Fedora Workstation's own Software wasn't tried. The Fedora package wasn't built in `mock` or COPR and no AMD card ran Fedora's llama.cpp. Nobody pulled a plug
+- 0.21.0: no real desktop, GNOME or KDE. The package was started on GNOME's compositor and on KDE's in a container without a screen, and its own functions opened Software, Discover, Files and Dolphin there; nobody clicked anything in a real window. GNOME Software and KDE Discover showed the new version and the update from 0.20.0 only in a container, on a virtual display, from a test copy of the repository; Fedora Workstation's own Software wasn't tried. The Fedora package wasn't built in `mock` or COPR and no AMD card ran Fedora's llama.cpp. Nobody pulled a plug
 - 0.20.0: no model ran with the other apps or the cast, so whether a small model uses an app's tools well, keeps a character's voice, or answers rightly from a guide is not measured. No desktop either: a yes and a no in Doctor's, Shield's and Share's own windows weren't clicked (without a desktop the apps answer with the command to type, which was tested). Not seen on a real screen: the moving faces, the warning window under GNOME, and the bezel at your window size
 
 The first run on each machine is the real test. `phosphor --check` is the place to start.

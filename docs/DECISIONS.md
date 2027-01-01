@@ -1770,6 +1770,76 @@ his to change.
   `statefile.py` is tried again there for about a second. Untried on a real Windows: the
   test plays the refusal.
 
+**GNOME and KDE count the same (the suite's rule of 2026-12-31)**
+
+The rule is in SOFTWARE-MANAGERS.md of phosphor-packages, under that heading: a release
+waits until it is listed in both stores and works on both desktops, instructions name
+both stores, and TESTING says what was tried on each and whether it was a real desktop
+or a container. What that meant for this release:
+
+- **Nothing in Phosphor is for one desktop only.** Looked for in the code: it reads and
+  changes no desktop settings (no gsettings, no dconf, no KDE config), sets no shortcut
+  outside its window, and asks `XDG_CURRENT_DESKTOP` in the two places where the answer
+  differs: which software app shows updates, and (new) which opener comes second.
+- **Started on both compositors, which had never been done.** Every start in a test until
+  now was without a screen and without a compositor (Qt's "offscreen"). The package
+  carries its own Qt, so a missing Wayland part would show only on a real compositor.
+  None was missing on mutter or on KWin. Something else showed.
+- **A first start asked two things at once.** "Welcome to Phosphor" opens 0.7 seconds
+  after the window, the notice about the web tools 0.8 seconds after it, so the notice
+  lay on top of the welcome; and the offer to set up then opened beside the notice.
+  Nobody had seen it: the tests switch the welcome off, and the owner's first start was
+  long ago. Decision: one at a time, in the order a person needs them. Where the models
+  are and which view (the welcome), what to fetch (the set-up offer), what the web tools
+  send (the notice). The notice can be last because no web tool runs before a model is
+  loaded. It waits while one of the others is open, however long that takes. If nothing
+  is open for three seconds and nobody has said they are done, it comes anyway: the web
+  tools are on from the first start, and the notice must never be lost to an error in
+  another question.
+- **The running desktop's own opener before the other one.** Without xdg-utils, `gio` was
+  asked before `kde-open`, and gio is on every system, so KDE's opener was never reached.
+  The order now follows `XDG_CURRENT_DESKTOP`. No fault was seen that this repairs: in
+  the one setup tried (both file managers installed, KDE's list of default programs in
+  place) gio chose Dolphin in a KDE session, as kde-open does. It is done because the
+  rule says to ask the desktop that is running, and because a KDE desktop from EPEL
+  needn't have xdg-utils (nothing in its KDE packages requires it).
+- **The install steps named one store.** The README, the manual, PACKAGING and the release
+  page said "Software". They name Software and Discover.
+- **What this does not show.** A compositor isn't a desktop: no GNOME Shell, no Plasma, no
+  panel, no real screen, no click. Dolphin opened only once KDE's own list of default
+  programs (one file from the plasma-desktop package) was in place; without it KDE's
+  opener chose GNOME's file manager, in a container that had both. The Fedora package was
+  not started on a compositor. TESTING says all of this where a person will look.
+
+**A release says how it was made, and a red commit isn't tagged**
+
+- **The suite's rule of 2026-12-31**: a release's notes give the version and the commit,
+  what it was built on, the RPM's SHA-256, which tests ran there, and what wasn't tested,
+  and no raw build log is published (logs hold user names and folder paths). Phosphor's
+  release is built on GitHub's machines, so the release workflow writes it: the RPM job
+  notes its system, its rpm and the package's checksum in four lines, and
+  `scripts/how_made.py` turns them into the last part of the notes.
+- **The release stops when the RPM in `SHA256SUMS` isn't the one the RPM job built and
+  tried.** The two jobs hand the file from one to the other; the notes say "this file was
+  installed and started", so it has to be this file.
+- **"Passed" only when it is known.** The checks' result for the commit is read from
+  GitHub. Anything but success is written as what it was, and an unreadable result as
+  unreadable. A test ties the sentence to the jobs in `check.yml`.
+- **No tag while the checks are red or running.** Four times while 0.21.0 was made, a test
+  failed on GitHub's machines and nowhere else (each was a real timing fault, two of them
+  in Phosphor itself). A tag puts a download in front of people, so it waits for that
+  answer. When the result can't be read (no gh, not signed in) the tag is still made: a
+  release mustn't depend on a tool being signed in, and the notes then say the result
+  couldn't be read. `--anyway` is for a day when GitHub's checks themselves are down.
+- **No tag for a commit that names a tool as its author.** AI-POLICY.md: a person answers
+  for a release. A cloud workspace that had lost its git identity published another app's
+  commit as "Claude" on 2026-12-31. The script looks for tools by name and doesn't demand
+  one fixed author, because other people's contributions are welcome. `--anyway` doesn't
+  override this.
+- **The version's date is 2027-01-01**, the day its last change landed, in the CHANGELOG,
+  the store listing and both spec files. It was 2026-12-31 until the work ran past
+  midnight. A store listing must not carry a date that is still to come.
+
 **A notice that was closed, and the test that found it**
 
 - **Found because a test failed on GitHub's runner and nowhere else.** The start-up notice
