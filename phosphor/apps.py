@@ -57,11 +57,17 @@ _ID = re.compile(r"[A-Za-z0-9_.-]{3,120}\Z")
 # what goes to the model is text: no escape sequences, no control characters but \n and \t
 _CONTROL = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _SIMPLE = ("string", "integer", "number", "boolean")
-# kept from the person's environment for the app: where its window and its files are
+# kept from the person's environment for the app: where its window and its files are, and
+# (0.21.0) which proxy this account's programs are told to use. Phosphor Search takes its
+# proxy from these variables and connects directly without them: with them left out, a
+# search handed to it went around the proxy, from this PC's own address (measured with
+# Phosphor Search 0.1.0), while Phosphor's own web tools on the same PC went through it.
 _ENV_KEEP = ("HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "XDG_RUNTIME_DIR",
              "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
              "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS",
-             "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY")
+             "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY",
+             "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+             "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
 
 
 class AppError(Exception):
@@ -617,13 +623,15 @@ class Links:
             if asks and _NO.search(error):
                 with self._lock:
                     self._refused.add(app.id)
-            hint = ""
+            said = [f"{app.name}: {error}"]
             if _OFF.search(error):  # only the person can allow it: the model says so
                 if app.switch_on and app.switch_on not in error:
-                    hint = (f" The user can allow it in the app, or in a terminal "
-                            f"with: {app.switch_on}.")
-                hint += " Tell the user that; you can't do it for them."
-            raise ToolError(f"{app.name}: {error}{hint}")
+                    said.append("The user can allow it in the app, or in a terminal with: "
+                                + app.switch_on)
+                said.append("Tell the user that; you can't do it for them.")
+            # A line each: an app's sentence often ends in the command to type (Phosphor
+            # Search's does), and a command mustn't run into the sentence after it.
+            raise ToolError("\n".join(said))
         return answer.get("result")
 
     def _runner(self, app: App, spec: dict, asks: bool):
@@ -728,8 +736,10 @@ def _borrowed(app: App, result) -> Borrowed:
     for item in result.get("not_answered") if isinstance(result.get("not_answered"), list) else []:
         site = _one_line(item.get("site"), 40) if isinstance(item, dict) else ""
         if site and len(missed) < 5:
+            # the app's own words for it, which read on from the site's name:
+            # "Startpage asked to prove that a person is there"
             problem = _one_line(item.get("problem"), 100)
-            missed.append(f"{site} ({problem})" if problem else site)
+            missed.append(f"{site} {problem}" if problem else site)
     return Borrowed(site=_one_line(result.get("site"), 40), results=results,
                     missed=tuple(missed), note=_one_line(result.get("note"), 300))
 

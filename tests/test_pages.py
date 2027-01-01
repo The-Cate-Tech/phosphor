@@ -78,6 +78,10 @@ def win(app, tmp_path, monkeypatch, request):
     w.show()
     if "fresh" not in request.keywords:
         pump(app, lambda: w.server_online())
+    # A first start greets on CH2 0.3 s after the window opens. Let it, before the test
+    # begins: it took the screen back in the middle of a test on GitHub's runners twice
+    # with 0.21.0, a different test each time (one had gone to CH8, the other to CH6).
+    pump(app, lambda: (tmp_path / "welcomed").exists(), 5)
     yield w
     # as the real closeEvent does: stop a model that is still loading, and an engine job,
     # and wait for them, so no llama-server starts after the test is over

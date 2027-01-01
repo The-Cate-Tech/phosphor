@@ -107,11 +107,12 @@ button. Each waits for the app's own side; in the order those are ready:
    and right with it on, and THINK starts off. Decide whether the starter turns it on.
 8. **faster-whisper's model, checked.** whisper.cpp's is checked since 0.21.0; the other
    engine still uses its own downloader.
-9. **The search fallback with the real Phosphor Search.** Built in 0.21.0 against a
-   stand-in, because Search's repository wasn't public yet. Open: the first run with the
-   real program (TESTING's list); a refusal as a field instead of a sentence, with format
-   2 of the contract (item 5 above); the same fallback for the search inside
-   `vatican_documents`, if it is wanted there.
+9. **The search fallback, in a real window.** For 0.21.0 it ran against the real Phosphor
+   Search 0.1.0 in a container, by its functions (TESTING). Open: TESTING's list for a
+   person, with a model, on a real desktop; saying before the first failed search that
+   Phosphor Search's own half is still off (today the first failure says it); a refusal
+   as a field instead of a sentence, with format 2 of the contract (item 5 above); the
+   same fallback for the search inside `vatican_documents`, if it is wanted there.
 
 Built, for the record: 0.16.0 (the Simple view and SearXNG, from Grok's handoff; see
 CHANGELOG and DECISIONS), 0.16.x (pictures from the chat, the drive in CH4, the audit,

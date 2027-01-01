@@ -433,14 +433,12 @@ On RHEL or Rocky 10, with Phosphor Local AI installed from the Phosphor reposito
 - [ ] On KDE, if you have one: **▤ OPEN FOLDER** in the MODEL window and **▤ FOLDER** on
       CH6 open Dolphin, and a picture deleted on CH6 is in the trash.
 
-The search fallback, with Phosphor Search installed (`sudo dnf install phosphor-search`,
-once it is in the repository). **Nothing below has been run with the real Phosphor Search
-by anyone**: its repository wasn't public when the fallback was built.
+The search fallback, with Phosphor Search installed (`sudo dnf install phosphor-search`).
+It ran against the real Phosphor Search 0.1.0 by its functions, in a container ("What
+ran" below). **Nobody has gone through this list in a real window, with a model:**
 
 - [ ] `/apps find`, then `/apps`: Phosphor Search is listed with `browser_search` and
-      `browser_read`. If it says "left out" or "can't be used", copy that line: it is the
-      first thing to know, because the fallback was built from Search's notes, not from
-      its files.
+      `browser_read`. If it says "left out" or "can't be used", copy that line.
 - [ ] `/search fallback on` before linking: it stays off and says the two steps.
 - [ ] **⚒ TOOLS**, Phosphor Search, read the warning, **Link**. In a terminal:
       `phosphor-search link on`. Then `/search fallback on`: a notice says what is sent,
@@ -459,6 +457,9 @@ by anyone**: its repository wasn't public when the fallback was built.
 - [ ] HUSH while it says Phosphor Search is being asked: the wait ends at once.
 - [ ] From a phone through Phosphor Link, with the fallback on and SearXNG pointed at
       nothing: the search fails as before; Phosphor Search isn't asked.
+- [ ] If you use a proxy: start Phosphor from a terminal with it named
+      (`https_proxy=... phosphor`), make the usual search fail as above, and look at the
+      proxy's log: the search sites were asked through it.
 
 On Fedora, when there is a Fedora to try (the package is not published anywhere yet):
 
@@ -508,6 +509,29 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   puts it (root's files in `/usr/bin` and `/usr/share/phosphor/tools`, the owner checks
   on, an ordinary account): found, linked, asked, and its program was given the session's
   `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` and none of Phosphor's own library paths.
+- **The real Phosphor Search**: 0.1.0, installed with dnf from the live Phosphor repository
+  with the signature checks on (its engine, WebKitGTK 2.54.5, came along from EPEL),
+  beside the 0.21.0 package built here. A Rocky Linux 10.3 container, an ordinary account,
+  a desktop session that has no screen (mutter, headless). Phosphor's own functions were
+  called the way the engine calls them for a model:
+  - its tools file (root's, with the owner checks on) and its tool list were taken as
+    they are: `browser_search` and `browser_read`, every argument checkable; its guide
+    was read into the manual on CH7 (17 questions);
+  - with its own half off, the model is told "Phosphor Link is switched off. Only the
+    user can switch it on, in a terminal: phosphor-search link on", then, on a line of
+    its own, that it can't do that for the person;
+  - with its own half on (`phosphor-search link on`, answered at a pseudo-terminal: it
+    refuses without one) and SearXNG pointed at nothing, `web_search` came back after 12
+    seconds as "Through Phosphor Search, from DuckDuckGo: your SearXNG didn't answer this
+    search.", said that Startpage and Brave Search had been asked before it, and held six
+    real results. Another time Startpage answered, in 3 seconds;
+  - stopped after a second and a half, which is what HUSH does: the wait ended at once,
+    and half a second later nothing of Phosphor Search, its box or its engine was running;
+  - `browser_read` returned a public page's text and refused `http://127.0.0.1:8080/`;
+    `browser_search` with Google chosen returned results with where each sealed link leads;
+  - with a proxy named in the session (one that writes down who was asked for, on
+    127.0.0.1): as first built, the search succeeded and the proxy was asked 0 times;
+    with the proxy settings passed on, 23 times, for the three search sites.
 - **The package for Fedora**: built on Fedora 45 as an ordinary account with no network
   (rpmbuild, not mock), `rpmlint`, installed with dnf from Fedora's own repositories,
   `rpm -V` clean, `phosphor --check`. In that install: the same model through **Fedora's
@@ -517,30 +541,50 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   fallback as on Rocky. `rpmlint` with the filter beside the spec (two program names it
   takes for misspellings) reports no errors. GitHub builds, installs and starts this
   package in a Fedora container on every push (the `fedora` job).
-- **The search fallback**: against a stand-in program only, written from Phosphor Search's
-  own notes (its tools file, its two tools and their arguments, the shape of an answer,
-  its sentences for "switched off" and "no Wayland session"). With it: the switch off
-  changes nothing; DuckDuckGo refuses and Search is asked once; Search fails and Wikipedia
-  answers; a SearXNG that is down is replaced by Search and by nothing else; not linked,
-  linked for another computer, offline and a phone's toolbox never start it; hostile
-  answers are flattened and cut; HUSH stops it; the notice shows once and the switch
-  can't go on while Search isn't linked (in the window and in the TOOLS menu).
+- **Both stores, before release** (the suite's store check, `tests/store` in
+  phosphor-packages): a Rocky Linux 10.3 container with GNOME Software 47.5 and KDE Discover
+  6.7.5 on a virtual display, and a throwaway copy of the Phosphor repository made with the
+  repository tool's own code (its audit, signing with a throwaway key, catalogue and index)
+  that held the public 0.20.0 and the 0.21.0 built here. With 0.20.0 installed: PackageKit
+  listed 0.21.0; 0.21.0's own check, as an ordinary account, answered "0.21.0, asked
+  PackageKit"; GNOME Software found it by "phosphor" with its own icon, its page showed the
+  pictures, and its Updates page, opened with the command Phosphor uses, showed "Phosphor
+  Local AI 0.20.0 → 0.21.0"; Discover found it with its own icon and its page showed the
+  pictures; `plasma-discover --mode update` opened Discover's Updates page (its list was
+  still loading a minute later). Then `pkcon update` installed 0.21.0 from that copy with
+  the signature checks on, `rpm -V` was clean, and the installed 0.21.0's check said
+  nothing newer. The pictures of the windows were looked at; nobody clicked. The store
+  pictures came from the test copy, not from GitHub.
+- **The search fallback's tests**: against a stand-in program, because the tests can't go
+  online. It is held to the real one: the tools file and the tool list are Phosphor Search
+  0.1.0's own, taken from its package (`tests/data/phosphor-search-0.1.0`), and its
+  sentences are copied from its source. With it: the switch off changes nothing;
+  DuckDuckGo refuses and Search is asked once; Search fails and Wikipedia answers; a
+  SearXNG that is down is replaced by Search and by nothing else; not linked, linked for
+  another computer, offline and a phone's toolbox never start it; hostile answers are
+  flattened and cut; HUSH stops it; the proxy settings reach its program; the notice
+  shows once and the switch can't go on while Search isn't linked (in the window and in
+  the TOOLS menu).
 - **Damaged files**: every file Phosphor keeps, damaged in eleven ways each (empty, cut
   short, not text, the wrong kind of thing, strangers' keys), and the whole app started on
   each (`tests/damaged_state.py`).
 
 **Not run:**
 
-- **The real Phosphor Search.** Its repository wasn't public and its package couldn't be
-  reached from where this was built, so no real tools file was read and no real search
-  went through it. Whether its answer has exactly the fields its notes name is the first
-  thing the list above finds out.
-- Any desktop. No button was clicked in a real window against a real service (the window
-  is tested with the recorded answers). `gnome-software --mode=updates` and
-  `plasma-discover --mode update` were never started for real; which of the two is chosen
-  is tested with stand-ins. Opening folders on KDE the same.
-- The listing of 0.21.0 in GNOME Software and KDE Discover: it can be looked at only once
-  the package is in the repository (the first list above). The listing file validates.
+- **The search fallback in a real window, with a model.** It ran against the real
+  Phosphor Search by Phosphor's own functions, in a container (above). Nobody switched it
+  on in TOOLS or read the notice on a screen, no model asked for the search, Phosphor
+  Search's own window was never opened, and KDE wasn't tried with it. The search sites saw
+  a data centre's address: Startpage refused it once (error 403) and Brave Search showed
+  no results, which a home address may not see.
+- A real desktop. No button was clicked in a real window against a real service (the
+  window is tested with the recorded answers). `gnome-software --mode=updates` and
+  `plasma-discover --mode update` were started on a virtual display in a container, not by
+  Phosphor's own click; which of the two is chosen is tested with stand-ins. Opening
+  folders on KDE the same.
+- The listing in the live repository, with the real key and the pictures at their real
+  addresses: it can be looked at only once the package is published (the first list
+  above).
 - Fedora Workstation's own Software (it uses a dnf5 plugin, not PackageKit), a Fedora with
   no PackageKit at all, COPR, `mock`, Fedora 43 and 44, and a Fedora package review.
 - A graphics card of any make, so ROCm through Fedora's llama.cpp is untried; sound

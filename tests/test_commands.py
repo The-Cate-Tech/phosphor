@@ -48,6 +48,10 @@ def win(app, tmp_path, monkeypatch):
     w.resize(1280, 800)
     w.show()
     pump(app, lambda: w.server_online())
+    # A first start greets on CH2 0.3 s after the window opens. Let it, before the test
+    # begins: it took the screen back in the middle of a test on GitHub's runners twice
+    # with 0.21.0, a different test each time (one had gone to CH8, the other to CH6).
+    pump(app, lambda: (tmp_path / "welcomed").exists(), 5)
     yield w
     w.closeEvent = lambda e: (w.engine.shutdown(), e.accept())
     w.close()

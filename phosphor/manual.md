@@ -549,7 +549,8 @@ ask Phosphor Search". It needs Phosphor Search, the suite's browser that keeps n
 installed and linked: **⚒ TOOLS**, its name, then `phosphor-search link on` in a terminal.
 From then on, when DuckDuckGo or your SearXNG fails, the same search words go to Phosphor
 Search, which asks Startpage, Brave Search, DuckDuckGo or Google from your internet
-address. The answer says that this happened and which site answered. It can take a minute;
+address (through your proxy, if this PC is set up for one: Phosphor passes the setting
+on). The answer says that this happened and which site answered. It can take a minute;
 **HUSH** stops the wait. If Phosphor Search fails too, Wikipedia's search is next after
 DuckDuckGo, as before; after your own SearXNG nothing else is asked. `/search fallback off`
 ends it, and `/search` shows where it stands.

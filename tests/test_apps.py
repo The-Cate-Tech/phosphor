@@ -282,9 +282,14 @@ def test_when_the_app_is_off_the_model_learns_what_to_tell_the_user(fake, tmp_pa
     out = box.call("fake_off", {})
     assert out.startswith("Error: Phosphor Fake: Phosphor Link is switched off")
     assert out.count("link on") == 1  # the app already said how: not said twice
-    assert out.endswith("Tell the user that; you can't do it for them.")
+    assert out.endswith("\nTell the user that; you can't do it for them.")
     out = box.call("fake_off2", {})  # an app that doesn't say how: Phosphor adds it
-    assert "in a terminal with: phosphor-fake link on." in out and out.count("link on") == 1
+    # A line each (0.21.0). Phosphor Search's own sentence ends in the command to type, and
+    # run together it read "...in a terminal: phosphor-search link on Tell the user that".
+    assert out.splitlines() == [
+        "Error: Phosphor Fake: Phosphor Link is off.",
+        "The user can allow it in the app, or in a terminal with: phosphor-fake link on",
+        "Tell the user that; you can't do it for them."]
 
 
 # ---------------------------------------------------------------- which files count

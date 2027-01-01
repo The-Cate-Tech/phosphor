@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "app": "Phosphor Search",
+  "id": "io.github.the_cate_tech.PhosphorSearch",
+  "prefix": "browser",
+  "about": "Searches the web and reads public pages through a browser that keeps nothing, when the usual web search fails",
+  "schema": ["/usr/bin/phosphor-search", "--tool-schema"],
+  "call": ["/usr/bin/phosphor-search", "call"],
+  "asks_user": [],
+  "switch_on": "phosphor-search link on",
+  "guide": "/usr/share/phosphor/guides/phosphor-search.md"
+}

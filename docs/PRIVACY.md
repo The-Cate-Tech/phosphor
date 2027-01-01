@@ -48,7 +48,10 @@ does with a search, and what it keeps (nothing), is in its own PRIVACY.md.
 computer, your home network or your tailnet, Phosphor connects to it directly, whatever
 `http_proxy` says: a prompt is never handed to a proxy to deliver to your own machine.
 Downloads and the web tools use the system's proxy when one is set, and a model at a
-provider on the internet does too.
+provider on the internet does too. A linked Phosphor app is started with the same proxy
+settings (`https_proxy`, `all_proxy`, `no_proxy`), so a search handed to Phosphor Search
+goes the way your other web traffic does. Before 0.21.0 an app started by Phosphor wasn't
+told about the proxy, and Phosphor Search then connected directly.
 
 **The web tools and your own machines (0.21.0).** A page the model reads can tell it to
 open another address. Phosphor refuses addresses on this computer, your home network, and

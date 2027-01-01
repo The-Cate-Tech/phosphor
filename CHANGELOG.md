@@ -60,9 +60,20 @@ to Phosphor Search, if you switch that on.
   back is text from the web: it is flattened, cut, kept to web links, and handed to the
   model marked as data. **HUSH** stops the wait (a search through the browser can take a
   minute). The same words within ten minutes are answered from memory, not sent again.
-- **Not run against the real Phosphor Search.** Its repository wasn't public when this
-  was built, so the tests use a stand-in that answers the way Phosphor Search's own notes
-  describe. `docs/TESTING.md` has the list to go through with the real one.
+- **A linked app is told which proxy this PC uses.** Found with the real Phosphor Search:
+  Phosphor started an app's program without the proxy settings (`https_proxy`,
+  `all_proxy`, `no_proxy`), and Phosphor Search connects directly when it is given none.
+  On a PC set up for a proxy, a search handed to it went around the proxy, from the PC's
+  own address, while Phosphor's own web search went through it. The settings are now
+  passed on to every linked app, as they are when you start the app yourself.
+- **Run against the real Phosphor Search 0.1.0**, installed from the Phosphor repository
+  beside this version's package, in a Rocky Linux 10.3 container with a desktop session
+  that has no screen. With a SearXNG that was down, the search came back through
+  Phosphor Search with real results; a stop halfway left nothing running; its own two
+  tools answered. The tests themselves can't go online, so they use a stand-in, which is
+  now held to the real program's own tools file, tool list and sentences. Nobody clicked
+  the switch in a real window and no model was in the loop: `docs/TESTING.md` has what
+  ran and the list for a person.
 
 **A package for Fedora**
 

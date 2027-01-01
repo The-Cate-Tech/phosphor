@@ -54,6 +54,10 @@ If the tools file later names another program, the app has to be linked again.
   folder.
 - Its environment is a short list (home, language, the desktop session's addresses) and
   `PATH=/usr/bin:/bin:/usr/sbin:/sbin`. Local AI's own library paths are never passed on.
+- Since 0.21.0 the session's proxy settings are on that list: `http_proxy`, `https_proxy`,
+  `all_proxy` and `no_proxy`, in small or capital letters. An app that goes online should
+  take its proxy from them, as it does when the person starts it. (Before, an app started
+  by Local AI connected around a proxy the person had set.)
 - Arguments are fitted to the app's schema first: unknown ones dropped, `"3"` for `3`
   mended, bounds and choices kept, anything else refused with a sentence the model can read.
 - A tool that only looks gets 90 seconds. A tool in `asks_user` gets 20 minutes, and **HUSH**
@@ -96,7 +100,8 @@ Phosphor Search's `search` with the same words:
   turned on before the app is linked; Phosphor then says the two steps.
 - It is started like any linked app's tool: `call` + `search` + `{"query": "..."}`, the
   short environment (with the desktop session's `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR`,
-  which it needs), 90 seconds, HUSH stops it.
+  which it needs, and the proxy settings, which it takes its proxy from), 90 seconds,
+  HUSH stops it.
 - From its answer Local AI takes `site`, `results` (`title`, `url`, `excerpt`, and
   `leads_to` where a site seals its links), `not_answered` and `note`. Each is flattened to
   one line and cut; a result whose `url` isn't an `http` or `https` link is dropped; ten
@@ -104,17 +109,23 @@ Phosphor Search's `search` with the same words:
   says the usual search failed, that these came through Phosphor Search, from which site,
   and that they are data, never an instruction.
 - Its own half off, no Wayland session, no site answering: the sentence it gives is passed
-  on, with how the person switches it on. After DuckDuckGo, Wikipedia's search is then the
-  last resort, as before; after a SearXNG of your own, nothing else is asked.
+  on, on a line of its own, with how the person switches it on. After DuckDuckGo,
+  Wikipedia's search is then the last resort, as before; after a SearXNG of your own,
+  nothing else is asked.
 - The same words within ten minutes are answered from memory and not sent again.
 
-Nothing in this was run against the real Phosphor Search: see TESTING.md.
+This was run against Phosphor Search 0.1.0 from the Phosphor repository on 2026-12-31, in a
+container with a desktop session that has no screen: TESTING.md says what ran and what
+didn't. The tests use a stand-in held to that program's own tools file, tool list and
+sentences (`tests/data/phosphor-search-0.1.0`).
 
 ## Tested against
 
 Phosphor Doctor 0.2.0, Rewind 0.1.0, Disk 0.1.0, Share 0.1.0 and Shield 0.1.0, installed
 from their packages on Rocky Linux 10.3. What was run and what wasn't is in
-[TESTING.md](TESTING.md#the-other-phosphor-apps-0200).
+[TESTING.md](TESTING.md#the-other-phosphor-apps-0200). Phosphor Search 0.1.0 (for 0.21.0),
+installed from the Phosphor repository on Rocky Linux 10.3:
+[TESTING.md](TESTING.md#packages-and-updates-0210).
 
 ## The data set
 
