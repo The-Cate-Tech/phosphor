@@ -194,8 +194,9 @@ def ask_run_bench(parent) -> bool:
 
 def app_link_dialog(parent, app, remote: str, done) -> None:
     """Before a Phosphor app is linked: models make mistakes, the app never acts without a
-    yes in its own window, look each time (apps.warning_text). Not modal. done("link"),
-    done("no") or done("manual") when a button is pressed; nothing if the box is closed."""
+    yes in its own window, look each time (apps.warning_text). It sits on this window and
+    returns at once. done("link"), done("no") or done("manual") when a button is pressed;
+    closed by its corner is "Not now", so done("no")."""
     from .. import apps as apps_mod
     box = QMessageBox(parent)
     box.setObjectName("appLinkWarning")
@@ -211,14 +212,25 @@ def app_link_dialog(parent, app, remote: str, done) -> None:
     box.setEscapeButton(no)
     box.setAttribute(Qt.WA_DeleteOnClose, True)
 
+    said = []
+
     def answered(button) -> None:
+        said.append(button)
         if button is link:
             done("link")
         elif button is manual:
             done("manual")
         elif button is no:
             done("no")
+
+    def closed(_result) -> None:
+        # The corner's X presses no button. Up to 0.20.0 nobody was told, the window went
+        # on believing the warning was open, and no app could be linked until Phosphor
+        # was started again. (Qt sends the button first and this after it.)
+        if not said:
+            done("no")
     box.buttonClicked.connect(answered)
+    box.finished.connect(closed)
     box.open()
 
 

@@ -39,8 +39,9 @@ The welcome screen asks which you want ("Just chat" is picked to start with). La
 
 ## Get it
 
-**Rocky Linux or RHEL 10 (GNOME):** add the Phosphor repository once, then open **Software**
-and search for **Phosphor Local AI**. It updates with the rest of your system.
+**Rocky Linux or RHEL 10, on GNOME or KDE:** add the Phosphor repository once, then open
+**Software** (GNOME) or **Discover** (KDE) and search for **Phosphor Local AI**. It updates
+with the rest of your system.
 
 ```bash
 sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm && sudo dnf install phosphor-local-ai

@@ -431,6 +431,27 @@ def test_linking_shows_the_warning_and_no_is_the_default(app, linked_win):
     assert "stays unlinked" in "\n".join(str(a[0]) for k, a in win.term.tape.events if k == "note")
 
 
+def test_the_warning_closed_by_its_corner_is_a_not_now_and_can_be_asked_again(app, linked_win):
+    """0.21.0: closed by the X in its corner, the warning told nobody. The window went on
+    believing it was open, and until Phosphor was started again no app could be linked:
+    the TOOLS entry and /apps link did nothing and said nothing."""
+    win = linked_win
+    fake_app = win.app_links.apps[0]
+    win.link_app(fake_app)
+    assert pump(app, lambda: warning(win) is not None)
+    warning(win).close()  # the corner's X
+    assert pump(app, lambda: warning(win) is None)
+    assert not win._app_warning_open and not win.app_links.linked(fake_app)
+    said = "\n".join(str(a[0]) for k, a in win.term.tape.events if k == "note")
+    assert said.count("stays unlinked") == 1  # the same as "Not now", said once
+    win.link_app(fake_app)  # and it can be asked again
+    assert pump(app, lambda: warning(win) is not None)
+    press(app, warning(win), "Link Fake")
+    assert win.app_links.linked(fake_app) and not win._app_warning_open
+    said = "\n".join(str(a[0]) for k, a in win.term.tape.events if k == "note")
+    assert said.count("stays unlinked") == 1 and "Phosphor Fake is linked" in said  # a yes is told once
+
+
 def test_after_a_yes_the_model_has_the_tools_and_is_told_how_to_treat_them(app, linked_win):
     win = linked_win
     fake_app = win.app_links.apps[0]

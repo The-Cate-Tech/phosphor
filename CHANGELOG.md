@@ -141,11 +141,12 @@ to Phosphor Search, if you switch that on.
 - **A message typed while a model loads is kept.** It was answered with "X is not answering,
   pick it again", which sent people to load the model twice. It now goes back on your line:
   press Enter when the model has loaded.
-- **A web notice closed by its corner is asked again.** "What Phosphor's web tools send"
-  has two buttons; closed with the X instead, it told nobody. The window went on thinking
-  a notice was open, and until Phosphor was started again no notice could appear:
-  switching a web tool on, or the new search fallback, then did nothing at all. Closing it
-  is now what it looks like, no answer, and the notice comes again the next time.
+- **A notice or a warning closed by its corner no longer blocks the next one.** "What
+  Phosphor's web tools send" and the warning before an app is linked have buttons; closed
+  with the X instead, they told nobody. The window went on thinking one was open, and
+  until Phosphor was started again the next one never appeared: switching a web tool on,
+  linking an app or the new search fallback then did nothing at all. A closed notice is
+  now no answer and comes again the next time; a closed warning is "Not now".
 - **A settings file that is a link stays a link.** Someone who keeps Phosphor's files in a
   dotfiles folder and links them into place gets the new content in that folder, as
   before. (The new way of writing, tried first, would have turned the link into a file.)

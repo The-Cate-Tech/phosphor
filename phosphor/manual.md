@@ -673,9 +673,9 @@ their family's kernels automatically.
 ### How do I install it on Rocky Linux or RHEL?
 Add the Phosphor repository once (`sudo dnf install
 https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm`), then search Software
-for Phosphor Local AI, or `sudo dnf install phosphor-local-ai`. If you used `install.sh`
-before, run `./install.sh --uninstall` first so the old copy doesn't come first; your
-settings, chats and models stay.
+(on GNOME) or Discover (on KDE) for Phosphor Local AI, or `sudo dnf install
+phosphor-local-ai`. If you used `install.sh` before, run `./install.sh --uninstall` first
+so the old copy doesn't come first; your settings, chats and models stay.
 
 ### Why did it say it couldn't check for an update?
 A Phosphor installed as a package asks this PC's software service (PackageKit) whether an

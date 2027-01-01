@@ -145,7 +145,7 @@ python3 ~/Documents/phosphor-packages/phosphor-packages add phosphor
 
 That downloads the RPM, checks it against the release's `SHA256SUMS`, audits it against
 the store standards, signs it with the maintainer's key, uploads it to phosphor-packages'
-releases and rebuilds the index GNOME Software reads.
+releases and rebuilds the index that Software and Discover read.
 
 ## What is trusted, and when
 
@@ -213,8 +213,8 @@ apart first:
   ask Fedora for what it doesn't have.
 - **`Recommends: llama-cpp`, not `Requires`.** Phosphor also talks to LM Studio, to another
   PC's Phosphor and to any OpenAI-style server, and Fedora's llama-cpp is several GB (it
-  brings AMD's ROCm libraries). Software installs recommended packages by default; without
-  it Phosphor says how to install it.
+  brings AMD's ROCm libraries). Software, Discover and dnf install recommended packages by
+  default; without it Phosphor says how to install it.
 - **Its `%check` runs the whole test suite** on Fedora's Python with no network, validates
   the desktop file and the metainfo, and starts the installed copy.
 

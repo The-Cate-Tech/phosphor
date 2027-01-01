@@ -1788,6 +1788,12 @@ his to change.
 - **Closed is no answer.** The notice now reports that it was closed; nothing is
   remembered and nothing changes, and it is asked again next time. Esc is different: it
   presses the "no" button, and "no" is an answer that is remembered, as before.
+- **The warning before an app is linked had the same gap** (0.20.0), found by looking for
+  it once the notice's was known: closed by its corner, no app could be linked until the
+  next start, and that is the first step toward the search fallback. Measured with the
+  real warning before the fix: asked again, no warning. Closed is "Not now" there:
+  nothing is remembered for that warning either way, and it says "stays unlinked" as the
+  button does. The welcome window already listened for being closed.
 - **The timer has a name** (`_web_notice_timer`) so the test windows can stop it; the tests
   about the notice ask for it themselves. Nothing changes for a person: 0.8 seconds, once.
 - **The first-start greeting was the same kind of race**, twice: 0.3 seconds after the

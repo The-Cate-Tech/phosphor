@@ -432,6 +432,9 @@ On RHEL or Rocky 10, with Phosphor Local AI installed from the Phosphor reposito
       wikipedia on`: the notice "What Phosphor's web tools send" opens. Close it with the X
       in its corner. `/tools wikipedia on` again: the notice opens again (up to 0.20.0
       nothing happened until Phosphor was restarted). **Turn it on** this time.
+- [ ] With another Phosphor app installed: **⚒ TOOLS**, its name, and close the warning
+      with the X in its corner. CH2 says it stays unlinked. Click its name again: the
+      warning opens again.
 - [ ] `nohup phosphor &` in a terminal, then close that terminal. On CH1 open **$ SHELL**,
       run `sleep 300`, press Ctrl+C (it stops), then **CLOSE SHELL** (the shell closes).
 - [ ] On KDE, if you have one: **▤ OPEN FOLDER** in the MODEL window and **▤ FOLDER** on
