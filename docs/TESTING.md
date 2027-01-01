@@ -444,6 +444,8 @@ On RHEL or Rocky 10, with Phosphor Local AI installed from the Phosphor reposito
 - [ ] On KDE, if you have one: the same first start; the click on the version opens
       **Discover**; **▤ OPEN FOLDER** in the MODEL window and **▤ FOLDER** on CH6 open
       Dolphin; a picture deleted on CH6 is in the trash.
+- [ ] On KDE, with an update waiting: Discover's **Updates** list names Phosphor Local AI
+      with the new version (in the test container that list never finished loading).
 
 The search fallback, with Phosphor Search installed (`sudo dnf install phosphor-search`).
 It ran against the real Phosphor Search 0.1.0 by its functions, in a container ("What
@@ -487,7 +489,10 @@ On Fedora, when there is a Fedora to try (the package is not published anywhere 
       version opens the right one.
 
 What ran before release, and where. By Claude, in a cloud container with no screen, no
-sound hardware and no graphics card. Dennis has not tested any of it.
+sound hardware and no graphics card. Dennis has not tested any of it. The checks of the
+two packages, of the stores, of both compositors and of the real Phosphor Search were
+run again, with the same results, on packages built from the last commit that changed
+the program; what a list below says was "found there" was found on an earlier build.
 
 - **The tests**: about 1,100 on Python 3.12 with PyPI's PySide6, and the same suite inside
   the Fedora package's own build on Fedora 45 with Python 3.15 and Fedora's PySide6, with
@@ -521,6 +526,19 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   puts it (root's files in `/usr/bin` and `/usr/share/phosphor/tools`, the owner checks
   on, an ordinary account): found, linked, asked, and its program was given the session's
   `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` and none of Phosphor's own library paths.
+- **The published package**: after the tag, the RPM on the release page (SHA-256
+  `c027882f79e3bb8e808569ca508db201b0961042a0f07ca63560e428d9b863d1`, the one its release
+  notes and SHA256SUMS name) was downloaded and put through the same list as the package
+  built here: installed over the public 0.20.0 on a clean Rocky Linux 10.3, `rpm -V`
+  clean, the same Requires, the store audit, the update check, the engine fetched and a
+  real model answering, every command in the list, CH1 under nohup, the stand-in search
+  fallback. The first time, Hugging Face answered "too many requests" to the voice's
+  download, and the package said so in this version's new words ("Hugging Face answered
+  HTTP 429: too many requests from this address right now. Wait a few minutes", and that
+  what had arrived is kept). A few minutes later the voice arrived, was checked, spoke,
+  and was heard back word for word. Not repeated on the published package: the stores,
+  the compositors and the real Phosphor Search, which ran on the package built here
+  from the same commit.
 - **The real Phosphor Search**: 0.1.0, installed with dnf from the live Phosphor repository
   with the signature checks on (its engine, WebKitGTK 2.54.5, came along from EPEL),
   beside the 0.21.0 package built here. A Rocky Linux 10.3 container, an ordinary account,
@@ -544,7 +562,12 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   - with a proxy named in the session (one that writes down who was asked for, on
     127.0.0.1): as first built, the search succeeded and the proxy was asked 0 times;
     with the proxy settings passed on, 23 times, for the three search sites (24 times in
-    a later run).
+    a later run);
+  - in a container that allows no user namespaces, where Phosphor Search can't open its
+    box: it answered within a tenth of a second that every site "couldn't be reached (the
+    engine stopped)", and the model was told that Phosphor Search was asked next and
+    didn't help either, with that sentence. The sentence doesn't say why;
+    `phosphor-search --selftest` in a terminal does ("the box didn't open").
 - **The package for Fedora**: built on Fedora 45 as an ordinary account with no network
   (rpmbuild, not mock), `rpmlint`, installed with dnf from Fedora's own repositories,
   `rpm -V` clean, `phosphor --check`. In that install: the same model through **Fedora's
@@ -553,11 +576,12 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   and checked against Hugging Face's SHA-256. The same stand-in check of the search
   fallback as on Rocky. `rpmlint` with the filter beside the spec (two program names it
   takes for misspellings) reports no errors. GitHub builds, installs and starts this
-  package in a Fedora container on every push (the `fedora` job). The first time the
-  voice check ran on the last build, Hugging Face answered "too many requests" (HTTP 429)
-  and the voice didn't arrive; it passed when repeated. Reading why led to a fault that is
-  fixed in this version: a refused checksum question was taken for a missing checksum
-  (CHANGELOG, "Privacy and safety").
+  package in a Fedora container on every push (the `fedora` job). On an earlier build of
+  this version Hugging Face once answered "too many requests" (HTTP 429) to the voice
+  check and the voice didn't arrive; it passed when repeated. Reading why led to a fault
+  that is fixed in this version: a refused checksum question was taken for a missing
+  checksum (CHANGELOG, "Privacy and safety"). On the build that carries the fix the voice
+  arrived and was heard back the first time.
 - **Both stores, before release** (the suite's store check, `tests/store` in
   phosphor-packages): a Rocky Linux 10.3 container with GNOME Software 47.5 and KDE Discover
   6.7.5 on a virtual display, and a throwaway copy of the Phosphor repository made with the
@@ -567,11 +591,15 @@ sound hardware and no graphics card. Dennis has not tested any of it.
   PackageKit"; GNOME Software found it by "phosphor" with its own icon, its page showed the
   pictures, and its Updates page, opened with the command Phosphor uses, showed "Phosphor
   Local AI 0.20.0 → 0.21.0"; Discover found it with its own icon and its page showed the
-  pictures; `plasma-discover --mode update` opened Discover's Updates page (its list was
-  still loading a minute later). Then `pkcon update` installed 0.21.0 from that copy with
-  the signature checks on, `rpm -V` was clean, and the installed 0.21.0's check said
-  nothing newer. The pictures of the windows were looked at; nobody clicked. The store
-  pictures came from the test copy, not from GitHub.
+  pictures; `plasma-discover --mode update` opened Discover's Updates page and counted the
+  updates, but its list never finished loading there (still "Fetching updates…" after 200
+  seconds), so the update was not seen in Discover's own list: PackageKit, which Discover
+  asks, listed it. Then `pkcon update` installed 0.21.0 from that copy with the signature
+  checks on, `rpm -V` was clean, and the installed 0.21.0's check said nothing newer. With
+  the app removed again, each store's page offered it: GNOME Software with **Install**
+  from the source "phosphor", Discover with "Version: 0.21.0-1.el10" and its install
+  button. The pictures of the windows were looked at; nobody clicked. The store pictures
+  came from the test copy, not from GitHub.
 - **On both desktops' compositors** (the suite's rule since 2026-12-31: GNOME and KDE
   count the same, and this page says what was tried on each). A Rocky Linux 10.3
   container, an ordinary account, no screen: GNOME's compositor (mutter 49.4, headless)
@@ -587,6 +615,8 @@ sound hardware and no graphics card. Dennis has not tested any of it.
     open at once, and after the welcome "Set up Phosphor" opened with the notice still
     there. With the fix the three came one after the other, each alone;
   - the notice, closed by its corner, left the window free for the next one;
+  - a second start of the same account, on KDE's: no welcome, "Set up Phosphor" alone,
+    then the notice that was closed by its corner the first time, asked again;
   - `open_software_updates()` started Software on GNOME and Discover on KDE, and each was
     still running nine seconds later;
   - the models folder opened in Files on GNOME. On KDE it opened in Dolphin once KDE's
@@ -633,6 +663,9 @@ sound hardware and no graphics card. Dennis has not tested any of it.
 - The listing in the live repository, with the real key and the pictures at their real
   addresses: it can be looked at only once the package is published (the first list
   above).
+- **The update in Discover's own list.** Discover found the app, showed its page and
+  opened its Updates page, but the list didn't load in the container (above). Whether
+  "Phosphor Local AI" stands in that list with its new version is for a real KDE desktop.
 - Fedora Workstation's own Software (it uses a dnf5 plugin, not PackageKit), a Fedora with
   no PackageKit at all, COPR, `mock`, Fedora 43 and 44, and a Fedora package review.
 - A graphics card of any make, so ROCm through Fedora's llama.cpp is untried; sound
