@@ -751,7 +751,10 @@ ends in the middle of a frame, and only that piece is dropped; a recorder that s
 itself still says why, and one stopped on purpose still says nothing
 (`tests/test_lookups.py`). **Not run:** a real recording program dying (pw-cat losing its
 microphone), a pipe that something else holds open (the reader then waits one second and
-goes on, by the code), and Windows by hand.
+goes on, by the code), and anything on Windows: these tests are kept off Windows, as the
+recorder test beside them always was, because the recording programs are Linux's. The
+first push of them forgot that, and GitHub's Windows check failed on it (the two tests
+could not start their stand-in program there); the next commit put it right.
 
 ## Privacy checks of what is pushed (the suite's fourth rule, since 2027-01-01)
 

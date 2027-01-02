@@ -177,6 +177,8 @@ WINDOWS_SKIPS = {
     "test_loadfail.py": "its stand-in engines are shell scripts that crash on purpose",
     "test_audit_0164.py::test_get_phosphor_refuses": "get-phosphor.sh is a bash installer",
     "test_core.py::test_recorder_reads_30ms_frames_from_command": "Linux's recorder commands",
+    "test_core.py::test_what_a_recorder_wrote_before_it_ended": "Linux's recorder commands",
+    "test_core.py::test_a_recorder_that_ends_in_the_middle": "Linux's recorder commands",
     "test_core.py::test_player_pipes_pcm_to_command": "Linux's player commands",
     "test_lookups.py::test_recorder_": "Linux's recorder commands",
     "test_welcome.py::test_add_writes_only": "menu entries are Linux desktop files",
