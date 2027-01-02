@@ -15,6 +15,40 @@ build it from its tag: `git checkout v0.11.1 && ./install.sh`.
 Versions follow [semantic versioning](https://semver.org/) loosely, as is usual before
 1.0. A minor version (0.x.0) adds things, a patch (0.x.y) fixes them.
 
+## Unreleased
+
+On main, not in a release yet. It goes out with the next version.
+
+**Workstation cards, and two cards of the same speed** (for an RTX A4500 or a Radeon AI PRO
+R9700 beside an RTX 4070 Ti SUPER; written on 2026-12-20, left on a branch, brought in now):
+
+- **Phosphor knows the memory speed of workstation cards**: NVIDIA's RTX A2000, A4500 and
+  A5500, the RTX Ada cards (4000, 4000 SFF, 4500, 5000, 6000), the RTX PRO Blackwell cards
+  (4000, 4000 SFF, 4500, 5000, 6000), and AMD's Radeon AI PRO R9700 (32 GB, 640 GB/s).
+  Before, an A4500 was an unknown card: ranked last by size alone, and left out of `/fit`'s
+  speed guess. The low-profile SFF cards come first in the table, because they share a name
+  with the full card but have narrower memory (the RTX PRO 4000 SFF reads at 432 GB/s, the
+  full card at 672).
+- **A model too big for the fastest card runs alone on a card that is as fast, if it fits
+  there.** "Auto" used to try only the fastest card, then split. With a 16 GB 4070 Ti SUPER
+  (672 GB/s) and a 20 GB A4500 (640 GB/s), a 17 GB dense model was split over both; now it
+  runs on the A4500 alone, at the same speed, and the 4070 stays free. "As fast" means
+  within a tenth by memory bandwidth; a slower card is still never used alone, and a card
+  whose speed Phosphor doesn't know never counts as as fast. When two such cards fit, the
+  one with more free memory is picked (usually the one not driving the desktop).
+
+**No computer's own name in the repository** (the suite's rule of 2027-01-01;
+docs/DECISIONS.md, "No computer's own name"):
+
+- A test (`tests/test_no_local_names.py`) holds every file to made-up computers, accounts,
+  tailnets and addresses. A terminal line pasted from a real computer fails it.
+- `scripts/tag-release.sh` refuses to make a tag that git would sign with a name made from
+  the account and the computer, which is what git does when it has been told no name.
+- Both packages are built with `_buildhost localhost`: a package otherwise carries the
+  name of the computer that built it.
+- One test used an account name read off a real terminal as its example. It has a made-up
+  one now.
+
 ## 0.21.0 (2027-01-01): a second package, for Fedora, and a sturdier Phosphor
 
 A release without a new screen. It went through what Phosphor already does looking for the

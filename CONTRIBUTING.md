@@ -40,6 +40,15 @@ Phosphor itself is written with an AI programming assistant, and says so. If you
 that's fine. Say so in the commit (an `Assisted-by:` line), and make sure you
 understand and have tested what you send. You answer for it, not the tool.
 
+## Nothing from your own computer
+
+No real host name, tailnet name or address, account name or home folder in anything you
+send: not in a file, a test, a picture or a commit message, and not in the name and address
+your commits and tags are signed with. Paste a terminal line or a log only after replacing
+its names with the made-up ones in `tests/test_no_local_names.py`, which fails on any
+other. Before your first commit, give git your GitHub no-reply address
+(`git config user.email`): told nothing, git signs as your account at your computer.
+
 ## Before you send it
 
 ```

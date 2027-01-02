@@ -18,7 +18,7 @@ Each file's header is read when the folder is scanned, so the list shows what is
 
 For a folder model the MODEL window has three more settings, also on CH2:
 
-- **Run on** (`/gpu`): auto (the fastest card alone when the model fits there, every card fastest first when it doesn't), one card, all cards split by layers, or the CPU only. Phosphor matches your choice to llama.cpp's own device names (`CUDA1`, `Vulkan0`) by name and memory when it starts the server, and says which card it chose. A card switched off with `/gpu off n` is never used, whatever is picked.
+- **Run on** (`/gpu`): auto (the fastest card alone when the model fits there; when it doesn't, a second card that is about as fast, alone, if the model fits that one; otherwise every card, fastest first), one card, all cards split by layers, or the CPU only. Phosphor matches your choice to llama.cpp's own device names (`CUDA1`, `Vulkan0`) by name and memory when it starts the server, and says which card it chose. A card switched off with `/gpu off n` is never used, whatever is picked.
 - **MTP** (`/mtp`): on by itself when the model's file has multi-token prediction heads (often published with `-MTP` in the name) and your llama.cpp build knows `draft-mtp`. Benchmarks and the stats image say when it was on, since it changes the speed.
 - **Context** (`/context`): 0 keeps the model's default, trimmed by llama.cpp to what fits.
 - **Experts in RAM** (`/moe`): for a mixture of experts bigger than the card, keep the first N layers' experts in system RAM, or all of them (Strata's approach).

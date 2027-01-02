@@ -16,6 +16,9 @@
 # What is really needed from the system is listed by hand below (docs/PACKAGING.md says how).
 %global __provides_exclude_from ^%{_libdir}/%{name}/.*$
 %global __requires_exclude_from ^%{_libdir}/%{name}/.*$
+# A package carries the name of the computer that built it (rpm -qp --qf '%{BUILDHOST}').
+# This one never names a real machine, wherever it is built.
+%global _buildhost localhost
 %global appid io.github.the_cate_tech.Phosphor
 %global srcname phosphor
 

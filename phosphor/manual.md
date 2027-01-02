@@ -338,7 +338,8 @@ own folder.
 
 ### What settings does a folder model have?
 In the MODEL window, and on CH2:
-- **Run on** (`/gpu`): auto (the fastest card alone if the model fits, else every card), one
+- **Run on** (`/gpu`): auto (the fastest card alone if the model fits; if not, a second
+  card that is about as fast, alone, when the model fits that one; else every card), one
   card, all cards, or the processor only.
 - **MTP** (`/mtp`): multi-token prediction, on by itself when the model has the heads.
 - **Context** (`/context`): how much text it keeps in view; 0 keeps its default.

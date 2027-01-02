@@ -10,6 +10,9 @@
 #   rpmbuild -ba packaging/fedora/phosphor-local-ai.spec     (Source0 from the release page)
 #   make -f .copr/Makefile srpm outdir=DIR                   (what a COPR project runs)
 
+# A package carries the name of the computer that built it (rpm -qp --qf '%{BUILDHOST}').
+# This one never names a real machine, wherever it is built.
+%global _buildhost localhost
 %global appid io.github.the_cate_tech.Phosphor
 %global srcname phosphor
 

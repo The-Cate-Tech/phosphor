@@ -673,6 +673,39 @@ the program; what a list below says was "found there" was found on an earlier bu
 - A real power cut. The order of the writes is tested (beside, to disk, then swapped in);
   nobody pulled a plug.
 
+## Workstation cards (after 0.21.0, not released yet)
+
+- [ ] With a second card as fast as the first (an RTX A4500 or a Radeon AI PRO R9700 beside
+      the 4070 Ti SUPER): load a model too big for the 4070 that fits the other. The log
+      says "... alone: the model ... is too big for the RTX 4070 Ti SUPER but fits on this
+      card, which is as fast", `/vram` shows the 4070 free, and `/bench` is no slower than
+      the same model with `/gpu all`.
+- [ ] `/fit` gives the new card a speed guess, not a blank.
+- [ ] With the 3050 as the second card nothing changes: a model too big for the 4070 is
+      split, the fastest first.
+
+What ran: 25 tests with lists of cards as llama.cpp prints them
+(`tests/test_workstation_cards.py`): each new name's bandwidth, that the new names take
+nothing from the GeForce names, and each branch of the choice. **Not run: any real second
+card.** The bandwidths are the makers' figures, not measurements.
+
+## Privacy checks of what is pushed (the suite's fourth rule, since 2027-01-01)
+
+After each push: names of people, a computer's own names and addresses, home folders,
+personal e-mail, keys. Found details are never written here.
+
+- **2027-01-01, evening.** Looked at: every version of every file in every branch and tag
+  (text only), every commit and tag message, and the name and address on every commit and
+  tag, in this repository and, for names and addresses on commits and tags, in the suite's
+  other 47 public repositories. Found here: a computer's own names in old versions and in
+  the signatures of older tags; nothing in today's files but one account name in a test,
+  replaced in this change. No keys (a test holds one that is plainly invented), no e-mail
+  address of ours (the licence texts of the parts inside name their authors'), and no name of
+  a person who didn't choose to be here. Done: the rule
+  and the three checks in docs/DECISIONS.md ("No computer's own name"), and the old
+  versions are being taken out of the history. Not looked at: the text inside pictures,
+  and files over 300 kB in the other repositories.
+
 ## Offline (0.15.0)
 
 - [ ] Unplug the network (or `nmcli networking off`). Unpack the release and every

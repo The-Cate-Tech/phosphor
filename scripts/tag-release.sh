@@ -16,7 +16,8 @@
 # identity once published another app's commit as "Claude"), and when GitHub's checks
 # haven't passed on the commit: four times while 0.21.0 was made, a test failed only on
 # GitHub's machines. When the checks can't be read (no gh, not signed in), it says so
-# and goes on.
+# and goes on. And it refuses when git has no name and address of its own to sign the tag
+# with, or one that is this computer's: a tag says who made it, in public, for good.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ANYWAY=0
@@ -42,6 +43,26 @@ $bad
 The author of a release is whoever answers for it (AI-POLICY.md). Nothing was tagged."
 if git log --format='%B' "${since[@]}" | grep -Eiq "^co-authored-by:.*($tools)"; then
     die "a commit since ${last:-the start} has Co-Authored-By: for an AI tool; the suite uses Assisted-by: (AI-POLICY.md). Nothing was tagged."
+fi
+
+# who the tag will say made it. Left to itself git signs a tag as ACCOUNT@COMPUTER, which put
+# a computer's network name into fourteen old tags (docs/DECISIONS.md, "No computer's own name")
+tagger_name="$(git config user.name || true)"
+tagger_mail="$(git config user.email || true)"
+this_pc="$(hostname 2>/dev/null | tr 'A-Z' 'a-z' || true)"
+mail_host="$(printf '%s' "${tagger_mail##*@}" | tr 'A-Z' 'a-z')"
+local_mail=0
+case "$mail_host" in
+    ""|*.lan|*.local|*.localdomain|*.internal|*.home|*.home.arpa|*.ts.net|localhost) local_mail=1 ;;
+    *.*) ;;
+    *) local_mail=1 ;;
+esac
+[ -n "$this_pc" ] && { [ "$mail_host" = "$this_pc" ] || [ "$mail_host" = "${this_pc%%.*}" ]; } && local_mail=1
+if [ -z "$tagger_name" ] || [ -z "$tagger_mail" ] || [ "$local_mail" = 1 ]; then
+    die "git would sign this tag with a name made from this account and this computer, and a tag is public for good. Give git a name and an address that aren't the computer's, then run this again:
+  git config --global user.name \"YOUR NAME\"
+  git config --global user.email \"ID+LOGIN@users.noreply.github.com\"
+(GitHub shows that address under Settings, Emails.) Nothing was tagged."
 fi
 
 # GitHub's checks on this very commit

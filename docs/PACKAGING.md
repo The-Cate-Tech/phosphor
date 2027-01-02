@@ -140,7 +140,13 @@ the vendored tarball, the AppImage and its sources, all in one `SHA256SUMS`.
 **The tag** is made on the maintainer's computer with `scripts/tag-release.sh`. Since
 0.21.0 it refuses while GitHub's checks are red or still running on the commit, and for a
 commit that names an AI tool as its author (`--anyway` skips the wait for the checks and
-nothing else).
+nothing else). It also refuses when git would sign the tag with a name made from the
+account and the computer: a tag says who made it, in public, for good
+(DECISIONS, "No computer's own name").
+
+**Neither package names the computer that built it.** rpm writes the builder's host name
+into every package (`rpm -qp --qf '%{BUILDHOST}\n' FILE.rpm`); both specs set
+`%global _buildhost localhost`.
 
 **The release notes** end with "How this release was made" (`scripts/how_made.py`, the
 suite's rule since 2026-12-31): the commit, what the RPM and the AppImage were built on,

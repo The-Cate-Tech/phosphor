@@ -1907,3 +1907,82 @@ or a container. What that meant for this release:
 - **faster-whisper's model download is still not checked by Phosphor** (0.19.3's open
   item). whisper.cpp's is, since Phosphor fetches that one itself.
 
+## After 0.21.0: workstation cards, and cards of the same speed
+
+Planned hardware: an RTX A4500 (20 GB, 640 GB/s) or a Radeon AI PRO R9700 (32 GB,
+640 GB/s) beside the RTX 4070 Ti SUPER (16 GB, 672 GB/s), to run more than one model at
+once. Written on 2026-12-20 on a branch that never reached main, and brought in on
+2027-01-01 as one change. The branch is removed: what it held is here.
+
+- *The bandwidth table gets the workstation cards* rather than a rule like "unknown cards
+  rank by size". The table is what every other speed guess already uses, and a guess from
+  size alone would have ranked a 20 GB A4000 (448 GB/s) above a 16 GB 4070 Ti SUPER.
+  SFF cards are listed before the full cards they share a name with.
+- *A card within a tenth of the fastest card's bandwidth counts as as fast.* For one
+  model split by layers, each token's time is the sum of each card's bytes over its
+  bandwidth; between 672 and 640 GB/s that sum barely moves however the layers are shared.
+  So a model too big for the fastest card but small enough for its twin runs on the twin
+  alone: no slower, and the other card is left for a second model, Whisper or pictures.
+- *A slower card is never used alone.* Against a split over the fast card, it only loses:
+  the split puts part of every token on the faster memory. The 0.12.5 rule (fastest alone,
+  else split fastest first) stands for every pair that isn't a twin.
+- *Between twins that fit, the one with more free memory.* Considered: asking nvidia-smi
+  which card drives the display. Free memory already counts what the desktop holds, needs
+  no new reading, and works the same on Vulkan and AMD.
+- *Not changed: the split itself.* Fastest first, filled first (0.14.3). Between twins it
+  makes almost no difference which comes first.
+- *The R9700 is 640 GB/s.* The branch had 644. AMD's own page for the card says 640, which
+  is also 20 Gbps over 256 bits and what the table already has for the RX 9070 XT, the same
+  memory. Either number makes it a twin of the 4070 Ti SUPER.
+- *Brought in, not merged.* The branch's two commits named an AI as their author, which
+  this project stopped doing on 2026-12-29 (AI-POLICY.md). Its code and tests are here as
+  they were, apart from that number; its two changelog entries and its notes are one entry
+  each; its pull request is closed with a pointer to this change.
+- *Not tested on a real card.* No A4500, R9700 or any second card was at hand. The choice
+  is tested against lists of cards as llama.cpp prints them
+  (`tests/test_workstation_cards.py`).
+
+## The name stays Phosphor (Dennis, 2027-01-01)
+
+Searches made while testing 0.21.0 showed other software that uses the word: a terminal
+agent for local models on GitHub, an AI video app, and OpenBMC's `phosphor-` programs for
+server boards. None is this kind of program and none is called Phosphor Local AI. Dennis
+was told, and decided to keep the name. The suite's naming rule already keeps the pieces
+apart: every app is "Phosphor Something" and every package `phosphor-something`. A look
+at Fedora's own package names belongs to the day a review is asked for there.
+
+## No computer's own name in the repository (the suite's rule, Dennis, 2027-01-01)
+
+A computer's own names are the host name a network gave it, its tailnet name and address,
+the account's name in a prompt, and the home folder. None of them belongs in a public
+repository: together they say where a machine is and how to address it. Across the suite
+they had got in four ways: a test written from a pasted terminal line; tags signed by git's
+own guess (told no name, git signs as ACCOUNT@COMPUTER.NETWORK); packages built on a
+workstation, which carry its name as their build host; and a store picture of a real window.
+
+- **Decision: made-up names only, and a check for each way in.**
+  - Files: `tests/test_no_local_names.py`. It can't know the real names and must not
+    (written there, they would be public). So it allows a short list of made-up computers
+    and accounts, one tailnet and a few addresses, and fails on anything else of those
+    kinds. Adding a name to the list is saying "I made this up".
+  - Tags: `scripts/tag-release.sh` refuses when git has no name and address to sign with,
+    or one that ends in this computer's name or a home network's (`.lan`, `.local`,
+    `.ts.net` and the like). `--anyway` doesn't pass it.
+  - Packages: `%global _buildhost localhost` in both specs. The published packages were
+    built on GitHub's machines and name a container there; this keeps it so wherever one
+    is built.
+  - Where the real names are known, on the maintainer's computers, git is told never to
+    guess a name (`user.useConfigOnly`) and rpm is told the build host, so neither can put
+    one in.
+- **What the test can't see.** A made-up `nas.lan` and a real one look the same: only the
+  kinds above can be told apart. Pictures and commit messages aren't read. So the rule for
+  whoever writes stays the first defence: nothing from a terminal, a log or a screen goes
+  into the repository before its names are replaced.
+- **Old versions are taken out, once.** The suite's rule is that published history isn't
+  rewritten, because people rely on it. Dennis decided on 2027-01-01 that a computer's
+  names are an exception to it, as one person's name was earlier that day. The old
+  versions of files and the signatures of older tags that break this rule are replaced,
+  and commits from that point on, with the tags that hold them, get new ids. The newest
+  version of every file stays the same. SECURITY-AUDITS.md in The-Cate-Tech/phosphor-suite
+  says when it was done and what was checked. **If you have a clone from before that day,
+  clone again and don't push from the old one.**

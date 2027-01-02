@@ -128,7 +128,7 @@ Type these on CH2 (or in the text box). Tab completes them.
 
 Each answer's stats line now shows how full the context is (`ctx 1.2K/8.0K`), and so does the status bar. It turns amber near the limit, which is when a long chat starts forgetting its beginning.
 
-**How `/fit` estimates.** A model needs about its file size in memory, plus room for the conversation (the KV cache, about 0.015 GB per thousand tokens per billion parameters) and half a gigabyte of working space. Speed is mostly memory bandwidth: every token reads the active weights once, so tok/s ≈ 0.7 × the card's bandwidth ÷ the bytes read. Phosphor knows the bandwidth of the RTX 20, 30, 40 and 50 series (laptop and desktop), the GTX 16 series, Radeon RX 5000 to 9000, and the common Ryzen integrated graphics. These are rules of thumb, labelled as such. On the laptop's RTX 4060 an 8B model at Q4 comes out at about 37 tok/s, and a 12B spills into RAM at about 10.
+**How `/fit` estimates.** A model needs about its file size in memory, plus room for the conversation (the KV cache, about 0.015 GB per thousand tokens per billion parameters) and half a gigabyte of working space. Speed is mostly memory bandwidth: every token reads the active weights once, so tok/s ≈ 0.7 × the card's bandwidth ÷ the bytes read. Phosphor knows the bandwidth of the RTX 20, 30, 40 and 50 series (laptop and desktop), the GTX 16 series, NVIDIA's workstation cards (RTX A, RTX Ada and RTX PRO Blackwell), Radeon RX 5000 to 9000 and the Radeon AI PRO R9700, and the common Ryzen integrated graphics. These are rules of thumb, labelled as such. On the laptop's RTX 4060 an 8B model at Q4 comes out at about 37 tok/s, and a 12B spills into RAM at about 10.
 
 ## Using it
 

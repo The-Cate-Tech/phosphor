@@ -229,3 +229,34 @@ def test_no_tag_for_co_authored_by_a_tool_but_assisted_by_is_the_rule(tmp_path):
     ok.gh_says("completed success")
     r = ok.tag()
     assert r.returncode == 0 and ok.tagged(), r.stderr
+
+
+@needs_git
+@pytest.mark.parametrize("mail", ["workstation@thepc.lan", "me@thepc", "me@pc.tail1234.ts.net",
+                                  "me@localhost", "me@box.home.arpa"])
+def test_a_tag_is_never_signed_with_a_computers_own_name(tmp_path, mail):
+    """Fourteen old tags said who made them as ACCOUNT@COMPUTER.NETWORK: git guesses that
+    when it has been told nothing, and a tag is public for good. Even --anyway doesn't
+    pass it (the suite's rule of 2027-01-01: no computer's own name in a repository)."""
+    repo = Repo(tmp_path)
+    repo.gh_says("completed success")
+    repo.git("config", "user.email", mail)
+    for args in ((), ("--anyway",)):
+        r = repo.tag(*args)
+        assert r.returncode == 1 and "Nothing was tagged" in r.stderr, r.stderr
+        assert "this computer" in r.stderr and "users.noreply.github.com" in r.stderr
+        assert not repo.tagged() and repo.git("tag") == ""
+
+
+@needs_git
+def test_nor_when_git_has_been_told_no_name_at_all(tmp_path):
+    repo = Repo(tmp_path)
+    repo.gh_says("completed success")
+    repo.git("config", "--unset", "user.email")
+    r = repo.tag()
+    assert r.returncode == 1 and "Nothing was tagged" in r.stderr and not repo.tagged()
+    repo.git("config", "user.email", "1234+someone@users.noreply.github.com")
+    r = repo.tag()
+    assert r.returncode == 0 and repo.tagged(), r.stderr
+    assert "1234+someone@users.noreply.github.com" in repo.git("for-each-ref", "refs/tags",
+                                                               "--format=%(taggeremail)")
