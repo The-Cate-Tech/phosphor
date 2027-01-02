@@ -355,6 +355,39 @@ def test_recorder_reads_30ms_frames_from_command(tmp_path):
     rec.stop()
 
 
+def test_what_a_recorder_wrote_before_it_ended_is_still_heard():
+    # The program writes ten frames and is gone at once; whoever listens is slow. Before,
+    # reading stopped with the program, and all but the first frames were dropped: this
+    # test and the one above failed now and then on a busy machine.
+    import sys
+    from phosphor.audio import Recorder
+    frames, said = [], []
+
+    def slow(f):
+        frames.append(f)
+        time.sleep(0.05)
+
+    cmd = (f"{sys.executable} -c \"import sys; sys.stdout.buffer.write(bytes(960*10)); "
+           f"sys.stdout.flush()\"")
+    rec = Recorder(slow, cmd, on_stop=said.append)
+    assert rec.start()
+    assert _wait(lambda: said)
+    assert len(frames) == 10
+    assert "stopped after 0 s" in said[0]          # ten frames of 30 ms, counted: not "before any sound"
+
+
+def test_a_recorder_that_ends_in_the_middle_of_a_frame_drops_only_that_piece():
+    import sys
+    from phosphor.audio import Recorder
+    frames, said = [], []
+    cmd = (f"{sys.executable} -c \"import sys; sys.stdout.buffer.write(bytes(960*2 + 500)); "
+           f"sys.stdout.flush()\"")
+    rec = Recorder(frames.append, cmd, on_stop=said.append)
+    assert rec.start()
+    assert _wait(lambda: said)
+    assert [f.size for f in frames] == [480, 480]
+
+
 def test_player_pipes_pcm_to_command(tmp_path):
     from phosphor.audio import Player
     out = tmp_path / "out.raw"

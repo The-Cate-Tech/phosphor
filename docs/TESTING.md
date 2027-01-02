@@ -482,6 +482,10 @@ On Fedora, when there is a Fedora to try (the package is not published anywhere 
       `sudo dnf install ~/rpmbuild/RPMS/noarch/phosphor-local-ai-*.rpm`.
 - [ ] `phosphor --check`: "the RPM built for Fedora" and `/usr/bin/llama-server` as the
       engine. With an AMD card: the engine line says ROCm and a model loads onto the card.
+- [ ] Once `scripts/publish-fedora.sh` has published it: on a Fedora computer, the two
+      lines the script prints (`sudo dnf copr enable ...`, `sudo dnf install
+      phosphor-local-ai`), then find the app in Software and in Discover by "phosphor",
+      with its own icon, and start it.
 - [ ] `/llama update` and SET UP say that llama.cpp comes with the system and fetch nothing.
 - [ ] Hold F9 and talk: the first time, a whisper.cpp model is fetched and checked; after
       that it hears you with the network off. `/whisper` names whisper.cpp.
@@ -539,6 +543,40 @@ the program; what a list below says was "found there" was found on an earlier bu
   and was heard back word for word. Not repeated on the published package: the stores,
   the compositors and the real Phosphor Search, which ran on the package built here
   from the same commit.
+- **From the live repository** (2027-01-01, the evening the package was added to it; a
+  clean Rocky Linux 10.3 container): the repository added the way its page says
+  (`phosphor-repo` 2, with its signature checks on), 0.20.0 installed from it with dnf,
+  and PackageKit then told an ordinary account "Available
+  phosphor-local-ai-0.21.0-1.el10.x86_64 (phosphor)". `pkcon update` installed 0.21.0 and
+  `rpm -V` was clean. The installed package's header and payload checksums are those of
+  the file on the release page, so the repository's signed copy is the package GitHub
+  built. 0.21.0's own check then answered that nothing newer is waiting (it asked
+  PackageKit). The suite's catalogue check (`tests/store/catalogue.py` in
+  phosphor-packages) found all 38 apps complete, with every icon and picture opening.
+- **Both stores, from the live repository** (the same evening; a Rocky Linux 10.3
+  container with GNOME Software 47.5 and KDE Discover 6.7.5 on a virtual display, the app
+  not installed): GNOME Software lists it first for "phosphor local", with its icon and
+  summary, and its page shows the name, the maker, the icon, the three pictures,
+  **Install** and the source "phosphor". Discover's page shows the same, and "Version:
+  0.20.0-1.el10": the older version. Nothing was installed through either window.
+- **Found there: KDE Discover offers the older of two versions.** The repository keeps two
+  versions of an app, and its index lists the older one first (for all 16 apps that had
+  two when it was read). PackageKit answers with both, in that order, and Discover 6.7.5 takes
+  the first one as the version to show and to install (read in its source:
+  `PackageKitResource::availablePackageId` and `PKTransaction::trigger`). So on KDE,
+  someone who installs Phosphor Local AI for the first time is offered 0.20.0, and gets
+  0.21.0 as an update afterwards. Seen: the version on the page. Not seen: the install. A made-up click on
+  Discover's install button did nothing in the container (no request reached PackageKit,
+  though the same kind of click opened the Installed page), so which version the button
+  installs is read from Discover's code, not watched. dnf, `pkcon` and the update path
+  take the newest. The look at a test copy (further down) showed 0.21.0 in Discover, so a
+  copy doesn't stand in for the live index here. This is for the repository to settle
+  (The-Cate-Tech/phosphor-packages: the newest first in its index, or one version each);
+  nothing in this package changes it. One more thing learned there: GNOME Software's
+  `--details=` with this app's id opened another Phosphor app's page, presumably because
+  every other app's id begins with this one's; `--details-pkg=phosphor-local-ai` opens the
+  right one.
+  Phosphor itself opens Software's Updates page, never a details page, so it isn't touched.
 - **The real Phosphor Search**: 0.1.0, installed with dnf from the live Phosphor repository
   with the signature checks on (its engine, WebKitGTK 2.54.5, came along from EPEL),
   beside the 0.21.0 package built here. A Rocky Linux 10.3 container, an ordinary account,
@@ -645,6 +683,19 @@ the program; what a list below says was "found there" was found on an earlier bu
 - **Damaged files**: every file Phosphor keeps, damaged in eleven ways each (empty, cut
   short, not text, the wrong kind of thing, strangers' keys), and the whole app started on
   each (`tests/damaged_state.py`).
+- **The way COPR builds it** (2027-01-01 and 02; what `scripts/publish-fedora.sh` asks
+  COPR to do, done here by hand): in a bare Fedora 45 container with nothing but `make`,
+  a fresh clone of the tag v0.21.0 and `make -f .copr/Makefile srpm` gave the source
+  package. `mock`, the program COPR builds with, then built it for fedora-45-x86_64 and
+  for fedora-rawhide-x86_64 (Python 3.15): `%check` 671 passed, 54 skipped, in each. For
+  fedora-44-x86_64 it can't be built: nothing there provides piper-tts 1.3 or newer. The
+  source package was also rebuilt in a Fedora 45 container with no network at all
+  (`--network none`): 675 passed, 50 skipped, so the build and its tests need nothing from
+  outside, which COPR's builders require. The script itself runs against stand-ins for
+  `copr-cli`, git and COPR's library (`tests/test_publish_fedora.py`, 17 tests); what the
+  stand-ins answer was read from `copr-cli` 2.9 and from COPR's real service, which
+  refused a made-up token in the words the script looks for, and which lists
+  fedora-45-x86_64 and fedora-rawhide-x86_64 among what it builds for.
 
 **Not run:**
 
@@ -660,14 +711,16 @@ the program; what a list below says was "found there" was found on an earlier bu
   Software, Discover, Files and Dolphin were started by Phosphor's own functions, not by
   a click on the version or on **▤ OPEN FOLDER**. Phosphor's look beside each desktop's
   own (window frame, file picker, dark and light) was not looked at.
-- The listing in the live repository, with the real key and the pictures at their real
-  addresses: it can be looked at only once the package is published (the first list
-  above).
+- **An install by a click in either store.** The listing in the live repository was
+  looked at in both (above); nobody pressed Install in a store's window, on a real
+  desktop or in a container.
 - **The update in Discover's own list.** Discover found the app, showed its page and
   opened its Updates page, but the list didn't load in the container (above). Whether
   "Phosphor Local AI" stands in that list with its new version is for a real KDE desktop.
 - Fedora Workstation's own Software (it uses a dnf5 plugin, not PackageKit), a Fedora with
-  no PackageKit at all, COPR, `mock`, Fedora 43 and 44, and a Fedora package review.
+  no PackageKit at all, Fedora 43, and a Fedora package review. **COPR itself**: what it
+  runs was run here (above), and the script ran against stand-ins; a real project and a
+  real build need the maintainer's Fedora account. Nothing was installed from COPR.
 - A graphics card of any make, so ROCm through Fedora's llama.cpp is untried; sound
   hardware; a real phone sending sound; Windows by hand.
 - A real power cut. The order of the writes is tested (beside, to disk, then swapped in);
@@ -689,6 +742,17 @@ What ran: 25 tests with lists of cards as llama.cpp prints them
 nothing from the GeForce names, and each branch of the choice. **Not run: any real second
 card.** The bandwidths are the makers' figures, not measurements.
 
+## The microphone's last frames (after 0.21.0, not released yet)
+
+What ran, on Linux, with a small program standing in for the recorder: it writes ten
+frames and ends at once while the listener is slow, and all ten arrive and are counted in
+the message (`tests/test_core.py`; the same test fails every time on the code before); it
+ends in the middle of a frame, and only that piece is dropped; a recorder that stops by
+itself still says why, and one stopped on purpose still says nothing
+(`tests/test_lookups.py`). **Not run:** a real recording program dying (pw-cat losing its
+microphone), a pipe that something else holds open (the reader then waits one second and
+goes on, by the code), and Windows by hand.
+
 ## Privacy checks of what is pushed (the suite's fourth rule, since 2027-01-01)
 
 After each push: names of people, a computer's own names and addresses, home folders,
@@ -705,6 +769,10 @@ personal e-mail, keys. Found details are never written here.
   and the three checks in docs/DECISIONS.md ("No computer's own name"), and the old
   versions are being taken out of the history. Not looked at: the text inside pictures,
   and files over 300 kB in the other repositories.
+- **2027-01-02.** Looked at, before and after the push: every line this change adds (a
+  script, its tests, the recorder's fix, and documents), its commit message, and the name
+  and address on the commit. Found: nothing. The tests use a made-up account and a made-up token, and
+  `tests/test_no_local_names.py` passes on the new files. No picture was added.
 
 ## Offline (0.15.0)
 

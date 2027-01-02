@@ -37,6 +37,20 @@ R9700 beside an RTX 4070 Ti SUPER; written on 2026-12-20, left on a branch, brou
   whose speed Phosphor doesn't know never counts as as fast. When two such cards fit, the
   one with more free memory is picked (usually the one not driving the desktop).
 
+**The microphone: what a recording program wrote just before it ended is no longer
+dropped.** The reader left the moment the program had ended, so the last fraction of a
+second it had already written was lost, and the message could say "before any sound
+arrived" when sound had arrived. It showed as two tests that failed now and then on a busy
+machine; a new test fails every time on the old code.
+
+**One command that publishes the Fedora package** (`scripts/publish-fedora.sh`): it asks
+COPR, Fedora's build service, to build the package from a release tag and serve it as a
+repository for dnf, Software and Discover. It makes the project the first time (Fedora 45
+and Rawhide, later Fedoras by themselves), asks for the maintainer's COPR token once, and
+doesn't build a release twice. The package isn't published until the maintainer runs it
+with a Fedora account; docs/PACKAGING.md has the details, and what COPR runs was run here
+first (docs/TESTING.md).
+
 **No computer's own name in the repository** (the suite's rule of 2027-01-01;
 docs/DECISIONS.md, "No computer's own name"):
 

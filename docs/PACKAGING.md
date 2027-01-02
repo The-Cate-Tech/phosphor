@@ -265,10 +265,27 @@ installs and starts the package.
 reports no errors. The filter in that file is for one thing: rpmlint takes the "cpp" in
 llama.cpp and whisper.cpp for a misspelling.
 
-**Where people get it.** Nowhere yet: that is the maintainer's decision. The plain route is
-a [COPR](https://copr.fedorainfracloud.org) project with its build method set to "make
-srpm" on this repository: `.copr/Makefile` is what it runs, and COPR builds, signs and
-serves the result as a repository Software and Discover can use. The release page carries
+**Where people get it.** From a [COPR](https://copr.fedorainfracloud.org) project, Fedora's
+build service for packages that aren't in Fedora itself, once the maintainer has published
+it there ([docs/INSTALL.md](INSTALL.md) says whether that has happened).
+`scripts/publish-fedora.sh` is the one command for it:
+
+- It needs a Fedora account and `copr-cli` (Fedora has it; on RHEL and Rocky it comes from
+  EPEL). The first time, it asks for the account's COPR token, says where the token is
+  found, and saves it where `copr-cli` itself keeps it, readable by its owner only.
+- It makes the project `phosphor` under that account if it isn't there: for Fedora 45 and
+  Rawhide, with the catalogue that Software and Discover read switched on, and with each
+  later Fedora added by COPR itself when it branches. One project is meant to hold every
+  Phosphor app that gets a Fedora package, so that people enable it once.
+- It asks COPR to build the newest release tag (or the tag it is given) with COPR's "make
+  srpm" method, which runs `.copr/Makefile` from that tag. COPR builds on its own machines,
+  signs and serves the result; nothing is built on the maintainer's computer. A release
+  that is published there already isn't built again.
+- Fedora 44 is left out: it has no piper-tts 1.3 or newer, which the package needs. Only
+  x86_64 is built, the one processor the package was ever tried on.
+
+What COPR runs was run here first (docs/TESTING.md, "The way COPR builds it"); COPR itself
+can only be tried with the maintainer's account. The release page carries
 **no** Fedora RPM on purpose: `phosphor-packages add` looks at every `.rpm` on a release,
 and a Fedora package must never land in the repository for RHEL and Rocky (`dnf` would
 take `fc45` for the newer build of the same version).

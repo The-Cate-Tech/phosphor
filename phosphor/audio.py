@@ -121,17 +121,41 @@ class Recorder:
         nbytes = FRAME_SAMPLES * 2
         stream = proc.stdout
         buf = b""
+
+        def frame(raw: bytes) -> None:
+            self.frames += 1
+            self.on_frame(np.frombuffer(raw, dtype=np.int16).copy())
+
         while self._proc is proc and proc.poll() is None:
             chunk = stream.read(nbytes - len(buf))
             if not chunk:
                 break
             buf += chunk
             if len(buf) == nbytes:
-                self.frames += 1
-                self.on_frame(np.frombuffer(buf, dtype=np.int16).copy())
+                frame(buf)
                 buf = b""
         if self._proc is not proc:
             return  # stop() ended it: nothing to report
+        # It ended by itself. What it wrote just before is still in the pipe; the loop above
+        # leaves with the program, and used to drop that sound (a fraction of a second, and
+        # the count in the message below). It is read on a thread of its own and waited for
+        # a second at most: a pipe that something else still holds open never ends.
+        rest: list[bytes] = []
+
+        def read_rest() -> None:
+            try:
+                rest.append(stream.read())
+            except (OSError, ValueError):
+                pass
+
+        reader = threading.Thread(target=read_rest, daemon=True)
+        reader.start()
+        reader.join(1.0)
+        buf += rest[0] if rest else b""
+        for at in range(0, len(buf) - nbytes + 1, nbytes):
+            if self._proc is not proc:
+                return
+            frame(buf[at:at + nbytes])
         try:
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:

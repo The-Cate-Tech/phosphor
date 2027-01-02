@@ -1986,3 +1986,48 @@ workstation, which carry its name as their build host; and a store picture of a 
   version of every file stays the same. SECURITY-AUDITS.md in The-Cate-Tech/phosphor-suite
   says when it was done and what was checked. **If you have a clone from before that day,
   clone again and don't push from the old one.**
+
+## After 0.21.0: the Fedora package is published through COPR, by one script (2027-01-02)
+
+Dennis asked for the Fedora package to be published. COPR is where a package goes before it
+is in Fedora itself: it builds from source on Fedora's machines, signs, and serves a
+repository that dnf and both stores use. It needs a Fedora account, which only a person can
+make, so what could be built here is the command: `scripts/publish-fedora.sh`.
+
+- **Decision: one COPR project for the suite, named `phosphor`.** The suite's own Fedora
+  plan (fedora/README.md in The-Cate-Tech/phosphor-packages) is one project with Fedora 45
+  and Rawhide; this script makes that project and puts the first package in it. People
+  then run `dnf copr enable NAME/phosphor` once for every Phosphor app that follows.
+- **Decision: release tags only.** COPR builds the tag it is given with `.copr/Makefile`
+  from that tag, so the Fedora package is exactly a release. main is never built there:
+  it carries unreleased work under the last release's version number.
+- **Decision: Fedora 45 and Rawhide; not 44.** Built here with `mock`, the program COPR
+  builds with: 45 and Rawhide pass, 44 can't install what the package needs (no piper-tts
+  1.3 or newer). COPR is told to add each later Fedora by itself when it branches.
+- **Decision: the stores' catalogue is switched on** for the project (`--appstream on`),
+  or the package would install with dnf and never show in Software or Discover. That is
+  the suite's third rule, on Fedora too.
+- **Decision: the script asks for the token and keeps it where `copr-cli` keeps it.**
+  Phosphor itself never signs in anywhere and keeps no tokens; this is the maintainer's
+  tool, not the app. The token is COPR's own, lasts some months, is saved readable by its
+  owner only, and is never printed by the script. Before anything is asked for, COPR is
+  asked whether it accepts the token, because `copr-cli whoami` only reads the file.
+- **What it doesn't do.** It doesn't change docs/INSTALL.md, which needs the account's
+  name in its two lines, and it doesn't offer the package to Fedora itself: that is a
+  review with a sponsor, and the suite's plan puts a smaller app first.
+
+## After 0.21.0: a recorder's last frames are read (2027-01-02)
+
+Two tests failed now and then when the machine was busy. They were right: the reader of the
+recording program checked whether the program was still running before every read, so once
+the program had ended it left, and whatever the program had already written stayed unread.
+For a microphone that dies it is a fraction of a second of sound; for the message it could
+be the difference between "stopped after 2 s" and "before any sound arrived".
+
+- **Decision: after the program has ended, read what is left, on a thread of its own, and
+  wait one second for it at most.** A plain read to the end is right when the program's end
+  closes the pipe. It would wait for ever if something else still held the pipe open (a
+  helper the recorder started), and that is the case 0.12.4 fixed, when the mic went dead
+  without a word. A second is far more than an ended program's leftovers need.
+- **Not `select`:** it can't be asked about a pipe on Windows, and the same code runs there.
+- **A piece of a frame at the very end is dropped**, as before: a frame is 30 ms or nothing.
